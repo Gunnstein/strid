@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use strid in your work, please cite it using these metadata."
+title: "strid: System identification of linear time-invariant systems in Python"
+type: software
+authors:
+  - family-names: "Frøseth"
+    given-names: "Gunnstein T."
+# Concept DOI: covers all versions and resolves to the latest one.
+doi: 10.5281/zenodo.6540517
+repository-code: "https://github.com/gunnstein/strid"
+license: ISC
+keywords:
+  - system identification
+  - operational modal analysis
+  - subspace identification
+  - stabilization diagram
+  - structural engineering

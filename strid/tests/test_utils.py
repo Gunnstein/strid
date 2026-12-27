@@ -81,6 +81,7 @@ class TestUtils(unittest.TestCase):
         u0 = u1*np.exp(1j*np.linspace(0, 2*np.pi, u1.size))
         for v, u in [(1., u1), (0.01, u0)]:
             self.assertAlmostEqual(modal_phase_collinearity(u), v, places=2)
+            self.assertTrue(np.isrealobj(modal_phase_collinearity(u)))
 
     def test_mean_phase(self):
         mp = np.pi/4

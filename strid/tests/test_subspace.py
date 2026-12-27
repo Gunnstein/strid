@@ -84,7 +84,9 @@ class TestCovarianceDrivenStochasticSID(unittest.TestCase,
              -0.11099778,  0.26413136])
 
         np.testing.assert_almost_equal(s, s_true)
-        np.testing.assert_almost_equal(U[:, 0], U0_true)
+        # The sign of a singular vector is arbitrary
+        sign = np.sign(U[:, 0] @ U0_true)
+        np.testing.assert_almost_equal(sign * U[:, 0], U0_true)
 
     def test_perform(self):
         i = 2
@@ -115,8 +117,10 @@ class TestCovarianceDrivenStochasticSID(unittest.TestCase,
              0.71467042]])
 
         np.testing.assert_almost_equal(l, ltrue)
-        np.testing.assert_almost_equal(C[0], ctrue)
-        np.testing.assert_almost_equal(G, Gtrue)
+        # The sign of each state is arbitrary, but common to C and G
+        signs = np.sign(C[0] * ctrue)
+        np.testing.assert_almost_equal(C[0] * signs, ctrue)
+        np.testing.assert_almost_equal(G * signs[:, None], Gtrue)
         np.testing.assert_almost_equal(R0, R0true)
 
 
@@ -167,11 +171,12 @@ class TestDataDrivenStochasticSID(unittest.TestCase,
              0.43802298])
         U0_true = np.array(
             [-0.43667576, -0.32677184, -0.1400151 ,  0.16850738, -0.21262854,
-             -0.12236128,  0.43174673,  0.21134349, -0.19689495,  0.00157889,
-             -0.02880627,  0.28121598, -0.39106887,  0.10111087, -0.22320098,
-             -0.0640684 ,  0.00851684, -0.16566352])
+             -0.12236128])
         np.testing.assert_almost_equal(s, s_true)
-        np.testing.assert_almost_equal(U[0], U0_true)
+        # The signs of the singular vectors are arbitrary, and so are the
+        # vectors without a singular value (null space).
+        np.testing.assert_almost_equal(
+            np.abs(U[0, :s.size]), np.abs(U0_true))
 
     def test_perform(self):
         i = 2
@@ -205,8 +210,10 @@ class TestDataDrivenStochasticSID(unittest.TestCase,
               0.04299954]])
 
         np.testing.assert_almost_equal(l, ltrue)
-        np.testing.assert_almost_equal(C[0], ctrue)
-        np.testing.assert_almost_equal(G, Gtrue)
+        # The sign of each state is arbitrary, but common to C and G
+        signs = np.sign(C[0] * ctrue)
+        np.testing.assert_almost_equal(C[0] * signs, ctrue)
+        np.testing.assert_almost_equal(G * signs[:, None], Gtrue)
         np.testing.assert_almost_equal(R0, R0true)
 
 class TestCombinedDeterministicStochasticSID(unittest.TestCase,
@@ -264,7 +271,9 @@ class TestCombinedDeterministicStochasticSID(unittest.TestCase,
                             -0.27747023])
 
         np.testing.assert_almost_equal(s, strue)
-        np.testing.assert_almost_equal(U[:, 0], U0true)
+        # The sign of a singular vector is arbitrary
+        sign = np.sign(U[:, 0] @ U0true)
+        np.testing.assert_almost_equal(sign * U[:, 0], U0true)
 
     def test_weighted_projection(self):
         i = 2

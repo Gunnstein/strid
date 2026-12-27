@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strid"
+description = "System identification of linear time-invariant systems"
+readme = "README.md"
+license = "ISC"
+license-files = ["LICENSE"]
+authors = [
+    {name = "Gunnstein T. Frøseth", email = "gunnstein@mailbox.org"},
+]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+]
+dynamic = ["version"]
+
+[project.urls]
+repository = "https://github.com/gunnstein/strid"
+
+[tool.setuptools]
+packages = ["strid", "strid.tests"]
+
+[tool.setuptools.dynamic]
+version = {attr = "strid.__version__"}
+
+[tool.tox]
+legacy_tox_ini = """
+    [tox]
+    env_list = py3
+
+    [testenv]
+    commands = python -m unittest discover
+"""

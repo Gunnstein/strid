@@ -1,8 +1,10 @@
 *
 !.gitignore
-!setup.py
+!pyproject.toml
+!CITATION.cff
 !LICENSE
-!README.rst
+!README.md
+!example.py
 !example.png
 !hell.gif
 !strid/
@@ -17,3 +19,9 @@
 !examples/01-shear-frame/*.html
 !examples/01-shear-frame/results/
 !examples/01-shear-frame/results/*.gif
+!docs/
+!docs/logo/
+!docs/logo/*.svg
+!.github/
+!.github/workflows/
+!.github/workflows/*.yml
