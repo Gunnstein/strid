@@ -139,6 +139,44 @@ class TestFindPSDMatrix(unittest.TestCase):
         np.testing.assert_allclose(P, expected, atol=1e-12)
 
 
+class TestFindPositivePSDMatrix(unittest.TestCase):
+    def setUp(self):
+        # Second channel is the first delayed by 2 samples
+        rng = np.random.default_rng(1)
+        x = rng.normal(size=20000)
+        self.y = np.array([x, np.roll(x, 2)])
+        self.nfft = 128
+        self.R = np.fft.irfft(find_psd_matrix(
+            self.y, self.y, nperseg=self.nfft//2, nfft=self.nfft,
+            noverlap=0, window="boxcar"))
+
+    def get_correlation(self, **kwargs):
+        P = find_positive_psd_matrix(self.y, self.y, nfft=self.nfft, **kwargs)
+        self.assertEqual(P.shape, (2, 2, self.nfft//2+1))
+        return np.fft.irfft(P)
+
+    def test_rectangular_window(self):
+        R = self.get_correlation()
+        n = self.nfft//2
+        np.testing.assert_allclose(R[:, :, :n], self.R[:, :, :n], atol=1e-12)
+        np.testing.assert_allclose(R[:, :, n:], 0., atol=1e-12)
+
+    def test_exponential_window(self):
+        R = self.get_correlation(window="exponential")
+        win = .01**(np.arange(self.nfft) / self.nfft)
+        np.testing.assert_allclose(R, self.R*win, atol=1e-12)
+
+    def test_second_axis_is_response(self):
+        # R[i, j] = E[y_i(t) y_j(t+lag)]
+        R = self.get_correlation()
+        self.assertEqual(np.argmax(np.abs(R[0, 1])), 2)
+        self.assertGreater(np.abs(R[0, 1]).max(), 10*np.abs(R[1, 0]).max())
+
+    def test_raises(self):
+        with self.assertRaises(ValueError):
+            find_positive_psd_matrix(self.y, self.y, window="hann")
+
+
 class TestFindFRFMatrix(unittest.TestCase):
     def test_pure_delay(self):
         delay = 2

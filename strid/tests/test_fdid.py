@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 import unittest
 import numpy as np
+import scipy.linalg
 
 from .._fdid import *
 from ..utils import (
-    Mode, ShearFrame, find_frf_matrix, modal_assurance_criterion)
+    Mode, ShearFrame, find_frf_matrix, find_positive_psd_matrix,
+    modal_assurance_criterion)
 
 class TestPolyReferenceLSCF(unittest.TestCase):
     def setUp(self):
@@ -37,7 +39,10 @@ class ShearFrameModes:
         return np.moveaxis(H[:, :, self.inputs], 0, 2)
 
     def find_modes(self, order, H, **kwargs):
-        N, D = PolyReferenceLSCF(H, self.fs, **kwargs).perform(order)
+        return self.perform(PolyReferenceLSCF(H, self.fs, **kwargs), order)
+
+    def perform(self, plscf, order):
+        N, D = plscf.perform(order)
         with np.errstate(all="ignore"):  # The RMFD has poles at z=0
             modes = Mode.find_modes_from_rmfd(N, D, self.fs)
             return [m for m in modes if np.isfinite(m.w) and m.wd > 0.]
@@ -94,6 +99,57 @@ class TestFRFToModes(ShearFrameModes, unittest.TestCase):
             F[self.inputs], acc, fs=self.fs, nperseg=2**12)
         modes, _ = self.split_modes(self.find_modes(20, H))
         self.assert_modes(modes, rtol_w=2e-3, rtol_xi=.1)
+
+
+class TestPositivePSDToModes(ShearFrameModes, unittest.TestCase):
+    """Output only identification, white noise load at the top dof only.
+
+    The load must not be proportional to the mass matrix, otherwise both
+    axes of the PSD matrix yield the mode shapes.
+    """
+    def get_exact_positive_psd(self, nlags=2048):
+        """Positive lag PSD of displacements, same axes as in strid"""
+        A, B, C, _ = self.sf.get_state_space_matrices()
+        B, C = B[:, [-1]], C[-self.sf.n:]
+        X = scipy.linalg.solve_continuous_lyapunov(A, -B@B.T)
+        Ad = scipy.linalg.expm(A/self.fs)
+        R = []
+        for _ in range(nlags):
+            R.append((C@X@C.T).T)  # R[lag][i, j] = E[y_i(t) y_j(t+lag)]
+            X = Ad@X
+        return np.moveaxis(np.fft.rfft(R, n=2*nlags, axis=0), 0, 2)
+
+    def test_exact_psd(self):
+        S = self.get_exact_positive_psd()
+        plscf = PolyReferenceLSCF.from_psd(S, self.fs)
+        modes, _ = self.split_modes(self.perform(plscf, 2))
+        self.assert_modes(modes)
+
+    def test_exact_psd_single_reference(self):
+        S = self.get_exact_positive_psd()[[-1]]
+        plscf = PolyReferenceLSCF.from_psd(S, self.fs)
+        self.assertEqual((plscf.No, plscf.Ni), (self.sf.n, 1))
+        modes, _ = self.split_modes(self.perform(plscf, 8))
+        self.assert_modes(modes)
+
+    def test_from_psd_passes_settings(self):
+        S = self.get_exact_positive_psd(nlags=16)
+        plscf = PolyReferenceLSCF.from_psd(
+            S, self.fs, sgn_exp_basis=-1, constrain_N0=False)
+        self.assertEqual(plscf.sgn_exp_basis, -1)
+        self.assertFalse(plscf.constrain_N0)
+
+    def test_simulated_response(self):
+        rng = np.random.default_rng(1)
+        t = np.arange(2**17) / self.fs
+        F = np.zeros((self.sf.n, t.size))
+        F[-1] = 1e3*rng.normal(size=t.size)
+        acc, _, _ = self.sf.simulate(t, F)
+        S = find_positive_psd_matrix(acc, acc, nfft=2**12)
+        plscf = PolyReferenceLSCF.from_psd(S, self.fs)
+        modes, _ = self.split_modes(
+            [m for m in self.perform(plscf, 12) if 0. < m.xi < .1])
+        self.assert_modes(modes, rtol_w=5e-3, rtol_xi=.25)
 
 
 if __name__ == "__main__":

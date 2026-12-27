@@ -52,7 +52,9 @@ class PolyReferenceLSCF:
             FRF matrix where the first and second axis refers to the
             outputs and inputs, respectively and the third axis refers to the 
             frequency. The FRF is defined as H = Y / U with the time
-            convention exp(+i*omega*t), see `find_frf_matrix`.
+            convention exp(+i*omega*t), see `find_frf_matrix`. Use
+            `PolyReferenceLSCF.from_psd` for a positive lag PSD matrix,
+            which has the outputs on the second axis.
         fs : float
             Sampling rate (Hz)
         sgn_exp_basis : {1, -1}, optional
@@ -85,6 +87,33 @@ class PolyReferenceLSCF:
         self._max_order = 0
         self._SGN_EXP_BASIS = sgn_exp_basis / abs(sgn_exp_basis)
         self.constrain_N0 = constrain_N0
+
+    @classmethod
+    def from_psd(cls, S, fs, **kwargs):
+        """Define the estimator from a positive lag PSD matrix
+
+        The PSD matrix has the references on the first axis and the
+        responses on the second, which is opposite of the axes of a FRF
+        matrix. This method swaps the two axes, such that the mode shapes
+        of the responses are identified.
+
+        Arguments
+        ---------
+        S : 3darray
+            Positive lag PSD matrix as returned from
+            `find_positive_psd_matrix(x, y)`, where `x` are the references
+            and `y` the responses.
+        fs : float
+            Sampling rate (Hz)
+        kwargs : dict, optional
+            All keyword arguments are passed to `PolyReferenceLSCF`.
+
+        Returns
+        -------
+        PolyReferenceLSCF
+            Estimator for the PSD matrix.
+        """
+        return cls(np.swapaxes(S, 0, 1), fs, **kwargs)
 
     @property
     def sgn_exp_basis(self):

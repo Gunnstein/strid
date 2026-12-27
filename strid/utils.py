@@ -267,6 +267,13 @@ def find_positive_psd_matrix(x, y, nfft=2**9, window="rectangular"):
     stochastic frequency domain modal extraction methods such as LSCF
     and pLSCF.
 
+    The convention is the same as in `find_psd_matrix`, i.e. element
+    [i, j] corresponds to the correlation E[x_i(t) y_j(t+lag)] for
+    lag >= 0. The response is thus on the second axis (`y`) and the
+    reference on the first (`x`), which is opposite of the axes of a FRF
+    matrix. Use `PolyReferenceLSCF.from_psd` to identify the modes, it
+    accounts for the order of the axes.
+
     Arguments
     ---------
     x, y : 2darray
@@ -303,11 +310,11 @@ def find_positive_psd_matrix(x, y, nfft=2**9, window="rectangular"):
                           window="boxcar",)
     Rxy = np.fft.irfft(Pxy)
     if window == "rectangular":
-        win = scipy.signal.boxcar(Rxy.shape[2])
+        win = scipy.signal.windows.boxcar(Rxy.shape[2])
         win[Rxy.shape[2]//2:] *= 0.
     elif window == "exponential":
         tau = - Rxy.shape[2] / np.log(.01)
-        win = scipy.signal.exponential(
+        win = scipy.signal.windows.exponential(
             Rxy.shape[2], center=0, tau=tau, sym=False)
     else:
         raise ValueError(
