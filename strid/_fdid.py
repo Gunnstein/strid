@@ -6,7 +6,6 @@ Implementation of frequency domain identification methods:
     - LSFD for identification of mode shapes from a FRF
       matrix and poles.
 """
-import functools
 import numpy as np
 
 __all__ = ["PolyReferenceLSCF", ]
@@ -87,6 +86,9 @@ class PolyReferenceLSCF:
         self._max_order = 0
         self._SGN_EXP_BASIS = sgn_exp_basis / abs(sgn_exp_basis)
         self.constrain_N0 = constrain_N0
+        self._RST = None  # R, S and T for the highest order so far
+        self._M_order = None
+        self._M_matrix = None
 
     @classmethod
     def from_psd(cls, S, fs, **kwargs):
@@ -149,42 +151,74 @@ class PolyReferenceLSCF:
         SGN = self.sgn_exp_basis
         return np.exp(SGN*1j*self.w/self.fs)
 
-    @functools.lru_cache(maxsize=128)
-    def _X(self, order):
-        Omega = self._basis_function
-        return np.array([Omega**i for i in range(order+1)]).T
+    def _assemble(self, n):
+        """Assemble the matrices R, S and T for order `n`
 
-    @functools.lru_cache(maxsize=128)
-    def _Y(self, order, o):
-        X = self._X(order)
-        Ho = self.H[o, :, :]
-        return np.array([-np.kron(xo, Hoi) for xo, Hoi in zip(X, Ho.T)])
+        Since :math:`|\\Omega_f| = 1`, block (k, l) of the matrices
+        depends only on the lag :math:`d = l - k`
 
-    @functools.lru_cache(maxsize=128)
-    def _R(self, order):
-        X = self._X(order)
-        return (X.conj().T @ X).real
+        .. math::
 
-    @functools.lru_cache(maxsize=128)
-    def _S(self, order, o):
-        X = self._X(order)
-        Y = self._Y(order, o)
-        return (X.conj().T @ Y).real
+            R_{kl} = Re \\sum_f \\Omega_f^d
 
-    @functools.lru_cache(maxsize=128)
-    def _T(self, order, o):
-        Y = self._Y(order, o)
-        return (Y.conj().T @ Y).real
+            S_{o,kl} = -Re \\sum_f \\Omega_f^d H_o(\\omega_f)
 
-    @functools.lru_cache(maxsize=5)
+            T_{kl} = Re \\sum_f \\Omega_f^d H^H(\\omega_f) H(\\omega_f)
+
+        where :math:`H_o` is row `o` of the FRF matrix. The sums are
+        evaluated once for each lag.
+
+        Arguments
+        ---------
+        n : int
+            Model order
+
+        Returns
+        -------
+        R : 2darray
+            Shape (n+1, n+1)
+        S : 3darray
+            Shape (No, n+1, (n+1)*Ni), first axis refers to the output.
+        T : 2darray
+            Shape ((n+1)*Ni, (n+1)*Ni), summed over the outputs.
+        """
+        H, Ni, No = self.H, self.Ni, self.No
+        E = self._basis_function**np.arange(-n, n+1)[:, None]
+        k = np.arange(n+1)
+        lag = n + k[None, :] - k[:, None]  # Row of E for block (k, l)
+
+        R = E.sum(axis=1).real[lag]
+        s = -np.einsum('df,oif->doi', E, H, optimize=True).real
+        S = np.moveaxis(s[lag], 2, 0).reshape(No, n+1, (n+1)*Ni)
+        G = np.einsum('oif,ojf->ijf', H.conj(), H, optimize=True)
+        t = np.einsum('df,ijf->dij', E, G, optimize=True).real
+        T = t[lag].transpose(0, 2, 1, 3).reshape((n+1)*Ni, (n+1)*Ni)
+        return R, S, T
+
+    def _get_RST(self, order):
+        """Return R, S and T for `order`, see `_assemble`
+
+        The matrices of a lower order are the leading blocks of those of
+        a higher order, so they are only assembled if `order` is higher
+        than any order requested before.
+        """
+        if self._RST is None or self._RST[0].shape[0] < order+1:
+            self._RST = self._assemble(order)
+        R, S, T = self._RST
+        p, q = order+1, (order+1)*self.Ni
+        return R[:p, :p], S[:, :p, :q], T[:q, :q]
+
     def _M(self, order):
-        M = np.zeros((self.Ni*(order+1), self.Ni*(order+1)))
-        R = self._R(order)
-        for o in range(self.No):
-            S = self._S(order, o)
-            T = self._T(order, o)
-            M += T - S.T.conj() @ np.linalg.solve(R, S)
-        return M
+        # M of a lower order is not a leading block of M of a higher
+        # order, so the stored matrix is only valid for the same order.
+        if self._M_order != order:
+            R, S, T = self._get_RST(order)
+            p = order+1
+            Q = np.linalg.solve(R, np.moveaxis(S, 0, 1).reshape(p, -1))
+            Q = np.moveaxis(Q.reshape(p, self.No, -1), 1, 0)
+            self._M_matrix = T - np.einsum('oka,okb->ab', S, Q, optimize=True)
+            self._M_order = order
+        return self._M_matrix
 
     def _alpha(self, order):
         """Solve for denominator matrices.
@@ -252,10 +286,9 @@ class PolyReferenceLSCF:
         alpha = self._alpha(order)
         D = alpha.reshape((-1, self.Ni, self.Ni))
         if return_numerator:
-            R = self._R(order)
-            beta = np.array([np.linalg.solve(-R, self._S(order, o) @ alpha)
-                             for o in range(self.No)])
-            N = np.moveaxis(beta, 1, 0)
+            R, S, _ = self._get_RST(order)
+            SA = np.moveaxis(S @ alpha, 0, 1)
+            N = np.linalg.solve(-R, SA.reshape(order+1, -1)).reshape(SA.shape)
             return N, D
         else:
             return D

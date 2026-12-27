@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import gc
+import itertools
 import unittest
+import weakref
 import numpy as np
 import scipy.linalg
 
@@ -85,6 +88,104 @@ class TestPolyReferenceLSCFExactFRF(ShearFrameModes, unittest.TestCase):
         self.assertTrue(all(m.xi > 0. for m in physical))
         self.assertGreater(len(spurious), 0)
         self.assertTrue(all(m.xi < 0. for m in spurious))
+
+
+def reference_plscf(H, fs, order, max_order, sgn_exp_basis=1.,
+                    constrain_N0=True):
+    """Direct implementation of pLSCF from the regression matrices X and Y
+
+    Slow, but follows the equations in [Cauberghe2004] line by line.
+    """
+    No, Ni, Nf = H.shape
+    Omega = np.exp(sgn_exp_basis*1j*np.pi*np.linspace(0., 1., Nf))
+
+    def get_matrices(n, o):
+        X = np.array([Omega**i for i in range(n+1)]).T
+        Y = np.array([-np.kron(x, h) for x, h in zip(X, H[o].T)])
+        return [(A.conj().T @ B).real for A, B in [(X, X), (X, Y), (Y, Y)]]
+
+    M = 0.
+    for o in range(No):
+        R, S, T = get_matrices(max(order, max_order), o)
+        M = M + T - S.T @ np.linalg.solve(R, S)
+    m = order*Ni
+    I = np.eye(Ni)
+    if constrain_N0:
+        A, B = M[Ni:m+Ni, Ni:m+Ni], M[Ni:m+Ni, :Ni]
+        alpha = np.vstack([I, -np.linalg.solve(A, B)])
+    else:
+        A, B = M[:m, :m], M[:m, m:m+Ni]
+        alpha = np.vstack([-np.linalg.solve(A, B), I])
+    N = np.zeros((order+1, No, Ni))
+    for o in range(No):
+        R, S, _ = get_matrices(order, o)
+        N[:, o] = -np.linalg.solve(R, S @ alpha)
+    return N, alpha.reshape(order+1, Ni, Ni)
+
+
+class TestPolyReferenceLSCFMatrices(ShearFrameModes, unittest.TestCase):
+    """N and D from the efficient assembly, and reuse of the matrices"""
+    max_order = 12
+
+    def get_frf(self, Ni=2):
+        self.inputs = list(range(Ni))
+        H = self.get_exact_frf(nf=129)
+        rng = np.random.default_rng(1)
+        noise = rng.normal(size=H.shape) + 1j*rng.normal(size=H.shape)
+        return H + .02*np.sqrt(np.mean(np.abs(H)**2))*noise
+
+    def assert_equal_results(self, actual, desired):
+        for a, d in zip(actual, desired, strict=True):
+            self.assertEqual(a.shape, d.shape)
+            self.assertLess(np.linalg.norm(a-d), 1e-6*np.linalg.norm(d))
+
+    def test_equal_to_reference(self):
+        for Ni, sgn, constrain_N0 in itertools.product(
+                [1, 3], [1, -1], [True, False]):
+            H = self.get_frf(Ni)
+            kwargs = dict(sgn_exp_basis=sgn, constrain_N0=constrain_N0)
+            plscf = PolyReferenceLSCF(H, self.fs, **kwargs)
+            # The last order is higher than `max_order`
+            for order in [1, 5, self.max_order, self.max_order+2]:
+                with self.subTest(Ni=Ni, order=order, **kwargs):
+                    N, D = plscf.perform(order, max_order=self.max_order)
+                    self.assertEqual(N.shape, (order+1, 4, Ni))
+                    self.assertEqual(D.shape, (order+1, Ni, Ni))
+                    self.assert_equal_results((N, D), reference_plscf(
+                        H, self.fs, order, self.max_order, **kwargs))
+
+    def test_only_denominator(self):
+        H = self.get_frf()
+        D = PolyReferenceLSCF(H, self.fs).perform(
+            5, max_order=self.max_order, return_numerator=False)
+        _, D_ref = reference_plscf(H, self.fs, 5, self.max_order)
+        self.assert_equal_results([D], [D_ref])
+
+    def test_reused_instance_is_equal_to_new_instance(self):
+        H = self.get_frf()
+        calls = {  # (order, max_order)
+            "increasing order": [(2, 12), (6, 12), (12, 12)],
+            "decreasing order": [(12, 12), (6, 12), (2, 12)],
+            "increasing max_order": [(6, 8), (6, 12), (6, 16)],
+            "decreasing max_order": [(6, 16), (6, 12), (6, 8)],
+            "order above max_order": [(6, 8), (10, 8), (6, 8)],
+        }
+        for name, args in calls.items():
+            plscf = PolyReferenceLSCF(H, self.fs)
+            for order, max_order in args:
+                with self.subTest(name, order=order, max_order=max_order):
+                    new = PolyReferenceLSCF(H, self.fs)
+                    self.assert_equal_results(
+                        plscf.perform(order, max_order=max_order),
+                        new.perform(order, max_order=max_order))
+
+    def test_instance_is_released(self):
+        plscf = PolyReferenceLSCF(self.get_frf(), self.fs)
+        plscf.perform(5, max_order=self.max_order)
+        ref = weakref.ref(plscf)
+        del plscf
+        gc.collect()
+        self.assertIsNone(ref())
 
 
 class TestFRFToModes(ShearFrameModes, unittest.TestCase):

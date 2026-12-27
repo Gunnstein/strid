@@ -8,4 +8,4 @@ from . import utils
 from .utils import *
 
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
