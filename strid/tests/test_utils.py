@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import numpy as np
+import scipy.signal
 import unittest
 
 from ..utils import ShearFrame
@@ -123,6 +124,69 @@ class TestUtils(unittest.TestCase):
             (7*7)**2 / (7**2*norm2(u+v)**2))
 
 
+class TestFindPSDMatrix(unittest.TestCase):
+    def test_convention(self):
+        # P[i, j] = E[conj(X_i) Y_j], i.e. the convention of scipy
+        rng = np.random.default_rng(1)
+        x = rng.normal(size=(2, 1024))
+        y = rng.normal(size=(3, 1024))
+        P = find_psd_matrix(x, y, nperseg=1024, window="boxcar",
+                            detrend=False, scaling="spectrum")
+        X = np.fft.rfft(x) / 1024
+        Y = np.fft.rfft(y) / 1024
+        expected = np.einsum("ik,jk->ijk", X.conj(), Y)
+        expected[:, :, 1:-1] *= 2  # One-sided spectrum
+        np.testing.assert_allclose(P, expected, atol=1e-12)
+
+
+class TestFindFRFMatrix(unittest.TestCase):
+    def test_pure_delay(self):
+        delay = 2
+        rng = np.random.default_rng(1)
+        u = rng.normal(size=(1, 20000))
+        y = np.roll(u, delay, axis=1)
+        f = np.linspace(0., .5, 129)
+        expected = np.exp(-2j*np.pi*f*delay)
+        for estimator in ["H1", "H2"]:
+            with self.subTest(estimator=estimator):
+                H = find_frf_matrix(
+                    u, y, estimator=estimator, fs=1., nperseg=256)[0, 0]
+                np.testing.assert_allclose(
+                    np.angle(H / expected), 0., atol=.05)
+                np.testing.assert_allclose(np.abs(H), 1., atol=.05)
+
+    def test_mimo_correlated_inputs(self):
+        rng = np.random.default_rng(1)
+        e = rng.normal(size=(2, 200000))
+        u = np.array([[1., 0.], [.6, .8]]) @ e
+
+        # Non-symmetric system, first axis is output and second is input
+        filters = [[([1., .5], [1., -.5]), ([0., .4], [1.])],
+                   [([0., 0., .3], [1., .3]), ([1., -.3], [1., .4])]]
+        y = np.array([
+            sum(scipy.signal.lfilter(b, a, uj)
+                for (b, a), uj in zip(row, u)) for row in filters])
+
+        nperseg = 512
+        w = np.linspace(0., np.pi, nperseg//2+1)
+        expected = np.array([[scipy.signal.freqz(b, a, worN=w)[1]
+                              for b, a in row] for row in filters])
+        for estimator in ["H1", "H2"]:
+            with self.subTest(estimator=estimator):
+                H = find_frf_matrix(
+                    u, y, estimator=estimator, fs=1., nperseg=nperseg)
+                self.assertEqual(H.shape, expected.shape)
+                # Constant detrending affects the lowest frequency lines
+                H, G = H[:, :, 2:], expected[:, :, 2:]
+                np.testing.assert_allclose(np.abs(H), np.abs(G), atol=.05)
+                np.testing.assert_allclose(np.angle(H / G), 0., atol=.15)
+
+    def test_raises(self):
+        u, y = np.ones((1, 512)), np.ones((2, 512))
+        with self.assertRaises(ValueError):
+            find_frf_matrix(u, y, estimator="H2")
+        with self.assertRaises(ValueError):
+            find_frf_matrix(u, y, estimator="H3")
 
 
 if __name__ == "__main__":

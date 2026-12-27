@@ -224,6 +224,13 @@ def modal_assurance_criterion(u, v):
 def find_psd_matrix(x, y, **kwargs):
     """Calculate PSD matrix for x and y.
 
+    The convention is the same as in scipy.signal.csd, i.e. the first
+    signal is conjugated,
+
+        P[i, j] = E[conj(X_i) Y_j]
+
+    where X_i and Y_j are the Fourier transforms of `x[i]` and `y[j]`.
+
     Arguments
     ---------
     x, y : 2darray
@@ -313,7 +320,9 @@ def find_positive_psd_matrix(x, y, nfft=2**9, window="rectangular"):
 def find_frf_matrix(u, y, estimator="H1", **kwargs):
     """Estimate the FRF matrix from input and output.
 
-    Estimate the FRF matrix from input `u` and output `y`.
+    Estimate the FRF matrix from input `u` and output `y`. The FRF is
+    defined as H = Y / U with the time convention exp(+i*omega*t), i.e.
+    a delay of `T` seconds yields the FRF exp(-i*omega*T).
 
     Arguments
     ---------
@@ -362,7 +371,10 @@ def find_frf_matrix(u, y, estimator="H1", **kwargs):
     H = np.moveaxis(np.array([
         np.linalg.solve(Sr[:, :, i].T, Sl[:, :, i].T).T
         for i in range(Sr.shape[2])]), 0, 2)
-    return H
+    # scipy.signal.csd conjugates the first signal, E[conj(X) Y], while the
+    # estimators are defined with the second conjugated, E[X conj(Y)]. Both
+    # Sl and Sr, and thus also H, are the conjugate of the sought matrices.
+    return H.conj()
 
 
 def accelerance2receptance(H, fs):

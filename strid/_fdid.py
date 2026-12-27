@@ -51,12 +51,15 @@ class PolyReferenceLSCF:
         H : 3darray
             FRF matrix where the first and second axis refers to the
             outputs and inputs, respectively and the third axis refers to the 
-            frequency.
+            frequency. The FRF is defined as H = Y / U with the time
+            convention exp(+i*omega*t), see `find_frf_matrix`.
         fs : float
             Sampling rate (Hz)
         sgn_exp_basis : {1, -1}, optional
             Sign of the exponent of the basis function, i.e. the basis
-            is either :math:`z^{1}` or :math:`z^{-1}`. This parameter
+            is either :math:`z^{1}` or :math:`z^{-1}`. The physical
+            poles of a stable system obtain positive damping with the
+            default value 1, and negative damping with -1. This parameter
             in combination with the `constrain_N0` parameter
             determines whether stochastic poles are modelled as stable
             or unstable poles and consequently affects the clarity of
