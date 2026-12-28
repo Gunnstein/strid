@@ -4,6 +4,7 @@ from unittest import mock
 from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+import matplotlib.pyplot as plt
 import numpy as np
 
 from .. import *
@@ -17,7 +18,7 @@ class TestStabilizationDiagram(unittest.TestCase):
             order: [Mode(-1. + 60.j, v), Mode(-1. + (120.+20*order)*1.j, v)]
             for order in range(4)}
 
-        def figure(name, **kwargs):
+        def figure(**kwargs):
             fig = Figure(**kwargs)
             FigureCanvasAgg(fig)
             return fig
@@ -43,6 +44,19 @@ class TestStabilizationDiagram(unittest.TestCase):
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    (bbox.x0+bbox.x1)/2, (bbox.y0+bbox.y1)/2,
                    button=1)._process()
+
+    def test_new_figure_for_repeated_name(self):
+        backend = plt.get_backend()
+        plt.switch_backend("agg")
+        try:
+            first = StabilizationDiagram("Name")
+            second = StabilizationDiagram("Name")
+            assert first.figure is not second.figure
+            assert len(first.figure.axes) == len(second.figure.axes) == 3
+            assert second.figure.get_label() == "Name"
+        finally:
+            plt.close("all")
+            plt.switch_backend(backend)
 
     def test_find_stable_modes(self):
         stable = self.stabdiag.find_stable_modes(self.modes)

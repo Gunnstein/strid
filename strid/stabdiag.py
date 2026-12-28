@@ -213,8 +213,14 @@ class StabilizationDiagram:
         accessing/using the attribute `axes_psd` which is a matplotlib.Axes
         instance.
         """
-        self.figure = plt.figure(figure_name, figsize=self.figsize,
-                                 dpi=self.dpi, layout="constrained")
+        # `plt.figure(figure_name)` would return the existing figure if the
+        # name is already used, e.g. when a notebook cell is run again, and
+        # it is then not displayed. Create a new figure and name it instead.
+        self.figure = plt.figure(figsize=self.figsize, dpi=self.dpi,
+                                 layout="constrained")
+        self.figure.set_label(figure_name)
+        if self.figure.canvas.manager is not None:
+            self.figure.canvas.manager.set_window_title(figure_name)
         self.gridspec = self.figure.add_gridspec(
             nrows=1, ncols=2, width_ratios=[2.5, 1.], wspace=.04)
 
