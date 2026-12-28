@@ -20,6 +20,12 @@
 !examples/01-shear-frame/*.html
 !examples/01-shear-frame/results/
 !examples/01-shear-frame/results/*.gif
+!examples/02-hell-bridge/
+!examples/02-hell-bridge/*.ipynb
+!examples/02-hell-bridge/*.py
+!examples/02-hell-bridge/*.html
+!examples/02-hell-bridge/results/
+!examples/02-hell-bridge/results/*.gif
 !docs/
 !docs/logo/
 !docs/logo/*.svg
