@@ -96,7 +96,7 @@ start to get into the use of the package.
 
 [![Identification example](https://raw.githubusercontent.com/gunnstein/strid/master/example.png)](https://github.com/gunnstein/strid/blob/master/example.py)
 
-Additional examples are found in the [examples folder](https://github.com/gunnstein/strid/tree/master/examples): Jupyter notebooks on each of the identification methods, spatial models and visualization of mode shapes.
+Additional examples are found in the [examples folder](https://github.com/gunnstein/strid/tree/master/examples): Jupyter notebooks on each of the identification methods, spatial models and visualization of mode shapes. Start with [00-generating-data.ipynb](https://github.com/gunnstein/strid/blob/master/examples/01-shear-frame/00-generating-data.ipynb), which creates the data and lists the additional packages that are needed.
 
 ## Support
 

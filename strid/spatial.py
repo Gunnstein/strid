@@ -192,7 +192,7 @@ class AbstractVisualizer(abc.ABC):
                     "Visualizer initialized with Mesh instance, cannot plot mode.")
             U = self.model.U(mode.v*np.exp(-1j*mode.mp))
         if "color" not in kwargs:
-            cmap = matplotlib.cm.get_cmap(colormap)
+            cmap = plt.get_cmap(colormap)
         else:
             cmap = matplotlib.colors.ListedColormap([kwargs["color"]])
         uabs = np.linalg.norm(np.abs(amplitude*U), axis=1)

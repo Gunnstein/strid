@@ -1,6 +1,11 @@
 # -*- coding: utf-8 -*-
-import numpy as np
+import os
+import tempfile
 import unittest
+import matplotlib
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+import numpy as np
 
 from .. import *
 
@@ -172,7 +177,7 @@ class TestLinearConstraint(unittest.TestCase):
                      self.constraint.coefficients, self.coefficients)])
 
 
-class TestSpatialModel(ShearFrameMesh, unittest.TestCase):
+class SpatialModelFixture(ShearFrameMesh):
     def setUp(self):
         super().setUp()
 
@@ -213,6 +218,8 @@ class TestSpatialModel(ShearFrameMesh, unittest.TestCase):
         self.model = spatial.SpatialModel(self.mesh, sensors, constraints)
         self.model.check_consistency()
 
+
+class TestSpatialModel(SpatialModelFixture, unittest.TestCase):
     def test_check_consistency(self):
         self.model.check_consistency()
 
@@ -292,6 +299,32 @@ class TestSpatialModel(ShearFrameMesh, unittest.TestCase):
         assert all([c1==c2
                     for c1, c2 in
                     zip(topology[0][1], self.model.mesh.topology[0][1])])
+
+
+class TestVisualizer(SpatialModelFixture, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.mode = Mode(-1.+10.j, np.arange(1, 11.))
+        self.figure = Figure()
+        self.visualizer = spatial.VisualizerXZ(
+            self.model, axes=self.figure.add_subplot())
+
+    def test_plot_elements_colormap(self):
+        n_elements = len(self.model.topology[0][1])
+        for colormap in (None, "viridis", matplotlib.colormaps["viridis"]):
+            artists = self.visualizer.plot_elements(
+                mode=self.mode, colormap=colormap)
+            assert len(artists) == n_elements
+            assert len({artist.get_color() for artist in artists}) > 1
+
+    def test_animate(self):
+        FigureCanvasAgg(self.figure)
+        animation = self.visualizer.animate(self.mode, nframes=2)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "mode.gif")
+            animation.save(path, writer="pillow")
+            assert os.path.getsize(path) > 0
+
 
 if __name__ == "__main__":
     unittest.main()
