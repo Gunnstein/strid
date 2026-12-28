@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.backend_bases import PickEvent
 from .utils import modal_assurance_criterion
 
 __all__ = ["StabilizationDiagram", ]
@@ -92,6 +93,9 @@ class TableModePicker(ModePicker):
     def __init__(self, mpl_axes):
         """Display a table of the picked modes on a matplotlib axes
 
+        A picked mode is removed by clicking on the pole again, or on
+        its row in the table.
+
         Arguments
         ---------
         mpl_axes : matplotlib.Axes
@@ -100,7 +104,28 @@ class TableModePicker(ModePicker):
         """
         super(TableModePicker, self).__init__()
         self.mpl_axes = mpl_axes
+        self._artists = {}
+        self._rows = []
         self.write_table()
+
+    def __call__(self, event):
+        if hasattr(event.artist, "mode"):
+            self._artists[id(event.artist.mode)] = event.artist
+        else:
+            # Click in the table, equivalent to a click on the picked pole
+            mode = self._find_mode_in_table(event)
+            if mode is None:
+                return
+            event = PickEvent("pick_event", event.canvas, event.mouseevent,
+                              self._artists[id(mode)])
+        super(TableModePicker, self).__call__(event)
+
+    def _find_mode_in_table(self, event):
+        "Mode in the table row that is clicked, None for the header"
+        x, y = event.mouseevent.x, event.mouseevent.y
+        for (row, _), cell in event.artist.get_celld().items():
+            if row > 0 and cell.get_window_extent().contains(x, y):
+                return self._rows[row-1]
 
     def on_pick(self, event):
         self.write_table()
@@ -109,13 +134,14 @@ class TableModePicker(ModePicker):
         self.write_table()
 
     def write_table(self):
+        self._rows = self.picked
         self.mpl_axes.clear()
         self.mpl_axes.axis('off')
         self.mpl_axes.set_title(
             "Picked modes", loc="left", fontsize=10, fontweight="bold")
-        if len(self.picked) == 0:
+        if len(self._rows) == 0:
             text = self.mpl_axes.text(
-                0., .98, "Click on a pole to pick it,\nand again to remove it.",
+                0., .98, "Click on a pole to pick it. Click\nit again, or its row in this\ntable, to remove it.",
                 transform=self.mpl_axes.transAxes, va="top",
                 fontsize=9, color="#777777")
             text.set_in_layout(False)
@@ -126,7 +152,7 @@ class TableModePicker(ModePicker):
              f"{mode.xi*100:.2f}",
              f"{mode.mpc*100:.1f}",
              f"{mode.mp/np.pi*180:.1f}")
-            for j, mode in enumerate(self.picked)]
+            for j, mode in enumerate(self._rows)]
         table = self.mpl_axes.table(
             cell_text,
             colLabels=("", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]"),
@@ -136,6 +162,7 @@ class TableModePicker(ModePicker):
             loc="upper left")
         # The layout of the figure should not change when modes are picked
         table.set_in_layout(False)
+        table.set_picker(True)
         table.auto_set_font_size(False)
         table.set_fontsize(9)
         table.scale(1., 1.3)

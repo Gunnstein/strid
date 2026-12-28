@@ -106,7 +106,10 @@ start to get into the use of the package.
 
 [![Identification example](https://raw.githubusercontent.com/gunnstein/strid/master/example.png)](https://github.com/gunnstein/strid/blob/master/example.py)
 
-Additional examples are found in the [examples folder](https://github.com/gunnstein/strid/tree/master/examples): Jupyter notebooks on each of the identification methods, spatial models and visualization of mode shapes. Start with [00-generating-data.ipynb](https://github.com/gunnstein/strid/blob/master/examples/01-shear-frame/00-generating-data.ipynb), which creates the data and lists the additional packages that are needed.
+Additional examples are found in the [examples folder](https://github.com/gunnstein/strid/tree/master/examples): Jupyter notebooks on each of the identification methods, spatial models and visualization of mode shapes. Start with the first notebook in each folder, which creates the data and lists the additional packages that are needed:
+
+- [01-shear-frame](https://github.com/gunnstein/strid/blob/master/examples/01-shear-frame/00-generating-data.ipynb): simulated measurements of a shear frame, where the results are compared with the exact solution.
+- [02-hell-bridge](https://github.com/gunnstein/strid/blob/master/examples/02-hell-bridge/00-measured-data.ipynb): measurements of the railway bridge at Hell, excited by a shaker with random noise and sine sweeps.
 
 ## Support
 
