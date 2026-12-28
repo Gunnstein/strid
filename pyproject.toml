@@ -26,6 +26,10 @@ dependencies = [
 ]
 dynamic = ["version"]
 
+[project.optional-dependencies]
+# Interactive figures, for picking modes in the stabilization diagram
+jupyter = ["ipympl"]
+
 [project.urls]
 repository = "https://github.com/gunnstein/strid"
 

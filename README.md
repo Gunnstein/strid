@@ -45,7 +45,17 @@ Install from the Python Package Index,
 pip install strid
 ```
 
-or the latest development version from GitHub:
+To pick modes with the mouse in the stabilization diagram in Jupyter
+notebooks, install the optional `jupyter` dependencies as well:
+
+```
+pip install "strid[jupyter]"
+```
+
+and put `%matplotlib widget` at the top of the notebook. Jupyter itself is not
+included.
+
+Install the latest development version from GitHub with:
 
 ```
 pip install git+https://github.com/gunnstein/strid.git
