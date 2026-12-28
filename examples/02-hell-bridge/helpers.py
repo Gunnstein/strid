@@ -4,7 +4,6 @@ import concurrent.futures
 import io
 import os
 import urllib.request
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
 import strid
@@ -107,6 +106,8 @@ def load_recording(name, h5_file="data_100Hz.h5", folder="results"):
     """
     fname = os.path.join(folder, f"{name}.npz")
     if not os.path.exists(fname):
+        # Only needed here, the other notebooks do not depend on h5py
+        import h5py
         local = os.path.exists(h5_file)
         source = h5_file if local else io.BufferedReader(RemoteFile(DATA_URL))
         with h5py.File(source, "r") as h5:
