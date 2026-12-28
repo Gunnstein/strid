@@ -17,7 +17,9 @@ class TestStabilizationDiagram(unittest.TestCase):
         self.modes = {
             order: [Mode(-1. + 60.j, v), Mode(-1. + (120.+20*order)*1.j, v)]
             for order in range(4)}
+        self.plot()
 
+    def plot(self):
         def figure(**kwargs):
             fig = Figure(**kwargs)
             FigureCanvasAgg(fig)
@@ -30,10 +32,9 @@ class TestStabilizationDiagram(unittest.TestCase):
         self.stabdiag.figure.canvas.draw()
 
     def click(self, mode):
-        axes = self.stabdiag.axes_plot
-        line, = [ln for ln in axes.lines if getattr(ln, "mode", None) is mode]
-        x, y = axes.transData.transform(
-            (line.get_xdata()[0], line.get_ydata()[0]))
+        order, = [o for o, ms in self.modes.items()
+                  if any(m is mode for m in ms)]
+        x, y = self.stabdiag.axes_plot.transData.transform((mode.f, order))
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    x, y, button=1)._process()
 
@@ -74,11 +75,44 @@ class TestStabilizationDiagram(unittest.TestCase):
         self.click(second)
         assert self.stabdiag.picked_modes == []
 
+    def highlighted(self):
+        return [ln.mode for ln in self.stabdiag.axes_plot.lines
+                if hasattr(ln, "mode")]
+
+    def test_highlight_picked(self):
+        first, second = self.modes[2]
+        limits = self.stabdiag.axes_plot.axis()
+        self.click(first)
+        self.click(second)
+        assert self.highlighted() == [first, second]
+        line = self.stabdiag.axes_plot.lines[-1]
+        assert line.get_markersize() == 2*self.stabdiag.markersize
+        assert line.get_mec() == self.stabdiag.picked_edgecolor
+        self.click(first)
+        assert self.highlighted() == [second]
+        assert self.stabdiag.axes_plot.axis() == limits
+
+    def test_one_artist_for_each_color(self):
+        # One artist for each pole is slow when there are many poles
+        n_lines = len(self.stabdiag.axes_plot.lines)
+        assert n_lines == 4  # Two groups of poles, and two in the legend
+
+    def test_pick_closest_pole(self):
+        # A stable and an unstable pole, both within reach of the click
+        v = np.array([1., 2., 3.])
+        stable = [Mode(-1. + 60.j, v) for _ in range(2)]
+        close = Mode(-2. + 60.45j, v)
+        self.modes = {10: [stable[0]], 11: [stable[1], close]}
+        self.plot()
+        self.stabdiag.axes_plot.set_xlim(5., 25.)
+        self.stabdiag.figure.canvas.draw()
+        self.click(close)
+        assert self.stabdiag.picked_modes == [close]
+        self.click(stable[1])
+        assert self.stabdiag.picked_modes == [stable[1], close]
+
     def test_remove_from_table(self):
         first, second = self.modes[2]
-        line, = [ln for ln in self.stabdiag.axes_plot.lines
-                 if getattr(ln, "mode", None) is second]
-        size, color = line.get_markersize(), line.get_mec()
         # The table is sorted by frequency, not by the order of the clicks
         self.click(second)
         self.click(first)
@@ -86,8 +120,7 @@ class TestStabilizationDiagram(unittest.TestCase):
         assert self.stabdiag.picked_modes == [first, second]
         self.click_table(2)
         assert self.stabdiag.picked_modes == [first]
-        assert line.get_markersize() == size
-        assert line.get_mec() == color
+        assert self.highlighted() == [first]
         self.click(second)
         assert self.stabdiag.picked_modes == [first, second]
         self.click_table(1, column=4)

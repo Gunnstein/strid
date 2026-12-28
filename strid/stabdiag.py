@@ -246,11 +246,60 @@ class StabilizationDiagram:
         self.picker = TableModePicker(self.axes_table)
         self.picker.picked_edgecolor = self.picked_edgecolor
         self.picker.picked_markersize_factor = self.picked_markersize_factor
-        self.figure.canvas.mpl_connect('pick_event', self.picker)
+        self._poles = {}
+        self._markers = {}
+        self._last_click = None
+        self.figure.canvas.mpl_connect('pick_event', self._on_pick)
 
     @property
     def picked_modes(self):
         return self.picker.picked
+
+    def _on_pick(self, event):
+        """Find the pole that is clicked, and pass it on to the picker
+
+        All of the poles with the same color are drawn as a single artist,
+        which is much faster than one artist for each pole. The picker needs
+        an artist for each picked mode, and it is therefore added when the
+        mode is picked.
+        """
+        if event.artist not in self._poles:
+            self.picker(event)
+            self._remove_unused_markers()
+            return
+        # Stable and unstable poles may both be within reach of the click
+        if event.mouseevent is self._last_click:
+            return
+        self._last_click = event.mouseevent
+        mode, order, color = self._find_closest_pole(event.mouseevent)
+        if id(mode) not in self._markers:
+            marker, = self.axes_plot.plot(
+                mode.f, order, self.marker, color=color, ms=self.markersize,
+                scalex=False, scaley=False)
+            marker.mode = mode
+            self._markers[id(mode)] = marker
+        self.picker(PickEvent("pick_event", event.canvas, event.mouseevent,
+                              self._markers[id(mode)]))
+        self._remove_unused_markers()
+
+    def _find_closest_pole(self, mouseevent):
+        "Mode, model order and color of the pole closest to the mouse"
+        closest = []
+        for line, modes in self._poles.items():
+            if len(modes) == 0:
+                continue
+            xy = self.axes_plot.transData.transform(line.get_xydata())
+            distance = np.hypot(*(xy - (mouseevent.x, mouseevent.y)).T)
+            i = np.argmin(distance)
+            closest.append((distance[i], modes[i], line.get_ydata()[i],
+                            line.get_color()))
+        return min(closest, key=lambda x: x[0])[1:]
+
+    def _remove_unused_markers(self):
+        picked = {id(mode) for mode in self.picked_modes}
+        for key in [*self._markers]:
+            if key not in picked:
+                self._markers.pop(key).remove()
 
     def plot(self, modes):
         """Plot modes in the stabilization diagram
@@ -277,23 +326,23 @@ class StabilizationDiagram:
         """
         filtered_modes = self.filter_modes(modes)
         stable_modes = self.find_stable_modes(filtered_modes)
-        orders = sorted([*modes.keys()])
-        for order in orders:
-            for mode in modes[order]:
-                if mode not in filtered_modes[order]:
-                    continue
-                if mode in stable_modes[order]:
-                    color = self.stable_color
-                else:
-                    color = self.unstable_color
-                lines = self.axes_plot.plot(
-                    mode.f, order,
-                    self.marker,
-                    color=color,
-                    ms=self.markersize,
-                    picker=True,
-                    pickradius=self.pickradius)
-                lines[0].mode = mode
+        poles = {self.unstable_color: [], self.stable_color: []}
+        for order in sorted(filtered_modes):
+            stable = {id(mode) for mode in stable_modes[order]}
+            for mode in filtered_modes[order]:
+                color = (self.stable_color if id(mode) in stable
+                         else self.unstable_color)
+                poles[color].append((mode, order))
+        for color, group in poles.items():
+            line, = self.axes_plot.plot(
+                [mode.f for mode, _ in group],
+                [order for _, order in group],
+                self.marker,
+                color=color,
+                ms=self.markersize,
+                picker=True,
+                pickradius=self.pickradius)
+            self._poles[line] = [mode for mode, _ in group]
         # Empty lines, only used for the legend
         handles = [
             self.axes_plot.plot([], [], self.marker, color=color,
@@ -370,11 +419,17 @@ class StabilizationDiagram:
         stable_modes = {}
         stable_modes[orders[0]] = []
         tol = {"f": .01, "xi": .05, "mac": .02}
-        for order_prev, order_current in zip(orders[:-1], orders[1:]):
-            stable_modes[order_current] = [mode for mode in modes[order_current]
-                                   if any([
-                                       (abs(mode.f-mode_prev.f)/mode_prev.f < tol["f"])
-                                       and (abs(mode.xi-mode_prev.xi)/mode_prev.xi < tol["xi"])
-                                       and (1-modal_assurance_criterion(mode.v, mode_prev.v) < tol["mac"])
-                                       for mode_prev in modes[order_prev]])]
+        f = {order: np.array([mode.f for mode in modes[order]])
+             for order in orders}
+        xi = {order: np.array([mode.xi for mode in modes[order]])
+              for order in orders}
+        for prev, current in zip(orders[:-1], orders[1:]):
+            stable_modes[current] = []
+            for i, mode in enumerate(modes[current]):
+                # The mode shapes are only compared if the poles are close
+                close = ((abs(f[current][i]-f[prev])/f[prev] < tol["f"])
+                         & (abs(xi[current][i]-xi[prev])/xi[prev] < tol["xi"]))
+                if any(1-modal_assurance_criterion(mode.v, modes[prev][j].v)
+                       < tol["mac"] for j in np.flatnonzero(close)):
+                    stable_modes[current].append(mode)
         return stable_modes
