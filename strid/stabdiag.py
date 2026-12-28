@@ -100,6 +100,7 @@ class TableModePicker(ModePicker):
         """
         super(TableModePicker, self).__init__()
         self.mpl_axes = mpl_axes
+        self.write_table()
 
     def on_pick(self, event):
         self.write_table()
@@ -110,19 +111,38 @@ class TableModePicker(ModePicker):
     def write_table(self):
         self.mpl_axes.clear()
         self.mpl_axes.axis('off')
-        if len(self.picked) > 0:
-            sorted_modes = self.picked
-            cell_text = [
-                (f"{mode.f:.3f}Hz",
-                 f"{mode.xi:.2%}",
-                 f"{mode.mpc:.1%}",
-                 f"{mode.mp/np.pi*180:.1f}°")
-                for j, mode in enumerate(sorted_modes)]
-            self.mpl_axes.table(
-                cell_text,
-                colLabels=("Frequency", "Damping", "MPC", "MP"),
-                rowLabels=[f"{j:n}" for j in range(len(sorted_modes))],
-                loc='upper left')
+        self.mpl_axes.set_title(
+            "Picked modes", loc="left", fontsize=10, fontweight="bold")
+        if len(self.picked) == 0:
+            text = self.mpl_axes.text(
+                0., .98, "Click on a pole to pick it,\nand again to remove it.",
+                transform=self.mpl_axes.transAxes, va="top",
+                fontsize=9, color="#777777")
+            text.set_in_layout(False)
+            return
+        cell_text = [
+            (f"{j}",
+             f"{mode.f:.3f}",
+             f"{mode.xi*100:.2f}",
+             f"{mode.mpc*100:.1f}",
+             f"{mode.mp/np.pi*180:.1f}")
+            for j, mode in enumerate(self.picked)]
+        table = self.mpl_axes.table(
+            cell_text,
+            colLabels=("", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]"),
+            colWidths=(.08, .21, .18, .26, .23),
+            cellLoc="right",
+            edges="B",
+            loc="upper left")
+        # The layout of the figure should not change when modes are picked
+        table.set_in_layout(False)
+        table.auto_set_font_size(False)
+        table.set_fontsize(9)
+        table.scale(1., 1.3)
+        for (row, _), cell in table.get_celld().items():
+            cell.set_edgecolor("#888888" if row == 0 else "#e6e6e6")
+            if row == 0:
+                cell.set_text_props(fontweight="bold")
 
 
 class StabilizationDiagram:
@@ -138,14 +158,14 @@ class StabilizationDiagram:
     model order.
 
     """
-    stable_color = (0, 1, 0, .3)
-    unstable_color = (1, 0, 0, .3)
+    stable_color = "#e4572e"
+    unstable_color = "#bbbbbb"
     markersize = 3.0
-    marker = '.'
+    marker = 'o'
     pickradius = 2.0
-    dpi = 144
-    figsize = np.array([1, 1]) / 2.5 * 16
-    picked_edgecolor = 'k'
+    dpi = 100
+    figsize = (10., 5.)
+    picked_edgecolor = "#111111"
     picked_markersize_factor = 2
 
     def __init__(self, figure_name="Stabilization Diagram"):
@@ -167,22 +187,28 @@ class StabilizationDiagram:
         instance.
         """
         self.figure = plt.figure(figure_name, figsize=self.figsize,
-                                 dpi=self.dpi)
-        self.gridspec = self.figure.add_gridspec(nrows=2, ncols=1, wspace=0.15,
-                                                 hspace=0.3)
+                                 dpi=self.dpi, layout="constrained")
+        self.gridspec = self.figure.add_gridspec(
+            nrows=1, ncols=2, width_ratios=[2.5, 1.], wspace=.04)
 
         self.axes_psd = self.figure.add_subplot(self.gridspec[0])
-        self.axes_psd.set(xlabel='Frequency (Hz)', ylabel='PSD',
-                           title='Stabilization Diagram')
+        self.axes_psd.set_xlabel('Frequency [Hz]')
+        self.axes_psd.set_title('Stabilization diagram', loc="left",
+                                fontsize=10, fontweight="bold")
         self.axes_psd.yaxis.set_visible(False)
+        self.axes_psd.grid(True, axis="x", color="#e6e6e6", lw=.6)
+        self.axes_psd.set_axisbelow(True)
 
         self.axes_plot = self.axes_psd.twinx()
-        self.axes_plot.set(ylabel="Model order")
+        self.axes_plot.set_ylabel("Model order")
         self.axes_plot.yaxis.tick_left()
         self.axes_plot.yaxis.set_label_position("left")
+        for axes in (self.axes_psd, self.axes_plot):
+            axes.spines[["top", "right"]].set_visible(False)
+            axes.spines[["left", "bottom"]].set_color("#888888")
+            axes.tick_params(color="#888888", labelcolor="#555555")
 
         self.axes_table = self.figure.add_subplot(self.gridspec[1])
-        self.axes_table.axis('off')
 
         self.picker = TableModePicker(self.axes_table)
         self.picker.picked_edgecolor = self.picked_edgecolor
@@ -235,6 +261,15 @@ class StabilizationDiagram:
                     picker=True,
                     pickradius=self.pickradius)
                 lines[0].mode = mode
+        # Empty lines, only used for the legend
+        handles = [
+            self.axes_plot.plot([], [], self.marker, color=color,
+                                ms=self.markersize, label=label)[0]
+            for label, color in [("Unstable pole", self.unstable_color),
+                                 ("Stable pole", self.stable_color)]]
+        self.axes_plot.legend(
+            handles=handles, loc="lower right", bbox_to_anchor=(1., 1.),
+            ncols=2, frameon=False, borderaxespad=0., fontsize=9)
 
     def filter_modes(self, modes):
         """Filter out modes not relevant for further analysis.
