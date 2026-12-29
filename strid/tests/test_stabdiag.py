@@ -38,13 +38,13 @@ class TestStabilizationDiagram(unittest.TestCase):
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    x, y, button=1)._process()
 
-    def click_table(self, row, column=1):
+    def click_table(self, row, column=1, dblclick=False):
         self.stabdiag.figure.canvas.draw()
         table, = self.stabdiag.axes_table.tables
         bbox = table[row, column].get_window_extent()
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    (bbox.x0+bbox.x1)/2, (bbox.y0+bbox.y1)/2,
-                   button=1)._process()
+                   button=1, dblclick=dblclick)._process()
 
     def test_new_figure_for_repeated_name(self):
         backend = plt.get_backend()
@@ -126,6 +126,106 @@ class TestStabilizationDiagram(unittest.TestCase):
         self.click_table(1, column=4)
         self.click_table(1, column=0)
         assert self.stabdiag.picked_modes == []
+
+    def column(self, i):
+        table, = self.stabdiag.axes_table.tables
+        n_rows = 1 + max(row for row, _ in table.get_celld())
+        return [table[row, i].get_text().get_text() for row in range(n_rows)]
+
+    def test_sort_table(self):
+        first, second = self.modes[2]
+        self.click(second)
+        self.click(first)
+        # Sorted by frequency, the first column is the order of the clicks
+        assert self.column(0) == ["#", "2", "1"]
+        assert self.column(1)[0] == "f [Hz]↑"
+        self.click_table(0, column=1)
+        assert self.column(0) == ["#", "2", "1"]
+        self.click_table(0, column=1, dblclick=True)
+        assert self.column(0) == ["#", "1", "2"]
+        assert self.column(1)[0] == "f [Hz]↓"
+        self.click_table(0, column=0, dblclick=True)
+        assert self.column(0) == ["#↑", "1", "2"]
+        self.click_table(0, column=0, dblclick=True)
+        assert self.column(0) == ["#↓", "2", "1"]
+        assert self.stabdiag.picked_modes == [first, second]
+        # The row in the sorted table is removed
+        self.click_table(1)
+        assert self.stabdiag.picked_modes == [second]
+        assert self.column(0) == ["#↓", "1"]
+
+    def scroll(self, axes, step):
+        x, y = axes.bbox.x0 + 20., axes.bbox.y1 - 40.
+        MouseEvent("scroll_event", self.stabdiag.figure.canvas,
+                   x, y, step=step)._process()
+        self.stabdiag.figure.canvas.draw()
+
+    def test_scroll_table(self):
+        v = np.array([1., 2., 3.])
+        modes = [Mode(-1. + 20.j*(i+1), v) for i in range(30)]
+        self.modes = {1: modes}
+        self.plot()
+        axes = self.stabdiag.axes_table
+        for mode in modes:
+            self.click(mode)
+        # The table is scrolled to the last mode, and is inside of the axes
+        n_rows = len(self.column(0)) - 1
+        assert self.column(0)[-1] == "30"
+        table, = axes.tables
+        self.stabdiag.figure.canvas.draw()
+        assert n_rows < 30
+        assert table.get_window_extent().y0 >= axes.bbox.y0
+        self.scroll(axes, 1)
+        assert self.column(0)[-1] == "27"
+        # The row which is clicked is removed, not the one before scrolling
+        self.click_table(n_rows)
+        assert self.stabdiag.picked_modes == modes[:26] + modes[27:]
+        for _ in range(12):
+            self.scroll(axes, 1)
+        assert self.column(0)[1] == "1"
+        for _ in range(12):
+            self.scroll(axes, -1)
+        assert self.column(0)[-1] == "29"
+        assert len(self.stabdiag.picked_modes) == 29
+
+    def test_capture_scroll_in_table(self):
+        modes = [Mode(-1. + 20.j*(i+1), np.ones(3)) for i in range(30)]
+        self.modes = {1: modes}
+        self.plot()
+        canvas = self.stabdiag.figure.canvas
+        canvas.capture_scroll = False  # Attribute of the ipympl canvas
+
+        def move_to(axes):
+            x, y = axes.bbox.x0 + 50., axes.bbox.y0 + 50.
+            MouseEvent("motion_notify_event", canvas, x, y)._process()
+            return canvas.capture_scroll
+
+        self.click(modes[0])
+        assert not move_to(self.stabdiag.axes_table)
+        assert not move_to(self.stabdiag.axes_plot)
+        for mode in modes[1:]:
+            self.click(mode)
+        assert not move_to(self.stabdiag.axes_plot)
+        assert move_to(self.stabdiag.axes_table)
+        assert not move_to(self.stabdiag.axes_plot)
+
+    def test_scroll_does_not_pick(self):
+        mode = self.modes[2][0]
+        x, y = self.stabdiag.axes_plot.transData.transform((mode.f, 2))
+        MouseEvent("scroll_event", self.stabdiag.figure.canvas,
+                   x, y, step=1)._process()
+        assert self.stabdiag.picked_modes == []
+
+    def test_max_mac(self):
+        shapes = [[1., 0., 0.], [0., 1., 0.], [0., 1., 1.]]
+        self.modes = {1: [Mode(-1. + 60.j*(i+1), np.array(v))
+                          for i, v in enumerate(shapes)]}
+        self.plot()
+        self.click(self.modes[1][0])
+        assert self.column(4)[1:] == ["-"]
+        self.click(self.modes[1][1])
+        self.click(self.modes[1][2])
+        assert self.column(4)[1:] == ["0.0", "50.0", "50.0"]
 
     def test_layout_unchanged_by_picking(self):
         axes = self.stabdiag.axes_plot
