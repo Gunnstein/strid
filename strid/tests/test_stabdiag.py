@@ -38,13 +38,13 @@ class TestStabilizationDiagram(unittest.TestCase):
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    x, y, button=1)._process()
 
-    def click_table(self, row, column=1):
+    def click_table(self, row, column=1, dblclick=False):
         self.stabdiag.figure.canvas.draw()
         table, = self.stabdiag.axes_table.tables
         bbox = table[row, column].get_window_extent()
         MouseEvent("button_press_event", self.stabdiag.figure.canvas,
                    (bbox.x0+bbox.x1)/2, (bbox.y0+bbox.y1)/2,
-                   button=1)._process()
+                   button=1, dblclick=dblclick)._process()
 
     def test_new_figure_for_repeated_name(self):
         backend = plt.get_backend()
@@ -126,6 +126,44 @@ class TestStabilizationDiagram(unittest.TestCase):
         self.click_table(1, column=4)
         self.click_table(1, column=0)
         assert self.stabdiag.picked_modes == []
+
+    def column(self, i):
+        table, = self.stabdiag.axes_table.tables
+        n_rows = 1 + max(row for row, _ in table.get_celld())
+        return [table[row, i].get_text().get_text() for row in range(n_rows)]
+
+    def test_sort_table(self):
+        first, second = self.modes[2]
+        self.click(second)
+        self.click(first)
+        # Sorted by frequency, the first column is the order of the clicks
+        assert self.column(0) == ["#", "2", "1"]
+        assert self.column(1)[0] == "f [Hz]↑"
+        self.click_table(0, column=1)
+        assert self.column(0) == ["#", "2", "1"]
+        self.click_table(0, column=1, dblclick=True)
+        assert self.column(0) == ["#", "1", "2"]
+        assert self.column(1)[0] == "f [Hz]↓"
+        self.click_table(0, column=0, dblclick=True)
+        assert self.column(0) == ["#↑", "1", "2"]
+        self.click_table(0, column=0, dblclick=True)
+        assert self.column(0) == ["#↓", "2", "1"]
+        assert self.stabdiag.picked_modes == [first, second]
+        # The row in the sorted table is removed
+        self.click_table(1)
+        assert self.stabdiag.picked_modes == [second]
+        assert self.column(0) == ["#↓", "1"]
+
+    def test_max_mac(self):
+        shapes = [[1., 0., 0.], [0., 1., 0.], [0., 1., 1.]]
+        self.modes = {1: [Mode(-1. + 60.j*(i+1), np.array(v))
+                          for i, v in enumerate(shapes)]}
+        self.plot()
+        self.click(self.modes[1][0])
+        assert self.column(4)[1:] == ["-"]
+        self.click(self.modes[1][1])
+        self.click(self.modes[1][2])
+        assert self.column(4)[1:] == ["0.0", "50.0", "50.0"]
 
     def test_layout_unchanged_by_picking(self):
         axes = self.stabdiag.axes_plot

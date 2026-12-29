@@ -90,11 +90,23 @@ class ModePicker(object):
 
 
 class TableModePicker(ModePicker):
+    headings = ("#", "f [Hz]", "ξ [%]", "MPC [%]", "MAC [%]")
+    column_widths = (.09, .21, .19, .235, .235)
+
     def __init__(self, mpl_axes):
         """Display a table of the picked modes on a matplotlib axes
 
         A picked mode is removed by clicking on the pole again, or on
         its row in the table.
+
+        The first column is the order the modes were picked in. The last
+        column is the highest MAC with any of the other picked modes. A
+        value close to 100% indicates that the same mode is picked twice, or
+        that the sensors can not distinguish the two mode shapes.
+
+        Double click on a heading to sort the table by that column, and
+        again to reverse the order. This does not affect `picked`, which is
+        always sorted by frequency.
 
         Arguments
         ---------
@@ -106,26 +118,49 @@ class TableModePicker(ModePicker):
         self.mpl_axes = mpl_axes
         self._artists = {}
         self._rows = []
+        self._sort_column = 1
+        self._sort_descending = False
         self.write_table()
 
     def __call__(self, event):
         if hasattr(event.artist, "mode"):
             self._artists[id(event.artist.mode)] = event.artist
         else:
-            # Click in the table, equivalent to a click on the picked pole
-            mode = self._find_mode_in_table(event)
-            if mode is None:
+            row, column = self._find_cell(event)
+            if row == 0 and event.mouseevent.dblclick:
+                self._sort_by(column)
+                event.canvas.draw_idle()
+            if not row or event.mouseevent.dblclick:
                 return
+            # Click on a row, equivalent to a click on the picked pole
             event = PickEvent("pick_event", event.canvas, event.mouseevent,
-                              self._artists[id(mode)])
+                              self._artists[id(self._rows[row-1])])
         super(TableModePicker, self).__call__(event)
 
-    def _find_mode_in_table(self, event):
-        "Mode in the table row that is clicked, None for the header"
+    def _find_cell(self, event):
+        "Row and column of the cell that is clicked, the heading is row 0"
         x, y = event.mouseevent.x, event.mouseevent.y
-        for (row, _), cell in event.artist.get_celld().items():
-            if row > 0 and cell.get_window_extent().contains(x, y):
-                return self._rows[row-1]
+        for position, cell in event.artist.get_celld().items():
+            if cell.get_window_extent().contains(x, y):
+                return position
+        return None, None
+
+    def _sort_by(self, column):
+        "Sort the table by a column, reverse the order if it already is"
+        self._sort_descending = (column == self._sort_column
+                                 and not self._sort_descending)
+        self._sort_column = column
+        self.write_table()
+
+    def _find_max_mac(self):
+        "Highest MAC of each picked mode with the other picked modes"
+        modes = self._picked
+        mac = np.zeros((len(modes), len(modes)))
+        for i, mode in enumerate(modes):
+            for j in range(i):
+                mac[i, j] = mac[j, i] = modal_assurance_criterion(
+                    mode.v, modes[j].v)
+        return mac.max(axis=1, initial=0.)
 
     def on_pick(self, event):
         self.write_table()
@@ -134,29 +169,36 @@ class TableModePicker(ModePicker):
         self.write_table()
 
     def write_table(self):
-        self._rows = self.picked
+        # The columns of the table, in the order the modes are picked
+        values = [
+            (i+1, mode.f, mode.xi*100, mode.mpc*100, mac*100)
+            for i, (mode, mac) in enumerate(
+                zip(self._picked, self._find_max_mac()))]
+        rows = sorted(range(len(values)),
+                      key=lambda i: values[i][self._sort_column],
+                      reverse=self._sort_descending)
+        self._rows = [self._picked[i] for i in rows]
         self.mpl_axes.clear()
         self.mpl_axes.axis('off')
         self.mpl_axes.set_title(
             "Picked modes", loc="left", fontsize=10, fontweight="bold")
         if len(self._rows) == 0:
             text = self.mpl_axes.text(
-                0., .98, "Click on a pole to pick it. Click\nit again, or its row in this\ntable, to remove it.",
+                0., .98, "Click on a pole to pick it. Click\nit again, or its row in this\ntable, to remove it.\n\nDouble click on a heading in\nthe table to sort by it.",
                 transform=self.mpl_axes.transAxes, va="top",
                 fontsize=9, color="#777777")
             text.set_in_layout(False)
             return
         cell_text = [
-            (f"{j}",
-             f"{mode.f:.3f}",
-             f"{mode.xi*100:.2f}",
-             f"{mode.mpc*100:.1f}",
-             f"{mode.mp/np.pi*180:.1f}")
-            for j, mode in enumerate(self._rows)]
+            (f"{number}", f"{f:.3f}", f"{xi:.2f}", f"{mpc:.1f}",
+             f"{mac:.1f}" if len(rows) > 1 else "-")
+            for number, f, xi, mpc, mac in (values[i] for i in rows)]
+        headings = [*self.headings]
+        headings[self._sort_column] += "↓" if self._sort_descending else "↑"
         table = self.mpl_axes.table(
             cell_text,
-            colLabels=("", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]"),
-            colWidths=(.08, .21, .18, .26, .23),
+            colLabels=headings,
+            colWidths=self.column_widths,
             cellLoc="right",
             edges="B",
             loc="upper left")
@@ -222,7 +264,7 @@ class StabilizationDiagram:
         if self.figure.canvas.manager is not None:
             self.figure.canvas.manager.set_window_title(figure_name)
         self.gridspec = self.figure.add_gridspec(
-            nrows=1, ncols=2, width_ratios=[2.5, 1.], wspace=.04)
+            nrows=1, ncols=2, width_ratios=[2.4, 1.1], wspace=.04)
 
         self.axes_psd = self.figure.add_subplot(self.gridspec[0])
         self.axes_psd.set_xlabel('Frequency [Hz]')
