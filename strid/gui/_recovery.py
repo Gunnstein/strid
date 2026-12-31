@@ -99,7 +99,7 @@ class Recovery(object):
             try:
                 with open(path + ".json", encoding="utf-8") as fp:
                     info.update(json.load(fp))
-            except (OSError, ValueError):
+            except (OSError, TypeError, ValueError):
                 pass
             found.append((path, info))
         return found

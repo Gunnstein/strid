@@ -170,7 +170,9 @@ class MainWindow(ConfigActions, QMainWindow):
         # Not saved yet, and under the name of the original file
         project.path, project._saved = original, Project()._saved
         self.shell.user_ns["project"] = project
-        self.recovery.discard(path)
+        # The copy is kept until there is another, the program may stop again
+        if self.recovery.save(project):
+            self.recovery.discard(path)
         logger.info("Recovered the project %s", original or "without a file")
         self.refresh()
         self.set_notice("The project is recovered, save it to keep it")

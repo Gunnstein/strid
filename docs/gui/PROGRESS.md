@@ -181,6 +181,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   always on the screen, and the wheel does not change a value by accident.
   No minus sign in front of zero in the tables.
 
+- Recovery: it is also offered when the program is started with a project
+  file, and the recovered project has a new copy at once. A damaged project
+  file always gives a message which tells that the file is damaged. Tests
+  start the real program, stop it as in a crash, and start it again.
+
 ## Next
 
 What is found by using the program.

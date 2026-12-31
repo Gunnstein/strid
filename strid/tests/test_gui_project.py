@@ -669,6 +669,39 @@ class TestProject(unittest.TestCase):
                 np.testing.assert_array_equal(
                     np.load(fp, allow_pickle=False), self.y)
 
+    def test_damaged_project_file(self):
+        """The message is for the user, also when the file is damaged"""
+        import random
+        path = os.path.join(self.folder.name, "damaged.strid")
+        self.project.save(path)
+        with open(path, "rb") as fp:
+            data = fp.read()
+        with zipfile.ZipFile(path) as fp:
+            text = fp.read("project.json").decode()
+        generator = random.Random(0)
+        for i in range(150):
+            changed = bytearray(data[:generator.randrange(len(data))]
+                                if i % 3 == 0 else data)
+            for _ in range(20):
+                if changed:
+                    changed[generator.randrange(len(changed))] = (
+                        generator.randrange(256))
+            with open(path, "wb") as fp:
+                fp.write(changed)
+            try:
+                Project.open(path)
+            except ProjectError:
+                pass
+        for change in (
+                lambda x: [], lambda x: dict(x, recordings=[{}]),
+                lambda x: dict(x, recordings=None),
+                lambda x: dict(x, identifications="x")):
+            with zipfile.ZipFile(path, "w") as fp:
+                fp.writestr("project.json",
+                            json.dumps(change(json.loads(text))))
+            with self.assertRaises(ProjectError):
+                Project.open(path)
+
     def test_newer_version_is_refused(self):
         path = os.path.join(self.folder.name, "a.strid")
         with zipfile.ZipFile(path, "w") as file:

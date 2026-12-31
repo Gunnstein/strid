@@ -40,7 +40,7 @@ def run(argv=None):
         window.showMaximized()
     if argv:
         window.open_file(argv[0])
-    else:
+    if not argv or not argv[0].lower().endswith(".py"):
         QTimer.singleShot(200, window.check_recovery)
     code = app.exec()
     log.close()

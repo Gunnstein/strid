@@ -30,7 +30,7 @@ import strid
 from ._compare import Decay, Reference, Tracking, compare
 from ._identify import Identification
 from ._preprocess import Step
-from ._readers import read_file
+from ._readers import ReadError, read_file
 from ._recording import Channel, Recording
 
 __all__ = ["Project", "ProjectError", "FORMAT", "VERSION"]
@@ -1684,8 +1684,11 @@ class Project(object):
                                         allow_pickle=False)
                         array.flags.writeable = False
                         arrays[name[len("arrays/"):-len(".npy")]] = array
-        except (OSError, KeyError, zipfile.BadZipFile,
-                json.JSONDecodeError) as error:
+        except ProjectError:
+            raise
+        except (OSError, KeyError, ValueError, TypeError, AttributeError,
+                EOFError, RuntimeError, zipfile.BadZipFile,
+                zlib.error) as error:
             raise ProjectError("{0} can not be opened as a strid project: "
                                "{1}".format(path, error)) from error
         project = cls()
@@ -1704,18 +1707,23 @@ class Project(object):
                 "The measurements in {0} are not found. The project has "
                 "only the path to this file, not the data.".format(
                     source["path"]))
-        checksums = {x["name"]: x.get("checksum")
-                     for x in content["recordings"] if x["data"] is None}
-        for item in content["recordings"]:
-            if item["source"] is not None:
-                item["source"].pop("relative_path", None)
         try:
+            checksums = {x["name"]: x.get("checksum")
+                         for x in content["recordings"] if x["data"] is None}
+            for item in content["recordings"]:
+                if item["source"] is not None:
+                    item["source"].pop("relative_path", None)
             project._load(json.dumps(content), arrays, read)
         except KeyError as error:
             raise ProjectError("The project file is incomplete, {0} is "
                                "missing".format(error)) from error
         except strid.spatial.StridError as error:
             raise ProjectError(str(error)) from error
+        except (ProjectError, ReadError):
+            raise
+        except (AttributeError, IndexError, TypeError, ValueError) as error:
+            raise ProjectError("The project file is damaged: {0}".format(
+                error)) from error
         for name, checksum in checksums.items():
             if project.recordings[name].checksum != checksum:
                 project.warnings.append(

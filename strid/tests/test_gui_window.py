@@ -2,6 +2,7 @@
 """The window of the user interface, without a screen"""
 import numpy as np
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1627,12 +1628,111 @@ class TestOutput(WindowTestCase):
         self.assertTrue(project.path.endswith("bridge.strid"))
         self.assertFalse(os.path.exists(path))
         self.assertEqual(second.find_lost(), [])
+        # There is a new copy already, if the program stops again
+        self.assertTrue(os.path.exists(second.path))
+        self.assertEqual(list(Project.open(second.path).recordings),
+                         ["frame"])
         # Saved projects leave no file
-        self.assertTrue(second.save(project))
         self.run_command("project.save()")
         self.assertFalse(second.save(self.project))
         self.assertFalse(os.path.exists(second.path))
         second.close()
+
+
+# Runs in a process of its own, instead of the event loop of the program
+_SESSION = """
+import os, signal, sys, time
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+def wait(is_ready, what):
+    stop = time.time() + 60
+    while not is_ready():
+        if time.time() > stop:
+            print("TIMEOUT", what, flush=True)
+            os._exit(1)
+        QApplication.processEvents()
+        time.sleep(.01)
+
+def ask(parent, title, text, *args):
+    print("ASKED", title, flush=True)
+    buttons = QMessageBox.StandardButton
+    return buttons.Open if title == "Recover project" else buttons.Discard
+
+def play():
+    window = next(x for x in QApplication.topLevelWidgets()
+                  if type(x).__name__ == "MainWindow")
+    kind, path = sys.argv[1:3]
+    if kind == "crash":
+        window.run_command("import numpy as np")
+        window.run_command("project.add_recording('a', np.random.default_rng("
+                           "0).normal(size=(2, 500)), 10.)")
+        window.run_command("project.save({0!r})".format(path))
+        window.run_command("project.add_step('a', 'detrend')")
+        wait(lambda: window.project.is_changed
+             and window.project.recordings["a"].steps, "the commands")
+        window.save_recovery()
+        print("STOPPED", flush=True)
+        os.kill(os.getpid(), signal.SIGTERM)  # At once, as in a crash
+        time.sleep(60)
+    if kind == "recover":
+        wait(lambda: window.project.recordings
+             and window.project.recordings["a"].steps, "the recovery")
+        print("PATH", window.project.path == os.path.abspath(path))
+        print("COPY", os.path.exists(window.recovery.path))
+    else:
+        wait(lambda: window.notice.text(), "the message")
+        print("NOTICE", window.notice.text())
+    print("CLOSED", window.close(), flush=True)
+    return 0
+
+QMessageBox.question = ask
+QApplication.exec = staticmethod(play)
+from strid.gui import main
+code = main(sys.argv[2:])
+print("CODE", code, flush=True)
+"""
+
+
+@unittest.skipIf(QApplication is None, "The packages of strid[gui] are "
+                 "not installed")
+class TestStart(unittest.TestCase):
+    """The whole program, with a folder for settings of its own"""
+    def test_crash_and_start_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = os.path.join(folder, "session.py")
+            with open(script, "w") as fp:
+                fp.write(_SESSION)
+            path = os.path.join(folder, "bridge.strid")
+            root = os.path.dirname(os.path.dirname(os.path.dirname(
+                os.path.abspath(__file__))))
+            settings = dict(os.environ, HOME=folder, APPDATA=folder,
+                            XDG_CONFIG_HOME=folder,
+                            QT_QPA_PLATFORM="offscreen",
+                            PYTHONIOENCODING="utf-8")
+            settings["PYTHONPATH"] = os.pathsep.join(
+                [root] + [x for x in [os.environ.get("PYTHONPATH")] if x])
+
+            def start(kind, path):
+                return subprocess.run(
+                    [sys.executable, "-W", "ignore", script, kind, path],
+                    env=settings, capture_output=True, text=True,
+                    encoding="utf-8", timeout=150)
+            first = start("crash", path)
+            self.assertIn("STOPPED", first.stdout, first.stderr)
+            self.assertNotEqual(first.returncode, 0)
+            second = start("recover", path)
+            lines = second.stdout.splitlines()
+            message = second.stdout + second.stderr
+            self.assertIn("ASKED Recover project", lines, message)
+            for line in ("PATH True", "COPY True", "CLOSED True", "CODE 0"):
+                self.assertIn(line, lines, message)
+            self.assertEqual(second.returncode, 0, message)
+            # Nothing is left to recover, and the file does not exist
+            third = start("missing", os.path.join(folder, "none.strid"))
+            message = third.stdout + third.stderr
+            self.assertNotIn("ASKED", third.stdout, message)
+            self.assertIn("NOTICE", third.stdout, message)
+            self.assertIn("CODE 0", third.stdout, message)
 
 
 class TestDialogs(WindowTestCase):
