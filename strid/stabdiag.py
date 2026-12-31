@@ -4,7 +4,8 @@ import numpy as np
 from matplotlib.backend_bases import PickEvent
 from .utils import modal_assurance_criterion
 
-__all__ = ["StabilizationDiagram", "filter_modes", "find_stability_levels",
+__all__ = ["StabilizationDiagram", "filter_modes", "find_cluster_mode",
+           "find_mode_clusters", "find_stability_levels",
            "find_stable_modes"]
 
 # Default tolerances of the stability criteria, see `find_stability_levels`
@@ -134,6 +135,123 @@ def find_stable_modes(modes, tol_f=TOLERANCES["f"], tol_xi=TOLERANCES["xi"],
     return {order: [mode for mode, level in zip(ms, levels[order])
                     if level == 3]
             for order, ms in modes.items()}
+
+
+def find_mode_clusters(modes, tol_f=.01, min_mac=.9, min_share=1/3,
+                       max_xi=None, **tolerances):
+    """Group the stable poles of the model orders which are the same mode
+
+    A physical mode gives a column of stable poles in the stabilization
+    diagram, while the poles from noise are few and scattered. Two stable
+    poles belong to the same cluster if their frequencies and mode shapes
+    are similar, directly or through other poles of the cluster. The
+    clusters with poles in few of the model orders are left out.
+
+    The clusters are suggestions, look at the stabilization diagram before
+    they are used.
+
+    Arguments
+    ---------
+    modes : dict
+        Dictionary where the key (int) is the model order and
+        the value is a list of strid.Mode instances.
+    tol_f : float, optional
+        Largest relative difference of the frequencies of two poles which
+        are joined.
+    min_mac : float, optional
+        Smallest MAC between the mode shapes of two poles which are
+        joined.
+    min_share : float, optional
+        A cluster is kept if it has poles in at least this share of the
+        model orders.
+    max_xi : float, optional
+        Poles with a higher damping ratio are left out.
+    tolerances
+        The tolerances `tol_f`, `tol_xi` and `tol_mac` of
+        `find_stable_modes` are given as `stable_f`, `stable_xi` and
+        `stable_mac`.
+
+    Returns
+    -------
+    list
+        The clusters, sorted by frequency. Each cluster is a list of
+        tuples with the model order (int) and the strid.Mode instance,
+        sorted by model order.
+
+    See Also
+    --------
+    find_cluster_mode
+        The pole which represents a cluster.
+    """
+    unknown = set(tolerances) - {"stable_f", "stable_xi", "stable_mac"}
+    if unknown:
+        raise TypeError("Unknown argument: {0}".format(sorted(unknown)[0]))
+    stable = find_stable_modes(
+        filter_modes(modes), **{key.replace("stable", "tol"): value
+                                for key, value in tolerances.items()})
+    poles = sorted(((order, mode) for order, ms in stable.items()
+                    for mode in ms if max_xi is None or mode.xi <= max_xi),
+                   key=lambda pole: pole[1].f)
+    if not poles:
+        return []
+    f = np.array([mode.f for _, mode in poles])
+    v = np.array([mode.v for _, mode in poles])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        v = np.nan_to_num(v/np.linalg.norm(v, axis=1)[:, None])
+    # Each pole points to another pole of its cluster, or to itself
+    parent = np.arange(len(poles))
+
+    def find_root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    stop = 0
+    for i in range(len(poles)):
+        # The poles are sorted, the candidates are the next ones
+        while stop < len(poles) and f[stop] - f[i] <= tol_f*f[stop]:
+            stop += 1
+        if stop <= i + 1:
+            continue
+        mac = np.abs(v[i+1:stop] @ v[i].conj())**2
+        for j in np.flatnonzero(mac >= min_mac) + i + 1:
+            parent[find_root(j)] = find_root(i)
+    clusters = {}
+    for i, pole in enumerate(poles):
+        clusters.setdefault(find_root(i), []).append(pole)
+    clusters = [sorted(cluster, key=lambda pole: pole[0])
+                for cluster in clusters.values()
+                if len({order for order, _ in cluster})
+                >= min_share*len(modes)]
+    return sorted(clusters, key=lambda cluster: np.median(
+        [mode.f for _, mode in cluster]))
+
+
+def find_cluster_mode(cluster):
+    """Find the pole which represents a cluster best
+
+    Arguments
+    ---------
+    cluster : list
+        Tuples with model order and strid.Mode instance, see
+        `find_mode_clusters`.
+
+    Returns
+    -------
+    order : int
+        Model order of the pole
+    mode : strid.Mode
+        The pole with the mode shape which is most similar to the others
+        of the cluster, i.e. with the highest mean MAC. The highest model
+        order is used if there are several.
+    """
+    v = np.array([mode.v for _, mode in cluster])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        v = np.nan_to_num(v/np.linalg.norm(v, axis=1)[:, None])
+    mean_mac = (np.abs(v @ v.conj().T)**2).mean(axis=1)
+    best = np.flatnonzero(mean_mac >= mean_mac.max() - 1e-12)[-1]
+    return cluster[best]
 
 
 class ModePicker(object):

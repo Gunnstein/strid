@@ -23,6 +23,7 @@ import strid  # noqa: E402
 from strid.gui._dialogs import (  # noqa: E402
     IdentificationDialog, ImportDialog)
 from strid.gui._settings_dialog import SettingsDialog  # noqa: E402
+from strid.gui._stabilization import SuggestDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
@@ -134,6 +135,12 @@ def main():
     run('gui.run("{0}")'.format(name))
     run("gui.wait()")
     process()
+
+    dialog = SuggestDialog(window.project.identifications[name])
+    dialog.show()
+    process(20)
+    save(dialog, "suggest")
+    dialog.reject()
 
     # Pick the modes with the mouse
     canvas = window.stabilization.canvas

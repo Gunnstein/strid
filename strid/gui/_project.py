@@ -488,6 +488,57 @@ class Project(object):
             picked.name, picked.mode.f, item.name))
         return picked
 
+    def suggest_modes(self, name, tol_f=.01, min_mac=.9, min_share=1/3,
+                      max_xi=None):
+        """Suggest the physical modes of an identification
+
+        The stable poles with similar frequencies and mode shapes are
+        grouped, and one pole is suggested from each group which has poles
+        in many of the model orders, see `strid.find_mode_clusters`. The
+        suggestions are not picked, look at them in the stabilization
+        diagram and use `pick`, or `pick_suggested` for all of them.
+
+        Arguments
+        ---------
+        name : str
+            Name of the identification
+        tol_f : float
+            Largest relative difference of the frequencies of two poles
+            of a group
+        min_mac : float
+            Smallest MAC between two poles of a group
+        min_share : float
+            A group has poles in at least this share of the model orders
+        max_xi : Optional[float]
+            Poles with a higher damping ratio are left out
+
+        Returns
+        -------
+        list[tuple]
+            Model order, strid.Mode and the number of poles in the group,
+            for each suggestion. The modes which are picked already are
+            not suggested.
+        """
+        item = self._get_identification(name)
+        try:
+            return item.suggest_modes(tol_f, min_mac, min_share, max_xi)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+
+    def pick_suggested(self, name, **options):
+        """Pick all the modes which `suggest_modes` suggests
+
+        Returns
+        -------
+        list[PickedMode]
+        """
+        item = self._get_identification(name)
+        picked = [item.pick(order, mode.f)
+                  for order, mode, _ in self.suggest_modes(name, **options)]
+        self._labels.append("Pick {0} suggested modes in {1}".format(
+            len(picked), item.name))
+        return picked
+
     def unpick(self, name, mode_name):
         """Remove a picked mode from an identification"""
         item = self._get_identification(name)

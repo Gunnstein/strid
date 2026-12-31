@@ -111,6 +111,10 @@ def make_menus(window):
     add(menu, "run_all", "Run &all outdated",
         "Run the identifications which have not been run, or where the data "
         "or settings were changed", lambda: window.run_command("gui.run()"))
+    add(menu, "suggest", "&Suggest modes...",
+        "Suggest modes from groups of stable poles in the stabilization "
+        "diagram, and pick those you approve",
+        window.stabilization.open_suggest_dialog)
     add(menu, "cancel", "Canc&el", "Stop the work in the background",
         lambda: window.jobs.cancel_all(wait=False))
 

@@ -11,7 +11,7 @@ from . import _figures
 from ._code import format_call
 from ._config import BACKGROUNDS
 from ._files import save_file
-from ._forms import make_hint
+from ._forms import FormDialog, make_hint
 from ._panels import FigurePanel, make_button, set_items, write_csv
 
 _HEADERS = ("Name", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
@@ -136,6 +136,118 @@ class ModeTable(QTableWidget):
                   find_mode_rows(self._identification))
 
 
+class SuggestDialog(FormDialog):
+    """Suggestions of modes, which the user approves
+
+    The stable poles with similar frequencies and mode shapes are grouped,
+    and the groups with poles in many model orders are listed. The ticked
+    suggestions are picked.
+
+    Arguments
+    ---------
+    identification : Identification
+    """
+    def __init__(self, identification, parent=None):
+        super().__init__("Suggest modes", parent)
+        self.resize(560, 520)
+        self.fits_content = False
+        self._identification = identification
+        self._suggestions = []
+        self.form.addWidget(make_hint(
+            "The stable poles with similar frequencies and mode shapes are "
+            "grouped. A group with poles in many of the model orders is "
+            "probably a physical mode. Look at the suggestions, and remove "
+            "the tick of those you do not want. The ticked modes are "
+            "picked."))
+        row = QHBoxLayout()
+        self._fields = {}
+        for key, label, value, tip in (
+                ("min_share", "In at least", 33., "A group must have poles "
+                 "in this share of the model orders. Lower it to find modes "
+                 "which appear only at high orders."),
+                ("max_xi", "Damping below", 10., "Poles with a higher "
+                 "damping ratio are left out."),
+                ("tol_f", "Frequency within", 1., "Largest difference in "
+                 "frequency between two poles of a group."),
+                ("min_mac", "MAC above", 90., "Smallest MAC between the "
+                 "mode shapes of two poles of a group.")):
+            box = QDoubleSpinBox()
+            box.setRange(.01, 100.)
+            box.setDecimals(1 if key != "tol_f" else 2)
+            box.setSuffix(" %")
+            box.setValue(value)
+            box.setKeyboardTracking(False)
+            box.setToolTip(tip)
+            box.valueChanged.connect(lambda _: self.update_content())
+            row.addWidget(QLabel(label))
+            row.addWidget(box)
+            self._fields[key] = box
+        row.addStretch(1)
+        self.form.addLayout(row)
+        headers = ["Pick", "f [Hz]", "ξ [%]", "MPC [%]", "Order", "Poles"]
+        self.table = QTableWidget(0, len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
+        self.table.horizontalHeaderItem(5).setToolTip(
+            "Number of stable poles in the group")
+        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.verticalHeader().hide()
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch)
+        self.form.addWidget(self.table, 1)
+        self.count = make_hint("")
+        self.form.addWidget(self.count)
+        self.update_content()
+
+    @property
+    def options(self):
+        """The arguments of `Project.suggest_modes`"""
+        return {key: round(box.value()/100, 6)
+                for key, box in self._fields.items()}
+
+    def update_content(self):
+        try:
+            self._suggestions = self._identification.suggest_modes(
+                **self.options)
+        except ValueError as error:
+            self._suggestions = []
+            self.show_message(str(error))
+        self.table.setRowCount(len(self._suggestions))
+        for row, (order, mode, count) in enumerate(self._suggestions):
+            item = QTableWidgetItem()
+            item.setFlags(Qt.ItemFlag.ItemIsUserCheckable
+                          | Qt.ItemFlag.ItemIsEnabled)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.table.setItem(row, 0, item)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                texts = ("{0:.4f}".format(mode.f),
+                         "{0:.3f}".format(100*mode.xi),
+                         "{0:.1f}".format(100*mode.mpc), str(order),
+                         str(count))
+            for column, text in enumerate(texts):
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight
+                                      | Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(row, column + 1, item)
+        self.count.setText(
+            "{0} suggestions. The modes which are picked already are not "
+            "in the list.".format(len(self._suggestions)))
+
+    def make_command(self):
+        name = self._identification.name
+        ticked = [
+            suggestion for row, suggestion in enumerate(self._suggestions)
+            if self.table.item(row, 0).checkState() == Qt.CheckState.Checked]
+        if ticked and len(ticked) == len(self._suggestions):
+            return format_call("project.pick_suggested", name,
+                               **self.options)
+        # Enough digits to find the same poles again
+        return "\n".join(format_call(
+            "project.pick", name, order=int(order),
+            f=float("{0:.8g}".format(mode.f))) for order, mode, _ in ticked)
+
+
 class StabilizationPanel(FigurePanel):
     """Stabilization diagram where the modes are picked with the mouse
 
@@ -204,6 +316,10 @@ class StabilizationPanel(FigurePanel):
         title = QLabel("<b>Picked modes</b>")
         row.addWidget(title)
         row.addStretch(1)
+        row.addWidget(make_button(
+            "Suggest...", "Suggest modes from groups of stable poles. You "
+            "choose which of them to pick.", self.open_suggest_dialog,
+            "add"))
         row.addWidget(make_button(
             "Remove mode", "Remove the selected modes from the table. A "
             "click on a picked pole in the diagram does the same.",
@@ -333,6 +449,16 @@ class StabilizationPanel(FigurePanel):
             self.command_requested.emit(format_call(
                 "project.pick", item.name, order=int(self.plot.orders[index]),
                 f=float("{0:.8g}".format(mode.f))))
+
+    def open_suggest_dialog(self):
+        """Suggest modes, and pick those which the user approves"""
+        item, _ = self._find()
+        if item is None or item.result is None:
+            self.failed.emit("Run an identification first")
+            return
+        dialog = SuggestDialog(item, self)
+        if dialog.exec() and dialog.command:
+            self.command_requested.emit(dialog.command)
 
     def save_table(self):
         item, _ = self._find()

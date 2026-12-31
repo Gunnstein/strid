@@ -10,7 +10,9 @@ import json
 import time
 import numpy as np
 import strid
-from ..stabdiag import TOLERANCES, filter_modes, find_stability_levels
+from ..stabdiag import (
+    TOLERANCES, filter_modes, find_cluster_mode, find_mode_clusters,
+    find_stability_levels)
 from ._preprocess import Parameter
 
 __all__ = ["Cancelled", "Identification", "METHODS", "PickedMode", "Result"]
@@ -531,6 +533,47 @@ class Identification(object):
             self.picked.append(picked)
             self.picked.sort(key=lambda x: x.mode.f)
         return picked
+
+    def suggest_modes(self, tol_f=.01, min_mac=.9, min_share=1/3,
+                      max_xi=None):
+        """Suggest the physical modes, from clusters of stable poles
+
+        The stable poles (with the stability criteria of the
+        identification) which have similar frequencies and mode shapes are
+        grouped by `strid.find_mode_clusters`. The clusters where a pole
+        is picked already are left out.
+
+        Arguments
+        ---------
+        tol_f : float
+            Largest relative difference of the frequencies of two poles
+            of a cluster
+        min_mac : float
+            Smallest MAC between two poles of a cluster
+        min_share : float
+            A cluster has poles in at least this share of the model orders
+        max_xi : Optional[float]
+            Poles with a higher damping ratio are left out
+
+        Returns
+        -------
+        list[tuple]
+            The model order and the strid.Mode of the pole which
+            represents each cluster, and the number of poles in it
+        """
+        if self.result is None:
+            raise ValueError("Run the identification {0!r} first".format(
+                self.name))
+        tol = self.tolerances
+        with np.errstate(divide="ignore", invalid="ignore"):
+            clusters = find_mode_clusters(
+                self.result.modes, tol_f, min_mac, min_share, max_xi,
+                stable_f=tol["f"], stable_xi=tol["xi"],
+                stable_mac=tol["mac"])
+        picked = {x.eigenvalue for x in self.picked}
+        return [(*find_cluster_mode(cluster), len(cluster))
+                for cluster in clusters
+                if not picked & {mode.eigenvalue for _, mode in cluster}]
 
     def find_mode(self, name):
         """The picked mode with a name"""

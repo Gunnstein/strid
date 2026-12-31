@@ -781,6 +781,40 @@ class TestScript(unittest.TestCase):
                     project.find_shape(name, picked.name)[0])
 
 
+class TestSuggest(unittest.TestCase):
+    def test_suggest_modes(self):
+        y, fs, f_true = simulate(300.)
+        project = Project()
+        project.add_recording("frame", y, fs)
+        project.add_identification("ssi", "frame", orders=range(2, 41, 2))
+        with self.assertRaises(ProjectError):
+            project.suggest_modes("ssi")
+        project.run("ssi")
+        suggestions = project.suggest_modes("ssi")
+        self.assertEqual(len(suggestions), 5)
+        np.testing.assert_allclose(
+            [mode.f for _, mode, _ in suggestions], f_true, rtol=.02)
+        item = project.identifications["ssi"]
+        for order, mode, count in suggestions:
+            self.assertIn(mode, item.result.modes[order])
+            self.assertGreater(count, 6)
+        self.assertEqual(item.picked, [])
+        # A mode which is picked is not suggested again
+        project.pick("ssi", 30, f_true[1])
+        self.assertEqual(len(project.suggest_modes("ssi")), 4)
+        project.record()
+        picked = project.pick_suggested("ssi")
+        self.assertEqual(len(picked), 4)
+        self.assertEqual(len(item.picked), 5)
+        self.assertEqual(project.suggest_modes("ssi"), [])
+        project.record()
+        self.assertEqual(project.undo_label, "Pick 4 suggested modes in ssi")
+        project.undo()
+        self.assertEqual(len(project.identifications["ssi"].picked), 1)
+        # Stricter demands give fewer suggestions
+        self.assertLess(len(project.suggest_modes("ssi", min_share=.99)), 4)
+
+
 class TestReport(unittest.TestCase):
     def test_report(self):
         y, fs, f_true = simulate(100.)

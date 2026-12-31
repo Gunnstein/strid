@@ -101,6 +101,48 @@ class TestStabilizationDiagram(unittest.TestCase):
         levels = find_stability_levels(modes, tol_xi=1.5, tol_mac=1.)
         assert levels[4].tolist() == [3, 3, 3, 0]
 
+    def test_find_mode_clusters(self):
+        rng = np.random.default_rng(0)
+        shapes = [np.array([1., 2., 3.]), np.array([1., -2., 1.]),
+                  np.array([3., 0., -1.])]
+        modes = {}
+        for order in range(2, 22, 2):
+            # Two physical modes with almost the same frequency, and a
+            # third one from order 12
+            poles = [Mode(-.2 + 2j*np.pi*5.00*(1 + 1e-4*order), shapes[0]),
+                     Mode(-.2 + 2j*np.pi*5.02*(1 + 1e-4*order), shapes[1])]
+            if order >= 12:
+                poles.append(Mode(-.4 + 2j*np.pi*9., shapes[2] + .01*order))
+            # Poles from noise, and poles which are not physical
+            poles += [Mode(-rng.uniform(.1, 5.) + 2j*np.pi*rng.uniform(
+                          1., 20.), rng.normal(size=3)) for _ in range(3)]
+            poles += [Mode(.2 + 2j*np.pi*5., shapes[0]),
+                      Mode(-.2 - 2j*np.pi*5., shapes[0])]
+            modes[order] = poles
+        clusters = find_mode_clusters(modes)
+        assert len(clusters) == 3
+        assert [len(cluster) for cluster in clusters] == [9, 9, 4]
+        for cluster, f, shape in zip(clusters, (5., 5.02, 9.), shapes):
+            orders = [order for order, _ in cluster]
+            assert orders == sorted(orders)
+            order, mode = find_cluster_mode(cluster)
+            assert (order, mode) in cluster
+            assert abs(mode.f - f) < .02
+            assert modal_assurance_criterion(mode.v, shape) > .99
+        # The third mode is in four of ten orders
+        assert len(find_mode_clusters(modes, min_share=.5)) == 2
+        # Without the mode shapes, the close modes are one cluster
+        assert [len(cluster) for cluster in find_mode_clusters(
+            modes, min_mac=0.)] == [18, 4]
+        assert len(find_mode_clusters(modes, max_xi=.0068)) == 2
+        # Only the third mode has exactly the same frequency in all orders
+        assert len(find_mode_clusters(modes, stable_f=1e-9)) == 1
+        assert find_mode_clusters({2: [], 4: []}) == []
+        with self.assertRaises(TypeError):
+            find_mode_clusters(modes, tol_xi=.1)
+        # The pole of the highest order, when the shapes are the same
+        assert find_cluster_mode(clusters[0])[0] == 20
+
     def test_filter_modes(self):
         v = np.array([1., 2.])
         modes = {2: [Mode(-1. + 60.j, v), Mode(-1. - 60.j, v),

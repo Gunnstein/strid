@@ -468,6 +468,33 @@ class TestOutput(WindowTestCase):
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
 
+    def test_suggest(self):
+        from strid.gui._stabilization import SuggestDialog
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(2, 41, 2))')
+        self.run_command('project.run("ssi")')
+        item = self.project.identifications["ssi"]
+        dialog = SuggestDialog(item)
+        self.assertEqual(dialog.table.rowCount(), 5)
+        dialog.accept()
+        self.assertEqual(
+            dialog.command, "project.pick_suggested('ssi', min_share=0.33, "
+            "max_xi=0.1, tol_f=0.01, min_mac=0.9)")
+        # Without two of them
+        for row in (1, 3):
+            dialog.table.item(row, 0).setCheckState(Qt.CheckState.Unchecked)
+        dialog.accept()
+        self.assertEqual(dialog.command.count("project.pick("), 3)
+        self.run_command(dialog.command)
+        np.testing.assert_allclose(
+            [x.f for x in self.project.identifications["ssi"].picked],
+            self.f_true[[0, 2, 4]], rtol=.02)
+        dialog = SuggestDialog(self.project.identifications["ssi"])
+        self.assertEqual(dialog.table.rowCount(), 2)
+        dialog._fields["min_share"].setValue(99.)
+        self.assertLess(dialog.table.rowCount(), 2)
+
     def test_settings(self):
         from strid.gui._settings_dialog import SettingsDialog
         window = self.window
