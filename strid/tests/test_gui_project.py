@@ -1057,6 +1057,27 @@ class TestScript(unittest.TestCase):
                     project.find_shape(name, picked.name)[0])
 
 
+class TestCompression(unittest.TestCase):
+    def test_compression(self):
+        """Only arrays which become smaller are compressed"""
+        y = np.random.default_rng(0).normal(size=(2, 50000))
+        project = Project()
+        project.add_recording("noise", y, 50.)
+        project.add_recording("counts", np.round(10*y), 50.)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.strid")
+            project.save(path)
+            with zipfile.ZipFile(path) as file:
+                kinds = sorted(x.compress_type for x in file.infolist()
+                               if x.filename.startswith("arrays/"))
+            self.assertEqual(kinds, [zipfile.ZIP_STORED,
+                                     zipfile.ZIP_DEFLATED])
+            opened = Project.open(path)
+            for name, item in project.recordings.items():
+                np.testing.assert_array_equal(
+                    opened.recordings[name].data, item.data)
+
+
 class TestInputs(unittest.TestCase):
     def test_messages(self):
         """What is wrong with the inputs or the segments"""

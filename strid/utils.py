@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import numpy as np
+import scipy.fft
 import scipy.signal
 
 
@@ -443,12 +444,67 @@ def find_psd_matrix(x, y, **kwargs):
         Positive lag psd matrix for frequency based operational modal
         analysis.
     """
+    x, y = np.atleast_2d(x), np.atleast_2d(y)
+    if _can_share_spectra(x, y, **kwargs):
+        return _find_psd_matrix_once(x, y, **kwargs)
     # One call for each row of x, which is much faster than one call for
     # each element of the matrix since the spectra of y are found together.
-    x, y = np.atleast_2d(x), np.atleast_2d(y)
     Pxy = np.array([scipy.signal.csd(xi[None, :], y, **kwargs)[1]
                     for xi in x])
     return Pxy
+
+
+def _can_share_spectra(x, y, nperseg=256, noverlap=None, nfft=None,
+                       detrend="constant", scaling="density", **kwargs):
+    """True if `_find_psd_matrix_once` can be used, for the usual options"""
+    return (set(kwargs) <= {"fs", "window"} and x.ndim == y.ndim == 2
+            and x.dtype == y.dtype == np.float64
+            and x.shape[1] == y.shape[1] and nperseg is not None
+            and nperseg == int(nperseg) and 2 <= nperseg <= x.shape[1]
+            and (noverlap is None or 0 <= noverlap < nperseg)
+            and (nfft is None or nfft >= nperseg)
+            and isinstance(kwargs.get("window", "hann"), (str, tuple))
+            and (detrend is False or detrend == "constant")
+            and scaling in ("density", "spectrum"))
+
+
+def _find_psd_matrix_once(x, y, fs=1., window="hann", nperseg=256,
+                          noverlap=None, nfft=None, detrend="constant",
+                          scaling="density"):
+    """The same as scipy.signal.csd for all pairs of the rows of x and y
+
+    The Fourier transform of each channel is only found once, and not once
+    for each channel of the other array.
+    """
+    nperseg = int(nperseg)
+    step = nperseg - (nperseg//2 if noverlap is None else int(noverlap))
+    nfft = nperseg if nfft is None else int(nfft)
+    win = scipy.signal.get_window(window, nperseg)
+    count = (x.shape[1] - nperseg)//step + 1
+
+    def transform(z, first, last):
+        """Spectra by frequency, channel and segment"""
+        z = np.lib.stride_tricks.sliding_window_view(
+            z[:, first*step:(last - 1)*step + nperseg], nperseg,
+            axis=1)[:, ::step]
+        if detrend:
+            z = z - z.mean(axis=2, keepdims=True)
+        return np.moveaxis(scipy.fft.rfft(z*win, nfft, axis=2), 2, 0)
+    is_same = x is y or (x.shape == y.shape and np.may_share_memory(x, y)
+                         and np.array_equal(x, y))
+    # Some segments at a time, to use less memory
+    size = max(1, int(2e7/(nfft*(len(x) + len(y)))))
+    out = 0.
+    for first in range(0, count, size):
+        last = min(first + size, count)
+        X = transform(x, first, last)
+        Y = X if is_same else transform(y, first, last)
+        out = out + X.conj() @ np.moveaxis(Y, 2, 1)
+    out /= count*(fs*(win**2).sum() if scaling == "density"
+                  else win.sum()**2)
+    # The negative frequencies, all but zero and the Nyquist frequency
+    out[1:-1 if nfft % 2 == 0 else None] *= 2
+    return np.ascontiguousarray(np.moveaxis(out, 0, 2))
 
 
 def find_positive_psd_matrix(x, y, nfft=2**9, window="rectangular"):

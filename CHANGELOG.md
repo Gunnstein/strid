@@ -56,7 +56,8 @@
 
 ### Changed
 
-- `strid.utils.find_psd_matrix` is faster, with the same result.
+- `strid.utils.find_psd_matrix` is much faster with many channels, with the
+  same result apart from the last digits.
 - `DataDrivenStochasticSID` is faster and uses less memory, with the same
   result: a large matrix which was not used is no longer computed.
 - The tests are faster.

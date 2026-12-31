@@ -107,6 +107,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   and matplotlib 3.8) and with Python 3.15. An entry of an extension in one
   of the menus deleted the menu with PySide6 6.6.
 
+- A long recording (30 channels, one hour at 200 Hz): the figure of the PSD
+  takes 1.6 s instead of 22 s, since `find_psd_matrix` finds the spectrum of
+  each channel only once, and saving 0.5 s instead of 5.6 s, since data
+  which does not become smaller is not compressed.
+
 ## Next
 
 What is found by using the program.

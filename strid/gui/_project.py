@@ -24,6 +24,7 @@ import logging
 import os
 import time
 import zipfile
+import zlib
 import numpy as np
 import strid
 from ._compare import Decay, Reference, Tracking, compare
@@ -43,6 +44,18 @@ logger = logging.getLogger("strid.gui")
 
 class ProjectError(ValueError):
     """Something is wrong in the project, or in a project file"""
+
+
+def _find_compression(data):
+    """Compression for a zip file, none if it does not help
+
+    Most measurements have noise in the last digits, and are 4 % smaller
+    after a compression which takes most of the time to save the file.
+    """
+    middle = len(data)//2
+    sample = data[middle:middle+200000]
+    is_smaller = len(zlib.compress(sample, 1)) < .85*len(sample)
+    return zipfile.ZIP_DEFLATED if is_smaller else zipfile.ZIP_STORED
 
 
 def _find_free_name(name, names):
@@ -1347,8 +1360,9 @@ class Project(object):
                 for name, array in arrays.items():
                     buffer = io.BytesIO()
                     np.save(buffer, array, allow_pickle=False)
-                    fp.writestr("arrays/{0}.npy".format(name),
-                                buffer.getvalue())
+                    data = buffer.getvalue()
+                    fp.writestr("arrays/{0}.npy".format(name), data,
+                                _find_compression(data))
             os.replace(temporary, path)
         finally:
             if os.path.exists(temporary):

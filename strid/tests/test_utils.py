@@ -489,5 +489,27 @@ class TestModesFiles(unittest.TestCase):
                 load_modes(path)
 
 
+class TestPSDMatrixOptions(unittest.TestCase):
+    def test_same_as_scipy(self):
+        """The spectra are found once for each channel, as scipy does it"""
+        rng = np.random.default_rng(0)
+        y = rng.normal(size=(3, 1001)).cumsum(axis=1) + 5.
+        x = rng.normal(size=(2, 1001))
+        for kwargs in (
+                dict(), dict(fs=20., nperseg=100), dict(nperseg=101),
+                dict(nperseg=128, noverlap=0, nfft=256, window="boxcar"),
+                dict(nperseg=64, noverlap=50, scaling="spectrum"),
+                dict(nperseg=100, nfft=151, detrend=False),
+                dict(nperseg=100, detrend="linear"),
+                dict(nperseg=100, average="median")):
+            for a in (x, y):
+                P = find_psd_matrix(a, y, **kwargs)
+                expected = np.array([[scipy.signal.csd(i, j, **kwargs)[1]
+                                      for j in y] for i in a])
+                self.assertEqual(P.shape, expected.shape)
+                self.assertLess(np.abs(P - expected).max(),
+                                1e-12*np.abs(expected).max())
+
+
 if __name__ == "__main__":
     unittest.main()
