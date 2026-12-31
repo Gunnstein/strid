@@ -282,6 +282,45 @@ model = strid.spatial.SpatialModel(mesh, sensors, constraints)
 model.save("bridge_model.json")
 ```
 
+A model in a finite element program can also give the geometry. Its
+stiffness matrix then gives the shape between the sensors: the other
+degrees of freedom move as they do when only the sensors are moved, with no
+other loads. Each of them is one constraint. This is the static expansion,
+which is good for the modes with a shape that the sensors can describe.
+
+```python
+import numpy as np
+from strid.spatial import (
+    LinearConstraint, LineElement, Mesh, Node, SpatialModel)
+
+# From the finite element program: positions of the nodes, the elements, the
+# degrees of freedom which are not fixed as (node, axis), and the stiffness
+positions = [[0., 0., 3.*i] for i in range(6)]
+elements = [(i, i+1) for i in range(5)]
+free = [(i, 0) for i in range(1, 6)]
+K = 1e6*(np.diag([2., 2., 2., 2., 1.])
+         - np.diag(np.ones(4), 1) - np.diag(np.ones(4), -1))
+
+sensors = [(2, 0), (5, 0)]
+s = [free.index(x) for x in sensors]
+r = [i for i in range(len(free)) if i not in s]
+T = -np.linalg.solve(K[np.ix_(r, r)], K[np.ix_(r, s)])
+
+nodes = [Node(x) for x in positions]
+dofs = {(i, axis): node.dofs[axis]
+        for i, node in enumerate(nodes) for axis in range(3)}
+measured = [dofs[x] for x in sensors]
+constraints = [LinearConstraint([dofs[free[i]]] + measured, [-1.] + list(row))
+               for i, row in zip(r, T)]
+constraints += [LinearConstraint([dof], [1.])
+                for x, dof in dofs.items() if x not in free]
+mesh = Mesh(nodes=nodes, elements=[
+    LineElement(nodes[i], nodes[j]) for i, j in elements])
+model = SpatialModel(mesh, measured, constraints)
+model.check_consistency()
+model.save("bridge.json")
+```
+
 ## 6. Comparison with other modes
 
 ![MAC matrix, paired modes and the two shapes together](images/comparison.png)

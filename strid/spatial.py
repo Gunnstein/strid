@@ -545,19 +545,14 @@ class Mesh:
 
     @property
     def nodes(self):
-        nodes = []
+        # The keys of a dict are unique, and in the order they are added
+        nodes = {}
         for mesh in self.meshes:
-            for node in mesh.nodes:
-                if node not in nodes:
-                    nodes.append(node)
+            nodes.update(dict.fromkeys(mesh.nodes))
         for element in self.elements:
-            for node in element.nodes:
-                if node not in nodes:
-                    nodes.append(node)
-        for node in self._nodes:
-            if node not in nodes:
-                nodes.append(node)
-        return nodes
+            nodes.update(dict.fromkeys(element.nodes))
+        nodes.update(dict.fromkeys(self._nodes))
+        return list(nodes)
 
     @nodes.setter
     def nodes(self, v):
@@ -572,15 +567,11 @@ class Mesh:
 
     @property
     def elements(self):
-        elements = []
+        elements = {}
         for mesh in self.meshes:
-            for element in mesh.elements:
-                if element not in elements:
-                    elements.append(element)
-        for element in self._elements:
-            if element not in elements:
-                elements.append(element)
-        return elements
+            elements.update(dict.fromkeys(mesh.elements))
+        elements.update(dict.fromkeys(self._elements))
+        return list(elements)
 
     @elements.setter
     def elements(self, v):
@@ -655,11 +646,12 @@ class Mesh:
 
     @property
     def topology(self):
-        nodenum_by_node = self.find_nodenumber_by_node
-        element_types = set([element.vtk_type for element in self.elements])
+        nodenum_by_node = {node: i for i, node in enumerate(self.nodes)}
+        elements = self.elements
+        element_types = set([element.vtk_type for element in elements])
         topology = [tuple(
-            [element_type,[[nodenum_by_node(n) for n in element.nodes]
-                           for element in self.elements
+            [element_type,[[nodenum_by_node[n] for n in element.nodes]
+                           for element in elements
                            if element.vtk_type==element_type]])
             for element_type in element_types]
         return topology
@@ -694,6 +686,26 @@ class LinearConstraint:
         self.dofs = dofs
         self.coefficients = coefficients
         self.constant = constant
+
+
+def _solve_constraints(A, B):
+    """The solution with the smallest norm of A@X = B, by least squares
+
+    Each non-sensor dof is in one constraint only when the model is
+    consistent. The equations are then independent of each other, and are
+    solved one by one, which is much faster for large models.
+    """
+    if A.size == 0 or np.count_nonzero(A, axis=0).max() > 1:
+        return np.linalg.lstsq(A, B, rcond=None)[0]
+    # Rows which `lstsq` also would regard as zero are not used
+    squares = np.sum(A**2, axis=1)
+    limit = np.finfo(float).eps*max(A.shape)
+    used = squares > limit**2*squares.max()
+    X = np.zeros((A.shape[1], B.shape[1]))
+    rows, columns = np.nonzero(A[used])
+    X[columns] = (A[used][rows, columns]/squares[used][rows])[:, None]*(
+        B[used][rows])
+    return X
 
 
 class SpatialModel:
@@ -774,7 +786,7 @@ class SpatialModel:
                        for node in self.mesh.nodes
                        for dof in node.dofs}
 
-        independent_dofs = self.sensors
+        independent_dofs = dict.fromkeys(self.sensors)
         err_str_indep = [
             "Constraint error(s), sensor dofs must be in constraint with non-sensor dofs."]
         for constraint in self.constraints:
@@ -785,7 +797,7 @@ class SpatialModel:
                     err_str_indep.append(
                         f"\tNode {nodenum}, DOF {dof.number} ({dof.axis}-dir) (sensor dof), constrained to other sensor dof or to predefined value.")
 
-        dependent_dofs = []
+        dependent_dofs = {}
         err_str = [
             "Constraint error(s), non-sensor dofs must be present in one and only one constraint equation."]
         for constraint in self.constraints:
@@ -797,9 +809,9 @@ class SpatialModel:
                     nodenum = nodenum_by_node[node]
                     err_str.append(f"\tNode {nodenum}, DOF {dof.number} ({dof.axis}-dir) present in more than one constraint.")
                 else:
-                    dependent_dofs.append(dof)
+                    dependent_dofs[dof] = None
 
-        constraint_dofs = independent_dofs + dependent_dofs
+        constraint_dofs = {**independent_dofs, **dependent_dofs}
         free_dofs = []
         for dof in self.mesh.dofs:
             if dof in constraint_dofs:
@@ -825,10 +837,11 @@ class SpatialModel:
     def _assign_equation_numbers(self):
         eqnum = itertools.count()
         eqnums = {}
+        sensors = set(self.sensors)
         for dof in self.sensors:
             eqnums[dof] = next(eqnum)
         for dof in self.mesh.dofs:
-            if dof in self.sensors:
+            if dof in sensors:
                 continue
             eqnums[dof] = next(eqnum)
         self._eqnums = eqnums
@@ -845,7 +858,7 @@ class SpatialModel:
             for gij, dof in zip(constraint.coefficients, constraint.dofs):
                 j = self._eqnums[dof]
                 G[i, j] = gij
-        H = np.linalg.lstsq(G[:, o:], -np.c_[G[:, :o], c], rcond=None)[0]
+        H = _solve_constraints(G[:, o:], -np.c_[G[:, :o], c])
         T = np.zeros((n, o), dtype=float)
         T[:o, :] = np.eye(o)
         T[o:, :] = H[:, :o]
@@ -895,9 +908,12 @@ class SpatialModel:
         T, s = self._assemble_equations()
         v = T@u + s
         U = np.zeros((len(self.mesh.nodes), 3), dtype=u.dtype)
-        nodenums = {node: i for i, node in enumerate(self.mesh.nodes)}
+        nodenums = {}
+        for i, node in enumerate(self.mesh.nodes):
+            for dof in node.dofs:
+                nodenums.setdefault(dof, i)
         for dof, eqnum in self._eqnums.items():
-            i = nodenums[self.mesh.find_node_by_dof(dof)]
+            i = nodenums[dof]
             j = dof.number
             U[i, j] = v[eqnum]
         return U
@@ -932,11 +948,12 @@ class SpatialModel:
 
     @property
     def topology(self):
-        nodenum_by_node = self.mesh.find_nodenumber_by_node
-        element_types = set([element.vtk_type for element in self.mesh.elements])
+        nodenum_by_node = {node: i for i, node in enumerate(self.mesh.nodes)}
+        elements = self.mesh.elements
+        element_types = set([element.vtk_type for element in elements])
         topology = [tuple(
-            [element_type,[[nodenum_by_node(n) for n in element.nodes]
-                           for element in self.mesh.elements
+            [element_type,[[nodenum_by_node[n] for n in element.nodes]
+                           for element in elements
                            if element.vtk_type==element_type]])
             for element_type in element_types]
         return topology

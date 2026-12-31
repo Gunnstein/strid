@@ -186,6 +186,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   file always gives a message which tells that the file is damaged. Tests
   start the real program, stop it as in a crash, and start it again.
 
+- Large spatial models, e.g. from a finite element program: `SpatialModel`
+  is much faster, and the guide shows how the stiffness matrix gives the
+  shape between the sensors.
+
 ## Next
 
 What is found by using the program.

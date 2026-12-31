@@ -346,6 +346,51 @@ class TestSpatialModel(SpatialModelFixture, unittest.TestCase):
                     zip(topology[0][1], self.model.mesh.topology[0][1])])
 
 
+class TestSolveConstraints(unittest.TestCase):
+    def test_same_as_least_squares(self):
+        generator = np.random.default_rng(0)
+        for is_coupled in (False, True):
+            for _ in range(50):
+                m, n = 6, 9
+                A = np.zeros((m, n))
+                # Each unknown is in one equation only, or in several
+                A[generator.integers(0, m, n), np.arange(n)] = (
+                    generator.normal(size=n))
+                if is_coupled:
+                    A[:, 0] = generator.normal(size=m)
+                B = generator.normal(size=(m, 3))
+                np.testing.assert_allclose(
+                    spatial._solve_constraints(A, B),
+                    np.linalg.lstsq(A, B, rcond=None)[0], atol=1e-10)
+
+    def test_no_constraints(self):
+        node = spatial.Node([0., 0., 0.])
+        model = spatial.SpatialModel(
+            spatial.Mesh(nodes=[node]), list(node.dofs))
+        np.testing.assert_array_equal(model.U([1., 2., 3.]), [[1., 2., 3.]])
+
+    def test_large_model(self):
+        """E.g. from a finite element program, took minutes before"""
+        nodes = [spatial.Node([i, 0., 0.]) for i in range(1000)]
+        sensors = [nodes[0].dofs[2], nodes[-1].dofs[2]]
+        constraints = [spatial.LinearConstraint([dof], [1.])
+                       for node in nodes for dof in node.dofs[:2]]
+        x = np.linspace(0, 1, 1000)
+        constraints += [
+            spatial.LinearConstraint([node.dofs[2]] + sensors,
+                                     [-1., 1 - xi, xi])
+            for node, xi in zip(nodes[1:-1], x[1:-1])]
+        model = spatial.SpatialModel(spatial.Mesh(
+            nodes=nodes, elements=[spatial.LineElement(a, b) for a, b in
+                                   zip(nodes, nodes[1:])]),
+            sensors, constraints)
+        model.check_consistency()
+        U = model.U([1., 3.])
+        np.testing.assert_allclose(U[:, 2], 1 + 2*x)
+        np.testing.assert_array_equal(U[:, :2], 0.)
+        assert model.topology[0][1][-1] == [998, 999]
+
+
 class TestVisualizer(SpatialModelFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()

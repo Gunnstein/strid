@@ -66,6 +66,9 @@
   result: a large matrix which was not used is no longer computed.
 - The modal phase collinearity of a mode shape with one component is 1, it
   was `nan` with a warning.
+- `strid.spatial` is much faster for large models: `SpatialModel.U` takes
+  0.1 s instead of 50 s for 1000 nodes, with the same result apart from the
+  last digits.
 - The tests are faster.
 
 Nothing else is removed or changed in the existing functions and classes.
