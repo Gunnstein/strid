@@ -5,13 +5,13 @@ import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDoubleSpinBox, QHBoxLayout, QHeaderView,
-    QLabel, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QAbstractItemView, QCheckBox, QHBoxLayout, QHeaderView, QLabel,
+    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 from . import _figures
 from ._code import format_call
 from ._config import BACKGROUNDS
 from ._files import save_file
-from ._forms import FormDialog, make_hint
+from ._forms import FormDialog, NumberBox, make_hint
 from ._panels import (
     FigurePanel, Table, make_button, set_items, write_csv)
 
@@ -173,7 +173,7 @@ class SuggestDialog(FormDialog):
                  "frequency between two poles of a group."),
                 ("min_mac", "MAC above", 90., "Smallest MAC between the "
                  "mode shapes of two poles of a group.")):
-            box = QDoubleSpinBox()
+            box = NumberBox()
             box.setRange(.01, 100.)
             box.setDecimals(1 if key != "tol_f" else 2)
             box.setSuffix(" %")
@@ -285,7 +285,7 @@ class StabilizationPanel(FigurePanel):
         for key, label, tip in (
                 ("f", "f", "frequency"), ("xi", "ξ", "damping ratio"),
                 ("mac", "MAC", "mode shape (1 - MAC)")):
-            box = QDoubleSpinBox()
+            box = NumberBox()
             box.setRange(.01, 100.)
             box.setDecimals(2)
             box.setSuffix(" %")

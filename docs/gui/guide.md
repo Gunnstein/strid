@@ -177,8 +177,9 @@ poles of the model order below:
 | Yellow | Stable frequency and damping |
 | Red | Stable frequency, damping and mode shape (MAC) |
 
-- The limits **Stable within** f, ξ and MAC are changed above the diagram,
-  and *Only stable* hides the other poles. The same criteria are
+- The limits **Stable within** f, ξ and MAC are changed above the diagram
+  (in percent, typed with a decimal point or comma), and *Only stable*
+  hides the other poles. The same criteria are
   implemented once, in `strid.stabdiag`, and are used by the diagram and in
   scripts.
 - The curve behind the poles is the singular values of the PSD matrix, the

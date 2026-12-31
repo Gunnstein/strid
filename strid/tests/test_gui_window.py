@@ -190,8 +190,12 @@ class TestThinPath(WindowTestCase):
         panel = self.window.stabilization
         item = self.project.identifications["ssi"]
         mode = item.picked[0]
-        QTest.mouseMove(panel.canvas, self.find_point(panel, mode.f, 30))
-        self.process()
+        for _ in range(3):
+            # Again if the real mouse was moved by somebody meanwhile
+            QTest.mouseMove(panel.canvas, self.find_point(panel, mode.f, 30))
+            self.process()
+            if panel._tip.get_visible():
+                break
         text = panel._tip.get_text()
         self.assertTrue(panel._tip.get_visible())
         self.assertIn("Mode 1", text)
@@ -220,6 +224,23 @@ class TestThinPath(WindowTestCase):
 
     def test_6_tolerances(self):
         panel = self.window.stabilization
+        item = self.project.identifications["ssi"]
+        # Typed with a decimal comma or a point, on any computer
+        box = panel.tolerances["f"]
+        for text, value in (("0,25", .0025), ("0.75", .0075)):
+            box.setFocus()
+            QTest.keyClick(box, Qt.Key.Key_A,
+                           Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClicks(box, text)
+            QTest.keyClick(box, Qt.Key.Key_Return)
+            self.process()
+            self.assertAlmostEqual(item.tolerances["f"], value)
+        for _ in range(2):
+            self.window.actions_by_name["undo"].trigger()
+            self.process()
+        item = self.project.identifications["ssi"]  # Another after undo
+        self.assertAlmostEqual(item.tolerances["f"], .01)
+        self.assertAlmostEqual(box.value(), 1.)
         panel.tolerances["f"].setValue(.5)
         self.process()
         item = self.project.identifications["ssi"]

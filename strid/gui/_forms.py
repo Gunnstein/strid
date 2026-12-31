@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Forms for the parameters of preprocessing steps and methods"""
-from PySide6.QtCore import QSize, QTimer, Qt
+from PySide6.QtCore import QLocale, QSize, QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-    QLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget)
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+    QFormLayout, QLabel, QLayout, QLineEdit, QSizePolicy, QVBoxLayout,
+    QWidget)
 
 _HINT = "color: #666666; font-size: 11px;"
 
@@ -54,6 +55,24 @@ class Hint(QLabel):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit()
+
+
+class NumberBox(QDoubleSpinBox):
+    """Field for a number, where the decimal mark is a point or a comma
+
+    The value is the same on every computer: a comma is never a separator
+    of thousands, as it is in the spin box of Qt in some languages.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setLocale(QLocale.c())
+        self.setGroupSeparatorShown(False)
+
+    def validate(self, text, position):
+        return super().validate(text.replace(",", "."), position)
+
+    def valueFromText(self, text):
+        return super().valueFromText(text.replace(",", "."))
 
 
 def make_hint(text):
