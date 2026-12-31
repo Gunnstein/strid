@@ -565,16 +565,25 @@ class TestTracking(WindowTestCase):
         self.assertFalse(panel.pick_button.isEnabled())
         self.assertEqual(panel.table.rowCount(), 3)
         self.assertIsNone(panel.plot.axes)  # Only one identification
-        panel.copy_button.click()
-        self.process()
+
+        def press(button):
+            # With the mouse, in the middle of the button
+            self.assertTrue(button.isVisible())
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier,
+                             button.rect().center())
+            self.process()
+
+        press(panel.copy_button)
         self.assertEqual(list(self.project.identifications),
                          ["ssi", "ssi, second"])
         self.assertEqual(self.project.undo_label,
                          "Copy identification ssi to 1 recordings")
         self.run_command('gui.run(); gui.wait()')
-        self.assertTrue(panel.pick_button.isEnabled())
-        panel.pick_button.click()
+        window.show_panel("Tracking")  # The run showed the diagram
         self.process()
+        self.assertTrue(panel.pick_button.isEnabled())
+        press(panel.pick_button)
         picked = self.project.identifications["ssi, second"].picked
         self.assertEqual([x.name for x in picked],
                          ["Mode 1", "Mode 2", "Mode 3"])
