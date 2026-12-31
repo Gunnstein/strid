@@ -62,6 +62,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   was installed in a new environment on Linux, and the tests of the
   installed package pass.
 
+- Passes with real mouse and keyboard events: typing in the table of
+  channels (renaming a channel failed), the list of preprocessing steps
+  (Delete removes a step), the MAC matrix, the complexity plot and the
+  tracking figure (the value under the mouse, a click selects the row of
+  the table, and the sensor of the selected channel is marked in 3D).
+
 ## Next
 
 What is found by using the program.

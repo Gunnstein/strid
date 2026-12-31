@@ -80,9 +80,12 @@ class ChannelTable(Table):
     Signals
     -------
     command_requested(str)
+    failed(str)
+        What was typed could not be used
     selection_changed()
     """
     command_requested = Signal(str)
+    failed = Signal(str)
     selection_changed = Signal()
 
     def __init__(self, parent=None):
@@ -192,9 +195,12 @@ class ChannelTable(Table):
                     value = Code("None")
                 else:
                     # The other coordinates are zero until they are given
-                    value = [parse_number(text or "0") for text in texts]
-            except ValueError:
+                    value = [parse_number(
+                        text or "0", name="The {0} of {1}".format(
+                            key, channel.name)) for text in texts]
+            except ValueError as error:
                 self.update_content(self._recording)
+                self.failed.emit(str(error))
                 return
             old = getattr(channel, key)
             if (old or None) != (None if isinstance(value, Code) else value):
@@ -397,6 +403,7 @@ class DataPanel(FigurePanel):
         # The table and the steps to the left of the figure
         self.channels, self.steps = ChannelTable(), StepList()
         self.channels.command_requested.connect(self.command_requested)
+        self.channels.failed.connect(self.failed)
         self.steps.command_requested.connect(self.command_requested)
         self.channels.selection_changed.connect(self.redraw)
         self.warnings = make_hint("")

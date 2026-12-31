@@ -120,7 +120,6 @@ class TestThinPath(WindowTestCase):
             QTest.keyClicks(editor, text)
             QTest.keyClick(editor, Qt.Key.Key_Return)
             self.process()
-            self.assertEqual(window.notice.text(), "")
 
         write(1, "floor 1")
         self.assertEqual(channel().name, "floor 1")
@@ -128,8 +127,11 @@ class TestThinPath(WindowTestCase):
         self.assertEqual(channel().unit, "m/s2")
         write(5, "1,5")  # Decimal comma
         self.assertEqual(channel().position, [1.5, 0., 0.])
+        self.assertEqual(window.notice.text(), "")
         write(10, "x")  # Not a number, nothing is changed
         self.assertIsNone(channel().direction)
+        self.assertIn("direction of floor 1", window.notice.text())
+        window.set_notice("")
         for _ in range(3):
             QTest.keyClick(window, Qt.Key.Key_Z,
                            Qt.KeyboardModifier.ControlModifier)
