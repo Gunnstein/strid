@@ -79,7 +79,7 @@ def _make_figure(draw, size=(9., 4.2), dpi=110):
 
 def _format_complex(value):
     """Amplitude and phase angle, which is shorter than the two parts"""
-    return "{0:.3f} ∠ {1:.0f}°".format(
+    return "{0:.3f} ∠ {1:z.0f}°".format(
         abs(value), np.degrees(np.angle(value)) + 0.)
 
 
@@ -218,7 +218,7 @@ def _describe_modes(project, name):
     if not any(row[-1] for row in rows):  # Not from one identification
         headers, rows = headers[:-1], [row[:-1] for row in rows]
     out.append(_make_table(
-        headers, rows, ["{0}", "{0:.4f}", "{0:.3f}", "{0:.1f}", "{0:.1f}",
+        headers, rows, ["{0}", "{0:.4f}", "{0:.3f}", "{0:.1f}", "{0:z.1f}",
                         "{0:.1f}", "{0}"]))
     out.append(
         '<p class="note">f: natural frequency. ξ: damping ratio. MPC: modal '
@@ -246,7 +246,7 @@ def _describe_modes(project, name):
         out.append(_make_table(
             ["Channel"] + some,
             [row[:1] + row[1 + start:1 + start + width] for row in rows],
-            ["{0}"] + ["{0:.4f}" if is_real else "{0}"]*len(some)))
+            ["{0}"] + ["{0:z.4f}" if is_real else "{0}"]*len(some)))
     scenes, titles = _find_scenes(project, name)
     if scenes:
         rows = int(np.ceil(len(scenes)/min(len(scenes), 4)))
@@ -294,8 +294,8 @@ def _describe_comparisons(project):
             out.append(_make_table(
                 [x.replace("xi", "ξ").replace("%-points", "%-pt.")
                  for x in HEADERS], comparison.rows,
-                ["{0}", "{0:.4f}", "{0}", "{0:.4f}", "{0:+.2f}", "{0:.3f}",
-                 "{0:.3f}", "{0:+.3f}", "{0:.3f}"], (0, 2)))
+                ["{0}", "{0:.4f}", "{0}", "{0:.4f}", "{0:+z.2f}", "{0:.3f}",
+                 "{0:.3f}", "{0:+z.3f}", "{0:.3f}"], (0, 2)))
     return out
 
 

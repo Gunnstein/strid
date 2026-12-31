@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QWidget)
 from . import _figures
 from ._code import format_call
-from ._forms import FormDialog, make_hint
+from ._forms import FormDialog, WrappedLabel, make_hint
 from ._panels import (
     FigurePanel, Table, make_button, set_items)
 from ._files import save_file
@@ -52,8 +52,7 @@ class MergeDialog(FormDialog):
                 self.list.addItem(row)
         self.form.addWidget(QLabel("Identifications"))
         self.form.addWidget(self.list, 1)
-        self.summary = QLabel()
-        self.summary.setWordWrap(True)
+        self.summary = WrappedLabel()
         self.form.addWidget(self.summary)
         self.form.addWidget(QLabel("Name of the merged modes"))
         self.name_field = QLineEdit("Merged modes")

@@ -1678,6 +1678,58 @@ class TestDialogs(WindowTestCase):
         np.testing.assert_allclose(recording.data, 2*self.y[:, :500])
         self.assertEqual(recording.names, list("abcde"))
 
+    def test_dialog_on_a_small_screen(self):
+        """The buttons are on the screen, and the fields can be scrolled"""
+        from strid.gui._dialogs import IdentificationDialog
+        from strid.gui._forms import FormDialog
+
+        def settle(dialog):
+            for _ in range(200):
+                QTest.qWait(10)
+                if dialog._fits == 0:
+                    return
+            self.fail("The height of the dialog does not settle")
+        project = Project()
+        project.add_recording("frame", self.y, self.fs)
+        for room, is_scrolled in ((2000, False), (420, True)):
+            with mock.patch.object(FormDialog, "_find_room",
+                                   lambda self: room):
+                dialog = IdentificationDialog(project, "frame", None, {})
+                dialog.show()
+                settle(dialog)
+                height = dialog.height()
+                dialog.method.setCurrentIndex(
+                    dialog.method.findData("plscf-psd"))
+                settle(dialog)
+                bar = dialog.scroll.verticalScrollBar()
+                self.assertEqual(bar.maximum() > 0, is_scrolled)
+                self.assertLessEqual(dialog.height(), room)
+                self.assertLessEqual(dialog.buttons.geometry().bottom(),
+                                     dialog.height())
+                if is_scrolled:
+                    # The wheel does not change the method by accident
+                    box = dialog.method
+                    point = box.rect().center()
+                    event = QWheelEvent(
+                        QPointF(point), QPointF(box.mapToGlobal(point)),
+                        QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                        Qt.KeyboardModifier.NoModifier,
+                        Qt.ScrollPhase.NoScrollPhase, False)
+                    QApplication.sendEvent(box, event)
+                    self.assertEqual(box.currentData(), "plscf-psd")
+                    self.assertGreater(bar.value(), 0)
+                else:
+                    self.assertGreater(dialog.height(), height)
+                    dialog.method.setCurrentIndex(0)
+                    settle(dialog)
+                    self.assertEqual(dialog.height(), height)
+                    # A height which the user has chosen is kept
+                    dialog.resize(dialog.width(), height + 200)
+                    dialog.show_message("Something is wrong")
+                    settle(dialog)
+                    self.assertEqual(dialog.height(), height + 200)
+                dialog.reject()
+
     def test_import_of_arrays_and_sheets(self):
         """The dialog for files with several arrays, and with sheets"""
         import scipy.io

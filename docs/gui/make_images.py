@@ -23,6 +23,7 @@ import strid  # noqa: E402
 from strid.gui._dialogs import (  # noqa: E402
     IdentificationDialog, ImportDialog)
 from strid.gui._decay_dialog import DecayDialog  # noqa: E402
+from strid.gui._forms import FormDialog  # noqa: E402
 from strid.gui._stabilization import SuggestDialog  # noqa: E402
 from strid.gui._tracking_panel import MergeDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
@@ -81,6 +82,9 @@ def main():
     def process(count=5):
         for _ in range(count):
             app.processEvents()
+
+    # The screen without a window is low, and the dialogs would be scrolled
+    FormDialog._find_room = lambda self: 1000
 
     def save(widget, name):
         process()

@@ -331,8 +331,8 @@ class ComparePanel(FigurePanel):
         rows = comparison.rows
         self.table.blockSignals(True)
         self.table.setRowCount(len(rows))
-        styles = ("{0}", "{0:.4f}", "{0}", "{0:.4f}", "{0:+.2f}", "{0:.3f}",
-                  "{0:.3f}", "{0:+.3f}", "{0:.3f}")
+        styles = ("{0}", "{0:.4f}", "{0}", "{0:.4f}", "{0:+z.2f}", "{0:.3f}",
+                  "{0:.3f}", "{0:+z.3f}", "{0:.3f}")
         for i, row in enumerate(rows):
             for j, (value, style) in enumerate(zip(row, styles)):
                 cell = QTableWidgetItem(

@@ -176,6 +176,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   is refused no longer stays in the table, and there is a message when a
   picture of the 3D view can not be saved.
 
+- Small screens: the fields of a dialog can be scrolled when the screen is
+  too low for them (the dialog of pLSCF needed 815 pixels), the buttons are
+  always on the screen, and the wheel does not change a value by accident.
+  No minus sign in front of zero in the tables.
+
 ## Next
 
 What is found by using the program.

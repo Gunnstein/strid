@@ -249,7 +249,7 @@ class ModesPanel(FigurePanel):
 
     def describe_component(self, index):
         name, amplitude, phase = self.plot.table[1][index][:3]
-        return "{0}: amplitude {1:.4f}, phase {2:.1f}°".format(
+        return "{0}: amplitude {1:.4f}, phase {2:z.1f}°".format(
             name, amplitude, phase)
 
     def _on_motion_over(self, event):
@@ -453,7 +453,7 @@ class ModesPanel(FigurePanel):
         with np.errstate(divide="ignore", invalid="ignore"):
             self.summary.setText(
                 "<b>{0}</b>: {1:.4f} Hz, ξ {2:.3f} %, MPC {3:.1f} %, "
-                "MP {4:.1f}°, MPD {5:.1f}°".format(
+                "MP {4:z.1f}°, MPD {5:.1f}°".format(
                     picked.name, mode.f, 100*mode.xi, 100*mode.mpc,
                     np.degrees(mode.mp), np.degrees(mode.mpd)))
         warning = self._describe_merge(picked)
@@ -468,7 +468,7 @@ class ModesPanel(FigurePanel):
         for i, (name, *values) in enumerate(rows):
             self.table.setItem(i, 0, QTableWidgetItem(name))
             for j, (value, style) in enumerate(zip(
-                    values, ("{0:.4f}", "{0:.1f}", "{0:.4f}", "{0:.4f}"))):
+                    values, ("{0:z.4f}", "{0:z.1f}", "{0:z.4f}", "{0:z.4f}"))):
                 cell = QTableWidgetItem(style.format(value))
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)

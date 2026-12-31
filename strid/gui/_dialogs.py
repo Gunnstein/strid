@@ -12,7 +12,7 @@ from . import _readers
 from ._code import Code, format_call, format_path
 from ._colors import get_color
 from ._forms import (
-    FormDialog, ParameterForm, make_hint, parse_number)
+    FormDialog, ParameterForm, WrappedLabel, make_hint, parse_number)
 from ._identify import Identification, METHODS, TOLERANCES
 from ._panels import Table
 from ._recording import check_data
@@ -141,8 +141,7 @@ class ImportDialog(FormDialog):
         form.addRow("Name", self.name)
         form.addRow("", self.embed)
 
-        self.summary = QLabel()
-        self.summary.setWordWrap(True)
+        self.summary = WrappedLabel()
         self.form.addWidget(self.summary)
         self.warnings = make_hint("")
         self.warnings.setStyleSheet(
@@ -421,6 +420,7 @@ class IdentificationDialog(FormDialog):
             self._suggested = self._find_name()
             self.name.setText(self._suggested)
         self._update_info()
+        self.fit()
 
     def _on_recording(self):
         recording = self._project.recordings.get(

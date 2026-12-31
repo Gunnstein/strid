@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Forms for the parameters of preprocessing steps and methods"""
-from PySide6.QtCore import QLocale, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QLocale, QSize, QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
-    QFormLayout, QLabel, QLayout, QLineEdit, QSizePolicy, QVBoxLayout,
-    QWidget)
+    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,
+    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QLabel, QLayout,
+    QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 from ._colors import get_color
 
 
@@ -12,18 +12,17 @@ def get_hint_style():
     return "color: {0}; font-size: 11px;".format(get_color("hint"))
 
 
-class Hint(QLabel):
-    """A small grey text which explains a field
+class WrappedLabel(QLabel):
+    """A text where the lines are wrapped
 
-    The lines are wrapped. The label tells the layouts the height of its
-    lines at the width it has, since the layouts of forms do not handle
-    widgets where the height depends on the width.
+    The label tells the layouts the height of its lines at the width it has,
+    since the layouts of forms do not handle widgets where the height
+    depends on the width.
     """
     def __init__(self, text=""):
         super().__init__(text)
         self._height = 0
         self.setWordWrap(True)
-        self.setStyleSheet(get_hint_style())
         self.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -76,6 +75,13 @@ class NumberBox(QDoubleSpinBox):
 
     def valueFromText(self, text):
         return super().valueFromText(text.replace(",", "."))
+
+
+class Hint(WrappedLabel):
+    """A small grey text which explains a field"""
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setStyleSheet(get_hint_style())
 
 
 def make_hint(text):
@@ -185,12 +191,23 @@ class ParameterForm(QWidget):
         return out
 
 
+class _Column(QVBoxLayout):
+    """The fields of a dialog
+
+    A scroll area gives a layout where the height depends on the width more
+    height than it needs, and shows a scroll bar.
+    """
+    def hasHeightForWidth(self):
+        return False
+
+
 class FormDialog(QDialog):
     """Dialog with fields, which shows what is wrong instead of closing
 
     The subclasses add their fields to `self.form` (a QVBoxLayout) and
     implement `make_command`, which returns the Python code to run or raises
-    a ValueError with a message for the user.
+    a ValueError with a message for the user. The fields can be scrolled
+    when the screen is too small for them, and the buttons are always seen.
 
     Properties
     ----------
@@ -201,9 +218,27 @@ class FormDialog(QDialog):
         super().__init__(parent, windowTitle=title)
         self.command = ""
         self.fits_content = True  # False to keep the height which is set
+        self._fitted = None  # The height which was set by `_fit`
+        self._is_chosen = False  # The height, by the user or the dialog
+        self._fits = 0  # Number of times `_fit` is called again
+        self._passes = 0  # Number of times it was called
+        self._timer = QTimer(self, singleShot=True, interval=15)
+        self._timer.timeout.connect(self._fit)
         layout = QVBoxLayout(self)
-        self.form = QVBoxLayout()
-        layout.addLayout(self.form)
+        content = QWidget()
+        content.setObjectName("content")
+        self.form = _Column(content)
+        self.form.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # The colour of the dialog, and not that of a list
+        self.scroll.viewport().setAutoFillBackground(False)
+        self.scroll.setWidget(content)
+        content.setAutoFillBackground(False)
+        layout.addWidget(self.scroll, 1)
         self.message = QLabel()
         self.message.setWordWrap(True)
         self.message.setStyleSheet(
@@ -222,23 +257,81 @@ class FormDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
-        # Twice, the hints find their heights after the first layout
-        QTimer.singleShot(0, self._fit)
-        QTimer.singleShot(50, self._fit)
+        self.fit()
+
+    def fit(self):
+        """Adjust the height, after the fields have changed"""
+        if not self.isVisible():
+            return
+        if self._fits == 0:
+            # Now, since Qt also makes a dialog higher for new fields
+            self._is_chosen = not self.fits_content or (
+                self._fitted is not None and self.height() != self._fitted)
+        # Several times, the hints find their heights after a layout
+        self._fits, self._passes = 3, 0
+        self._timer.start(0)
+
+    def _find_room(self):
+        """The largest height of the dialog on its screen"""
+        frame = self.frameGeometry().height() - self.height()
+        return self.screen().availableGeometry().height() - frame
 
     def _fit(self):
-        """Make room for the wrapped lines of the hints"""
+        """Make room for the fields and the wrapped lines of the hints"""
+        content, before = self.scroll.widget(), self.height()
+        # A wheel over a list or a number scrolls, and changes no value
+        for kind in (QComboBox, QAbstractSpinBox):
+            for field in content.findChildren(kind):
+                field.installEventFilter(self)
         # The forms do not notice that the hints have got new heights
         for layout in self.findChildren(QLayout):
             layout.invalidate()
+        self.scroll.setMinimumHeight(1)
+        self.layout().activate()
+        size, room = content.minimumSizeHint(), self._find_room()
+        others = self.minimumSizeHint().height() - 1
+        self.scroll.setMinimumHeight(
+            max(min(size.height(), room - others), 1))
+        self.scroll.setMinimumWidth(size.width())
         self.layout().activate()
         height = self.minimumSizeHint().height()
-        if height > self.height() or self.fits_content:
-            self.resize(self.width(), height)
+        if self._is_chosen:
+            height = max(height, self.height())
+        self.resize(self.width(), min(height, room))
+        if not self._is_chosen:
+            self._fitted = self.height()
+        self._move_inside()
+        self._passes += 1
+        if self.height() == before:
+            self._fits -= 1
+        if self._fits > 0 and self._passes < 20 and self.isVisible():
+            self._timer.start(15)
+        else:
+            self._fits = 0
+
+    def _move_inside(self):
+        """Keep the buttons on the screen"""
+        screen, frame = self.screen().availableGeometry(), self.frameGeometry()
+        y = max(min(frame.y(), screen.bottom() + 1 - frame.height()),
+                screen.y())
+        if y != frame.y():
+            self.move(frame.x(), y)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Type.Wheel:
+            area = watched.parent()
+            while area is not None and area is not self:
+                if isinstance(area, QScrollArea) and (
+                        area.verticalScrollBar().maximum() > 0):
+                    QApplication.sendEvent(area.verticalScrollBar(), event)
+                    return True
+                area = area.parent()
+        return super().eventFilter(watched, event)
 
     def show_message(self, text):
         self.message.setText(text)
         self.message.setVisible(bool(text))
+        self.fit()
 
     def accept(self):
         try:
