@@ -2,6 +2,7 @@
 """Panel with the channels, the preprocessing steps and plots of a recording"""
 import json
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QHBoxLayout, QHeaderView, QLabel,
     QListWidget, QListWidgetItem, QMenu, QSplitter, QTableWidget,
@@ -247,7 +248,7 @@ class StepList(QWidget):
                 ("Edit step", "Change the parameters of the selected step. "
                  "A double click on the step does the same.", self.edit_step,
                  "edit"),
-                ("Remove step", "Remove the selected step.",
+                ("Remove step", "Remove the selected step (Delete).",
                  self.remove_step, "remove"),
                 ("Move up", "Apply the selected step earlier.",
                  lambda: self.move_step(-1), "up"),
@@ -262,6 +263,9 @@ class StepList(QWidget):
             "it off without removing it.")
         self.list.itemChanged.connect(self._on_changed)
         self.list.itemDoubleClicked.connect(lambda item: self.edit_step())
+        shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self.list)
+        shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        shortcut.activated.connect(self.remove_step)
         layout.addWidget(self.list, 1)
         self.summary = make_hint("")
         layout.addWidget(self.summary)
@@ -306,6 +310,7 @@ class StepList(QWidget):
         row = self.list.row(item)
         enabled = item.checkState() == Qt.CheckState.Checked
         if enabled != self._recording.steps[row].enabled:
+            self.list.setCurrentRow(row)  # The step which was ticked
             self._run("set_step", row, enabled=enabled)
 
     def add_step(self, kind):

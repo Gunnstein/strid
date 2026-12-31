@@ -3,9 +3,11 @@
 import json
 import numpy as np
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHeaderView, QLabel, QLineEdit, QSlider,
-    QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QSplitter, QTableWidget, QTableWidgetItem, QToolTip, QVBoxLayout,
+    QWidget)
 from . import _figures
 from ._code import Code, format_call, format_path
 from ._compare import HEADERS
@@ -216,6 +218,46 @@ class ComparePanel(FigurePanel):
         splitter.addWidget(right)
         splitter.setSizes([700, 460])
         self.layout().addWidget(splitter, 1)
+        self.canvas.mpl_connect("motion_notify_event", self._on_cell_motion)
+        self.canvas.mpl_connect("button_press_event", self._on_cell_press)
+
+    # The mouse in the MAC matrix
+
+    def find_cell(self, event):
+        """Row and column of the MAC matrix under the mouse, or None"""
+        comparison = self.comparison
+        if comparison is None or event.inaxes is None or (
+                not self.figure.axes or event.inaxes is not
+                self.figure.axes[0]):
+            return None
+        i, j = int(round(event.ydata)), int(round(event.xdata))
+        rows, columns = comparison.mac.shape
+        return (i, j) if 0 <= i < rows and 0 <= j < columns else None
+
+    def describe_cell(self, cell):
+        i, j = cell
+        comparison = self.comparison
+        return "{0} and {1}: MAC {2:.3f}".format(
+            comparison.names[i], comparison.reference_names[j],
+            comparison.mac[i, j])
+
+    def _on_cell_motion(self, event):
+        cell = self.find_cell(event)
+        if cell is None:
+            QToolTip.hideText()
+        else:
+            QToolTip.showText(QCursor.pos(), self.describe_cell(cell),
+                              self.canvas)
+
+    def _on_cell_press(self, event):
+        # A click on a cell selects the pair of its identified mode
+        cell = self.find_cell(event)
+        if cell is None or event.button != 1:
+            return
+        for row, (i, _) in enumerate(self.comparison.pairs):
+            if i == cell[0]:
+                self.table.selectRow(row)
+                break
 
     # What is shown
 

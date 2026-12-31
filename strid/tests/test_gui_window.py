@@ -272,6 +272,66 @@ class TestThinPath(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
 
 
+class TestSteps(WindowTestCase):
+    """The list of preprocessing steps with the mouse and the keyboard"""
+    def test_steps(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QTabWidget, QToolButton
+        window = self.window
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_step("frame", "detrend")')
+        self.run_command('project.add_step("frame", "filter", '
+                         'type="lowpass", high=12.)')
+        self.run_command('project.add_step("frame", "decimate", factor=2)')
+        steps = window.data.steps
+        window.data.findChild(QTabWidget).setCurrentIndex(1)
+        self.process()
+        find = lambda: [(step.kind, step.enabled) for step in
+                        self.project.recordings["frame"].steps]
+
+        def click(row, x=None, click=QTest.mouseClick):
+            rectangle = steps.list.visualItemRect(steps.list.item(row))
+            point = rectangle.center()
+            if x is not None:
+                point = QPoint(rectangle.left() + x, point.y())
+            click(steps.list.viewport(), Qt.MouseButton.LeftButton,
+                  Qt.KeyboardModifier.NoModifier, point)
+            self.process()
+
+        click(1, 10)  # The tick mark
+        self.assertEqual(find()[1], ("filter", False))
+        self.assertEqual(steps.list.currentRow(), 1)
+        click(2)
+        up = [button for button in steps.findChildren(QToolButton)
+              if "Move up" in button.toolTip()][0]
+        QTest.mouseClick(up, Qt.MouseButton.LeftButton)
+        self.process()
+        self.assertEqual([kind for kind, _ in find()],
+                         ["detrend", "decimate", "filter"])
+        self.assertEqual(steps.list.currentRow(), 1)
+        QTest.keyClick(steps.list, Qt.Key.Key_Delete)
+        self.process()
+        self.assertEqual([kind for kind, _ in find()], ["detrend", "filter"])
+
+        # A double click opens the dialog of the step
+        def fill():
+            dialog = QApplication.activeModalWidget()
+            field = dialog.findChildren(QLineEdit)[1]
+            self.assertEqual(field.text(), "12")
+            QTest.keyClick(field, Qt.Key.Key_A,
+                           Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClicks(field, "10,5")
+            QTest.keyClick(field, Qt.Key.Key_Return)
+
+        QTimer.singleShot(200, fill)
+        click(1)
+        click(1, click=QTest.mouseDClick)
+        self.assertEqual(
+            self.project.recordings["frame"].steps[1].parameters["high"],
+            10.5)
+        self.assertEqual(window.notice.text(), "")
+
+
 class TestModeShapes(WindowTestCase):
     def test_mode_shapes(self):
         from .test_gui_project import make_spatial_model
@@ -437,6 +497,24 @@ class TestComparison(WindowTestCase):
             atol=.25*np.abs(scene.deformation).max())
         self.assertEqual(panel.view.labels,
                          ("ssi: Mode 2", "model: Mode 2"))
+        # A click on a cell of the MAC matrix selects the pair of its mode
+        panel.canvas.draw()
+        self.process()
+        canvas = panel.canvas
+        px, py = panel.figure.axes[0].transData.transform((4, 2))
+        ratio = canvas.devicePixelRatioF()
+        point = QPoint(int(round(px/ratio)),
+                       int(round(canvas.height() - py/ratio)))
+        QTest.mouseMove(canvas, point)
+        QTest.mouseClick(canvas, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point)
+        self.process()
+        self.assertEqual(panel.table.currentRow(), 2)
+        self.assertEqual(panel.view.labels,
+                         ("ssi: Mode 3", "model: Mode 3"))
+        self.assertEqual(
+            panel.describe_cell((2, 4)), "Mode 3 and Mode 5: MAC {0:.3f}"
+            .format(panel.comparison.mac[2, 4]))
         panel.remove_reference()
         self.process()
         self.assertIsNone(panel.comparison)

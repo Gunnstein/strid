@@ -119,7 +119,7 @@ The tab **Preprocessing** holds an ordered list of steps, added by
 | Integrate, Differentiate | E.g. between acceleration and velocity |
 
 A step can be changed (double click), switched off (the tick mark), moved
-up or down, and removed. The raw data is never changed: the steps are
+up or down, and removed (the Delete key). The raw data is never changed: the steps are
 applied in order each time they are needed.
 
 The figure shows the data after the preprocessing as **time series**,
@@ -260,8 +260,8 @@ identification can also be chosen, e.g. to compare two methods.
 - The table **Paired modes** shows the differences in frequency (in percent
   of the reference) and damping (in percentage points), and the MAC.
 - The numbers of the MAC matrix are written when the cells are wide
-  enough for them. With many modes, make the panel wider or read them in
-  the table.
+  enough for them. Hold the mouse over a cell to see its value, and click
+  on a cell to select the pair of its mode in the table.
 - Select a row to see the two mode shapes together on the spatial model.
 - **Channels** matches the channels of the file with those of the project.
   They are matched by name to begin with. Choose another channel, the sign
