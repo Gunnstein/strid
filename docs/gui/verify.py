@@ -24,6 +24,11 @@ import os
 import sys
 import tempfile
 import time
+# With one thread for each logical processor, the linear algebra can be a
+# hundred times slower when another program is busy. This must be set before
+# numpy is imported, and a value which is set already is kept.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", str(
+    max(1, min((os.cpu_count() or 2)//2, 8))))
 import numpy as np
 import scipy.signal
 import strid

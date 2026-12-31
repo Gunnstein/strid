@@ -403,10 +403,12 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
             Lower triangular matrix from LQ decomposition of
             data block hankel matrix.
         """
-        QT, LT = scipy.linalg.qr(self._Y(i).T, mode='economic')
-        Q = QT.T
-        L = LT.T
-        return L, Q
+        # The orthogonal matrix is as large as the data, takes most of the
+        # time and is not needed. The copy lets go of the rows of zeros.
+        R = scipy.linalg.qr(self._Y(i).T, mode='r')[0]
+        K = min(R.shape)
+        L = np.array(R[:K], order='F').T
+        return L
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_weighted_projection(self, i):
@@ -424,7 +426,7 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
         s : 1darray
             Singular values of projection matrix.
         """
-        L, Q = self._LQ_decomposition_block_hankel(i)
+        L = self._LQ_decomposition_block_hankel(i)
         Lpi = L[self.r*i:, :self.r*i]
         U, s, _ = np.linalg.svd(Lpi)
         return U, s
@@ -460,7 +462,7 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
         if n/i > r:
             raise ValueError(
                 "Following condition violated: order / block_rows <= r")
-        L, Q = self._LQ_decomposition_block_hankel(i)
+        L = self._LQ_decomposition_block_hankel(i)
         U, s = self._svd_weighted_projection(i)
         Epinv = np.diag(1/np.sqrt(s[:n])) @ U[:, :n].T
         X = Epinv @ L[r*i:, :r*i] # Actually X*Q1
@@ -489,6 +491,7 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
             # and therefore R0 and G are as well.
             # Using algorithm 1 from [Overschee1996] until error is
             # corrected.
+            Q = scipy.linalg.qr(self._Y(i).T, mode='economic')[0].T
             r = XY@Q[:r*i+l] - AC@X@Q[:r*i]
             QRS = np.cov(r)
             Q, R, S = QRS[:n, :n], QRS[n:, n:], QRS[:n, n:]

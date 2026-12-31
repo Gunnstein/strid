@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import unittest
 import numpy as np
+import scipy.linalg
 
 from .._subspaceid import *
 from .._subspaceid import create_block_hankel_matrix
@@ -149,8 +150,11 @@ class TestDataDrivenStochasticSID(unittest.TestCase,
 
     def test_LQ_decomposition_block_hankel(self):
         i = 4
-        L, Q = self.sid._LQ_decomposition_block_hankel(i)
+        L = self.sid._LQ_decomposition_block_hankel(i)
         self.assertEqual(L.shape, (32, 13))
+        # The same numbers as when the orthogonal matrix is found too
+        Q, R = scipy.linalg.qr(self.sid._Y(i).T, mode="economic")
+        np.testing.assert_array_equal(L, R.T)
         l = L.ravel()
         l = l[l!=0.][11:44]
         l_true = np.array(

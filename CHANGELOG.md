@@ -56,6 +56,8 @@
 ### Changed
 
 - `strid.utils.find_psd_matrix` is faster, with the same result.
+- `DataDrivenStochasticSID` is faster and uses less memory, with the same
+  result: a large matrix which was not used is no longer computed.
 - The tests are faster.
 
 Nothing is removed or changed in the existing functions and classes.

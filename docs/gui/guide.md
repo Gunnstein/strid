@@ -161,6 +161,15 @@ Several identifications are kept in the project, e.g. with different
 methods or settings, and an identification is marked as outdated when the
 data or the settings were changed after it was run.
 
+If an identification is much slower than expected, the linear algebra may
+use too many threads: with one for each logical processor, it can be a
+hundred times slower when another program is busy. Try about half of them,
+set before the program starts, e.g. in PowerShell:
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = "6"; strid-gui
+```
+
 ## 4. Stabilization diagram and picking of modes
 
 ![Stabilization diagram with picked modes](images/stabilization.png)

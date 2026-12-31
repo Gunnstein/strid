@@ -37,7 +37,7 @@ frame is checked.
 ```
 strid 0.8.0
 Shear frame of example.py
-  Covariance driven SSI             39 orders, largest difference of the poles 0.0e+00,  5 modes picked, equal, 0.5 s
+  Covariance driven SSI             39 orders, largest difference of the poles 0.0e+00,  5 modes picked, equal, 0.1 s
     Mode 1: 1.436 Hz, exact 1.433 Hz, damping 1.96 %
     Mode 2: 4.179 Hz, exact 4.182 Hz, damping 1.27 %
     Mode 3: 6.593 Hz, exact 6.592 Hz, damping 1.52 %
@@ -46,9 +46,9 @@ Shear frame of example.py
 The session as a script            equal
 Hell bridge, random loading: 35 channels, 860 s at 50 Hz
   Preprocessing                    largest difference 0.0e+00
-  Covariance driven SSI             76 orders, largest difference of the poles 0.0e+00, 17 modes picked, equal, 13.4 s
-  Data driven SSI                   76 orders, largest difference of the poles 0.0e+00, 18 modes picked, equal, 308.7 s
-  pLSCF from PSD                    24 orders, largest difference of the poles 0.0e+00, 16 modes picked, equal, 28.9 s
+  Covariance driven SSI             76 orders, largest difference of the poles 0.0e+00, 17 modes picked, equal, 4.1 s
+  Data driven SSI                   76 orders, largest difference of the poles 0.0e+00, 18 modes picked, equal, 18.5 s
+  pLSCF from PSD                    24 orders, largest difference of the poles 0.0e+00, 16 modes picked, equal, 6.6 s
   Modes of covariance driven SSI [Hz]: 3.12, 6.85, 7.25, 7.38, 8.63, 9.40, 9.65, 12.22, 12.81, 14.20, 14.69, 17.28, 18.27, 20.84, 23.37, 23.95, 24.42
 The session as a script            equal
 All equal
