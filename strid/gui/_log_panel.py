@@ -4,9 +4,10 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QTextCharFormat
 from PySide6.QtWidgets import QPlainTextEdit
 import logging
+from ._colors import get_color
 
-_COLORS = {logging.WARNING: "#a8520b", logging.ERROR: "#c0392b",
-           logging.CRITICAL: "#c0392b"}
+_KINDS = {logging.WARNING: "warning", logging.ERROR: "error",
+          logging.CRITICAL: "error"}
 
 
 class _Sender(QObject):
@@ -50,8 +51,8 @@ class LogPanel(QPlainTextEdit):
 
     def _add(self, level, text):
         style = QTextCharFormat()
-        if level in _COLORS:
-            style.setForeground(QColor(_COLORS[level]))
+        if level in _KINDS:
+            style.setForeground(QColor(get_color(_KINDS[level])))
         else:
             style.setForeground(self.palette().text())
         cursor = self.textCursor()

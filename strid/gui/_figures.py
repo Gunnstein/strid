@@ -6,6 +6,7 @@ panel in the window or is saved as a picture. This module does not depend on
 Qt.
 """
 import os
+import textwrap
 from matplotlib.artist import Artist
 import numpy as np
 from . import _spectra
@@ -160,6 +161,10 @@ def add_legend(axes, most, handles=None, labels=None, **options):
 def draw_message(figure, text):
     """Show a text in the middle of an empty figure"""
     figure.clear()
+    # The lines fit in the figure, a letter is about .55 of the size
+    width = max(int(.9*figure.get_figwidth()*72/5.5), 20)
+    text = "\n".join(textwrap.fill(line, width) for line in
+                     str(text).split("\n"))
     figure.text(.5, .5, text, ha="center", va="center", color="#777777",
                 fontsize=10)
     return Plot()
@@ -706,8 +711,8 @@ def draw_complexity(figure, shape, channels, title=""):
     step = int(np.ceil(len(shape)/room))
     axes.set_xticks(x[::step])
     is_long = len(shape) > 8 or sum(map(len, channels)) > 30
-    axes.set_xticklabels(shorten_names(
-        channels, .25*figure.get_figheight()*72)[::step], rotation=90 if is_long else 0)
+    names = shorten_names(channels, .25*figure.get_figheight()*72)
+    axes.set_xticklabels(names[::step], rotation=90 if is_long else 0)
     axes.set_xlabel("Channel")
     # A legend which is wider than the axes makes them narrower
     axes.legend(loc="lower right", bbox_to_anchor=(1., 1.),

@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget)
 from . import _readers
 from ._code import Code, format_call, format_path
+from ._colors import get_color
 from ._forms import (
     FormDialog, ParameterForm, make_hint, parse_number)
 from ._identify import Identification, METHODS, TOLERANCES
@@ -144,7 +145,8 @@ class ImportDialog(FormDialog):
         self.summary.setWordWrap(True)
         self.form.addWidget(self.summary)
         self.warnings = make_hint("")
-        self.warnings.setStyleSheet("color: #a8520b;")
+        self.warnings.setStyleSheet(
+            "color: {0};".format(get_color("warning")))
         self.form.addWidget(self.warnings)
         self.table = Table()
         self.table.setToolTip("The first samples, as they are read")

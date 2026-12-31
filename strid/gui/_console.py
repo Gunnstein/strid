@@ -10,6 +10,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
 import re
+from ._colors import is_dark
 
 logger = logging.getLogger(__name__)
 _BANNER = """\
@@ -47,6 +48,8 @@ class Console(RichJupyterWidget):
             Variables to start with
         """
         super().__init__()
+        if is_dark():
+            self.set_default_style("linux")
         self._typed = ""  # Text of the user, before the last command
         self._suggestion = None  # Command which is written, but not yet run
         self._recorder = None
@@ -64,6 +67,8 @@ class Console(RichJupyterWidget):
         self.shell = manager.kernel.shell
         # The shell is shared by all windows in the process
         self.shell.reset(new_session=False)
+        if is_dark():  # The colors of the messages of errors
+            self.shell.run_line_magic("colors", "linux")
         self.shell.push(variables, interactive=False)
         self.shell.events.register("pre_run_cell", self._on_command_started)
         self.shell.events.register("post_run_cell", self._on_command_finished)

@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import QLabel, QScrollArea, QTabWidget, QVBoxLayout, \
     QWidget
 from ._config import BACKGROUNDS, LEVELS
-from ._forms import FormDialog, ParameterForm
+from ._forms import FormDialog, ParameterForm, get_hint_style
 from ._identify import METHODS
 from ._preprocess import Parameter
 
@@ -89,7 +89,7 @@ class SettingsDialog(FormDialog):
         note = QLabel("The settings are saved in {0}".format(
             config.get_path() if config.directory else "this session only"))
         note.setWordWrap(True)
-        note.setStyleSheet("color: #666666; font-size: 11px;")
+        note.setStyleSheet(get_hint_style())
         self.form.addWidget(note)
 
     def make_command(self):

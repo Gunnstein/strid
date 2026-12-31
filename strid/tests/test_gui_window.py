@@ -1058,5 +1058,31 @@ class TestDialogs(WindowTestCase):
             QMessageBox.question = question
 
 
+@unittest.skipIf(QApplication is None, "The packages of strid[gui] are "
+                 "not installed")
+class TestColors(unittest.TestCase):
+    def test_dark_theme(self):
+        """The texts can be read on a dark and on a light background"""
+        from PySide6.QtGui import QColor, QPalette
+        from strid.gui import _colors
+        app = QApplication.instance() or QApplication([])
+        before = app.palette()
+        try:
+            for dark, text, window in ((False, "#000000", "#efefef"),
+                                       (True, "#ffffff", "#1e1e1e")):
+                palette = QPalette(before)
+                palette.setColor(QPalette.ColorRole.WindowText, QColor(text))
+                palette.setColor(QPalette.ColorRole.Window, QColor(window))
+                app.setPalette(palette)
+                self.assertEqual(_colors.is_dark(), dark)
+                for kind in ("hint", "inactive", "warning", "error"):
+                    color = QColor(_colors.get_color(kind))
+                    difference = color.lightness() - QColor(
+                        window).lightness()
+                    self.assertGreater(abs(difference), 90)
+        finally:
+            app.setPalette(before)
+
+
 if __name__ == "__main__":
     unittest.main()

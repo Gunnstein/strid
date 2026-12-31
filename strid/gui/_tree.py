@@ -5,11 +5,14 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QInputDialog, QMenu, QTreeWidget, QTreeWidgetItem
 from ._code import format_call
+from ._colors import get_color
 from ._preprocess import STEPS
 
 _ROLE = Qt.ItemDataRole.UserRole
-_GREY = QBrush(QColor("#888888"))
-_WARNING = QBrush(QColor("#a8520b"))
+
+
+def _get_brush(kind):
+    return QBrush(QColor(get_color(kind)))
 
 
 class ProjectTree(QTreeWidget):
@@ -95,7 +98,7 @@ class ProjectTree(QTreeWidget):
                                                samples, recording.fs,
                                                recording.duration))
             if recording.check():
-                item.setForeground(0, _WARNING)
+                item.setForeground(0, _get_brush("warning"))
                 item.setToolTip(0, item.toolTip(0) + "\n" + "\n".join(
                     recording.check()))
             for number, step in enumerate(recording.steps):
@@ -103,7 +106,7 @@ class ProjectTree(QTreeWidget):
                                   ("step", recording.name, number))
                 child.setToolTip(0, STEPS[step.kind].doc)
                 if not step.enabled:
-                    child.setForeground(0, _GREY)
+                    child.setForeground(0, _get_brush("inactive"))
                     child.setText(0, step.describe() + " (off)")
         group = self._add(None, "Identifications",
                           ("group", "identifications"))
@@ -124,7 +127,7 @@ class ProjectTree(QTreeWidget):
             item.setToolTip(0, "{0} of {1}, orders {2}".format(
                 x.title, x.recording, x.describe_orders()))
             if status in ("not run", "outdated"):
-                item.setForeground(0, _WARNING)
+                item.setForeground(0, _get_brush("warning"))
             for picked in x.picked:
                 self._add(item, "{0}   {1:.3f} Hz   {2:.2f} %".format(
                     picked.name, picked.mode.f, picked.mode.xi*100),

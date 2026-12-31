@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 from . import _figures
 from ._code import format_call
+from ._colors import get_color
 from ._forms import FormDialog, ParameterForm, make_hint, parse_number
 from ._panels import FigurePanel, Table, make_button, set_items
 from ._preprocess import STEPS, Step
@@ -424,7 +425,8 @@ class DataPanel(FigurePanel):
         self.steps.command_requested.connect(self.command_requested)
         self.channels.selection_changed.connect(self.redraw)
         self.warnings = make_hint("")
-        self.warnings.setStyleSheet("color: #a8520b;")
+        self.warnings.setStyleSheet(
+            "color: {0};".format(get_color("warning")))
         side = QTabWidget()
         side.setDocumentMode(True)
         tab = QWidget()

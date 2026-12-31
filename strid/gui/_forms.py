@@ -5,8 +5,11 @@ from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
     QFormLayout, QLabel, QLayout, QLineEdit, QSizePolicy, QVBoxLayout,
     QWidget)
+from ._colors import get_color
 
-_HINT = "color: #666666; font-size: 11px;"
+
+def get_hint_style():
+    return "color: {0}; font-size: 11px;".format(get_color("hint"))
 
 
 class Hint(QLabel):
@@ -20,7 +23,7 @@ class Hint(QLabel):
         super().__init__(text)
         self._height = 0
         self.setWordWrap(True)
-        self.setStyleSheet(_HINT)
+        self.setStyleSheet(get_hint_style())
         self.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -203,7 +206,8 @@ class FormDialog(QDialog):
         layout.addLayout(self.form)
         self.message = QLabel()
         self.message.setWordWrap(True)
-        self.message.setStyleSheet("color: #c0392b;")
+        self.message.setStyleSheet(
+            "color: {0};".format(get_color("error")))
         self.message.hide()
         layout.addWidget(self.message)
         self.buttons = QDialogButtonBox(

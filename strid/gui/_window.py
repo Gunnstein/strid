@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """The main window"""
+from ._colors import get_color
 from ._commands import Commands
 from ._compare_panel import ComparePanel
 from ._tracking_panel import TrackingPanel
@@ -90,7 +91,8 @@ class MainWindow(ConfigActions, QMainWindow):
         self._first_layout = self.saveState(LAYOUT_VERSION)
 
         self.notice = QLabel()
-        self.notice.setStyleSheet("color: #c0392b;")
+        self.notice.setStyleSheet(
+            "color: {0};".format(get_color("error")))
         self.statusBar().addPermanentWidget(self.jobs)
         self.statusBar().addPermanentWidget(self.notice)
         self._connect()

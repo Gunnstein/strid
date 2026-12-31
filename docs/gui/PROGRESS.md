@@ -125,6 +125,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   figures (not in the tables), titles are not written over the legend, and
   modes which are loaded from a file are shown at once in the comparison.
 
+- A dark theme: hints, warnings and errors have lighter colors, and the
+  console is dark. The figures stay white, as when they are saved. Messages
+  in empty figures are wrapped.
+
 ## Next
 
 What is found by using the program.
