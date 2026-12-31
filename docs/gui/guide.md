@@ -128,9 +128,9 @@ up or down, and removed (the Delete key). The raw data is never changed: the ste
 applied in order each time they are needed.
 
 Remove spikes before a filter or a decimation, which spread them in time. One
-large spike is enough to hide the modes from some methods. Do not use the
-step when the force from a hammer is measured, since it can look like a
-spike. All of the channels are changed by a step.
+large spike is enough to hide the modes from some methods. The force from a
+hammer can look like a spike, so the dialog suggests the output channels
+only when there are channels of the kind `input`.
 
 The figure shows the data after the preprocessing as **time series**,
 **PSD**, **singular values** of the PSD matrix or **spectrogram**. With

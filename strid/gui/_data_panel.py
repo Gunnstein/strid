@@ -41,8 +41,14 @@ class StepDialog(FormDialog):
         self._recording, self._kind = recording, kind
         self._step, self._index = step, index
         self.form.addWidget(make_hint(description.doc))
-        self.fields = ParameterForm(
-            description.parameters, None if step is None else step.parameters)
+        values = None if step is None else step.parameters
+        outputs = [i for i, channel in enumerate(recording.channels)
+                   if channel.kind != "input"]
+        if (step is None and kind == "remove_spikes"
+                and 0 < len(outputs) < len(recording.channels)):
+            # The force from a hammer can look like a spike
+            values = dict(channels=outputs)
+        self.fields = ParameterForm(description.parameters, values)
         self.form.addWidget(self.fields)
         # The steps which are applied before this one
         self._before = list(recording.steps[:index])

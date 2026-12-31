@@ -339,6 +339,12 @@ class TestSpikes(unittest.TestCase):
                       t < 5., 0., np.exp(-3*(t-5.))*np.cos(90*t))[None]):
             self.assertFalse(find_spikes(x).any())
 
+    def test_width(self):
+        self.y[0, 100:104] = 50.
+        np.testing.assert_array_equal(
+            np.flatnonzero(find_spikes(self.y, width=4)[0]),
+            [100, 101, 102, 103])
+
     def test_limit(self):
         self.y[0, 100] = 9.
         self.assertFalse(find_spikes(self.y).any())

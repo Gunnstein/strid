@@ -157,6 +157,7 @@ class TestPreprocess(unittest.TestCase):
 
     def test_code_gives_the_same(self):
         steps = [Step("detrend"), Step("remove_spikes", limit=2.5),
+                 Step("remove_spikes", limit=2., channels=[1]),
                  Step("filter", type="bandpass", low=1., high=20.),
                  Step("decimate", factor=2), Step("cut", start=1.)]
         expected, fs_expected = process(self.y, self.fs, steps)
@@ -215,6 +216,17 @@ class TestSpikes(unittest.TestCase):
         self.assertLess(find_errors(), .02)
         project.set_step("a", 0, enabled=False)
         self.assertEqual(len(recording.check()), 1)
+        project.set_step("a", 0, enabled=True, channels=[0, 2])
+        self.assertEqual(len(recording.check()), 1)
+        self.assertEqual(recording.process()[0][1].max(), 1e6)
+        project.set_step("a", 0, channels=[1])
+        self.assertEqual(recording.check(), [])
+        self.assertLess(recording.process()[0][1].max(), 1e6)
+        with self.assertRaisesRegex(ValueError, "from 0 to 4"):
+            project.add_step("a", "remove_spikes", channels=[5])
+            recording.process()
+        project.remove_step("a", 1)
+        project.set_step("a", 0, enabled=False)
         # The force from a hammer
         project.set_channel("a", "ch2", kind="input")
         self.assertEqual(recording.check(), [])

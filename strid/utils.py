@@ -467,18 +467,28 @@ def _find_largest_spikes(row, limit, gap):
     deviation = np.abs(row - scipy.ndimage.median_filter(
         row, size=2*gap - 1, mode="mirror"))
     found = np.zeros(row.size, dtype=bool)
-    index = np.arange(row.size)
-    # A spike is rare. Few samples are left for the slower comparison.
-    for i in np.flatnonzero(deviation > 5.*deviation.std()):
-        # Not the samples which are compared with the spike itself
-        j = np.concatenate([index[max(i - 2*gap - 25, 0):max(i - 2*gap, 0)],
-                            index[i+2*gap+1:i+2*gap+26]])
-        j = j[(j >= gap) & (j < row.size - gap)]
+    # A spike is rare, so few samples are left for the comparison
+    candidates = np.flatnonzero(deviation > 5.*deviation.std())
+    # Not the samples which are compared with the spike itself
+    offsets = np.arange(2*gap + 1, 2*gap + 26)
+    offsets = np.concatenate([-offsets[::-1], offsets])
+    first, last = gap, row.size - gap - 1
+
+    def compare(i, j):
         # The median follows a smooth signal except at its peaks, so the
         # variation is also found from a line between two samples
         bend = np.abs(row[j] - .5*(row[j-gap] + row[j+gap]))
-        found[i] = (j.size > 0 and deviation[i] > limit*np.quantile(
-            np.maximum(deviation[j], bend), .8))
+        return deviation[i] > limit*np.quantile(
+            np.maximum(deviation[j], bend), .8, axis=-1)
+    inside = ((candidates + offsets[0] >= first)
+              & (candidates + offsets[-1] <= last))
+    i = candidates[inside]
+    if i.size:
+        found[i] = compare(i, i[:, None] + offsets)
+    for i in candidates[~inside]:  # There are fewer samples near the ends
+        j = i + offsets
+        j = j[(j >= first) & (j <= last)]
+        found[i] = j.size > 0 and compare(i, j)
     return found
 
 

@@ -391,6 +391,23 @@ class TestBrokenStep(WindowTestCase):
         self.run_command(dialog.command)
         self.assertEqual(recording.process()[1], self.fs/2)
 
+    def test_channels_without_spikes(self):
+        """The outputs are suggested when there is an input"""
+        from strid.gui._data_panel import StepDialog
+        self.run_command('project.add_recording("hammer", y, fs)')
+        recording = self.project.recordings["hammer"]
+        for text in ("", "channels=[1, 2, 3, 4]"):
+            dialog = StepDialog(recording, "remove_spikes")
+            dialog.accept()
+            self.assertIn("remove_spikes", dialog.command)
+            self.assertEqual("channels" in dialog.command, bool(text))
+            self.assertIn(text, dialog.command)
+            self.run_command('project.set_channel("hammer", 0, '
+                             'kind="input")')
+        self.run_command(dialog.command)
+        self.assertEqual(recording.steps[0].parameters["channels"],
+                         [1, 2, 3, 4])
+
 
 class TestModeShapes(WindowTestCase):
     def test_mode_shapes(self):

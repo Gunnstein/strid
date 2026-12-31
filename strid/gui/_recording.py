@@ -341,13 +341,15 @@ class Recording(object):
     def check(self):
         """Warnings about the raw data, see `check_data`
 
-        There is none about spikes when a step removes them.
+        There is none about spikes in channels where a step removes them.
         """
-        removed = any(step.kind == "remove_spikes" and step.enabled
-                      for step in self.steps)
-        rows = [] if removed else [
-            i for i, channel in enumerate(self.channels)
-            if channel.kind != "input" and channel.enabled]
+        rows = [i for i, channel in enumerate(self.channels)
+                if channel.kind != "input" and channel.enabled]
+        for step in self.steps:
+            if step.kind == "remove_spikes" and step.enabled:
+                removed = step.parameters["channels"]
+                rows = [] if removed is None else [
+                    i for i in rows if i not in removed]
         state = id(self.data), self.names, rows
         if self._checked is None or self._checked[0] != state:
             self._checked = state, check_data(

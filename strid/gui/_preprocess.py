@@ -56,8 +56,22 @@ def _detrend(y, fs, type="linear"):
     return scipy.signal.detrend(y, axis=1, type=type), fs
 
 
-def _remove_spikes(y, fs, limit=10., width=2):
-    return strid.remove_spikes(y, limit=limit, width=width), fs
+def _find_rows(channels, y):
+    """The numbers of the channels, or a ValueError for the user"""
+    channels = [_to_whole(c, "The number of a channel") for c in channels]
+    if any(not 0 <= c < len(y) for c in channels):
+        raise ValueError(
+            "The numbers of the channels must be from 0 to {0}".format(
+                len(y) - 1))
+    return channels
+
+
+def _remove_spikes(y, fs, limit=10., width=2, channels=None):
+    if channels is None:
+        return strid.remove_spikes(y, limit=limit, width=width), fs
+    y, channels = np.array(y, dtype=float), _find_rows(channels, y)
+    y[channels] = strid.remove_spikes(y[channels], limit=limit, width=width)
+    return y, fs
 
 
 def _find_sos(fs, type, order, low, high):
@@ -130,12 +144,7 @@ def _scale(y, fs, factor=1., channels=None):
             factor))
     if channels is None:
         return y*factor, fs
-    y = np.array(y, dtype=float)
-    channels = [_to_whole(c, "The number of a channel") for c in channels]
-    if any(not 0 <= c < len(y) for c in channels):
-        raise ValueError(
-            "The numbers of the channels must be from 0 to {0}".format(
-                len(y) - 1))
+    y, channels = np.array(y, dtype=float), _find_rows(channels, y)
     y[channels] *= factor
     return y, fs
 
@@ -193,12 +202,15 @@ STEPS = OrderedDict((kind.name, kind) for kind in [
                    "A spike is this many times larger than the variation of "
                    "the samples around it. A lower limit finds more."),
          Parameter("width", 2, "Longest spike [samples]",
-                   "The largest number of samples in a spike.")],
-        "y = strid.remove_spikes(y, limit={limit!r}, width={width!r})",
+                   "The largest number of samples in a spike."),
+         Parameter("channels", None, "Channels", "Numbers of the channels, "
+                   "starting from 0. Empty for all channels.",
+                   optional=True)],
+        None,
         "Replace single samples which are far from those around them, e.g. "
         "from a loose cable, by a straight line. Use it before a filter or "
-        "a decimation, which spread a spike in time. Do not use it with the "
-        "force from a hammer, which can look like a spike."),
+        "a decimation, which spread a spike in time. Leave out the force "
+        "from a hammer, which can look like a spike."),
     StepKind(
         "filter", "Filter", _filter,
         [Parameter("type", "lowpass", "Type", "Which frequencies to keep.",
@@ -291,6 +303,12 @@ def _format_code(step):
         stop = "" if p["stop"] is None else "int(round({0!r}*fs))".format(
             p["stop"])
         return "y = y[:, int(round({0!r}*fs)):{1}]".format(p["start"], stop)
+    if step.kind == "remove_spikes":
+        rows = "" if p["channels"] is None else "[{0!r}]".format(
+            list(p["channels"]))
+        code = ("y{0} = strid.remove_spikes(y{0}, limit={1!r}, "
+                "width={2!r})").format(rows, p["limit"], p["width"])
+        return "y = np.array(y, dtype=float)\n" + code if rows else code
     if step.kind == "scale":
         if p["channels"] is None:
             return "y = y*{0!r}".format(p["factor"])
@@ -366,7 +384,9 @@ class Step(object):
         if self.kind == "detrend":
             return "Detrend ({0})".format(p["type"])
         if self.kind == "remove_spikes":
-            return "Remove spikes (limit {0:g})".format(p["limit"])
+            return "Remove spikes (limit {0:g}{1})".format(
+                p["limit"], "" if p["channels"] is None else
+                ", channels {0}".format(", ".join(map(str, p["channels"]))))
         if self.kind == "decimate":
             return "Decimate by {0}".format(p["factor"])
         if self.kind == "resample":
