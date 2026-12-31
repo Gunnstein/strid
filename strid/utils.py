@@ -8,7 +8,8 @@ __all__ = ["find_rayleigh_damping_coeffs", "get_frequency_vector",
            "modal_scale_factor", "modal_phase_collinearity",
            "mean_phase", "mean_phase_deviation", "find_psd_matrix",
            "find_positive_psd_matrix", "find_frf_matrix",
-           "accelerance2receptance", "receptance2accelerance", "Mode"]
+           "accelerance2receptance", "receptance2accelerance", "Mode",
+           "find_mac_matrix", "normalize_mode_shape"]
 
 
 def find_rayleigh_damping_coeffs(w, damping_ratios):
@@ -219,6 +220,87 @@ def modal_assurance_criterion(u, v):
     u = np.asarray(u)
     v = np.asarray(v)
     return np.abs(u.conj().T@v)**2 / (u.conj().T@u*v.conj().T@v).real
+
+
+def find_mac_matrix(U, V=None):
+    """Modal assurance criterion between all the modes of two sets
+
+    Arguments
+    ---------
+    U : 2darray
+        Mode shapes, where each row is a mode shape.
+    V : Optional[2darray]
+        Mode shapes to compare with, with the same number of columns as
+        `U`. The modes of `U` are compared with each other by default.
+
+    Returns
+    -------
+    2darray
+        MAC where element (i, j) is the MAC between mode i of `U` and mode
+        j of `V`, see `modal_assurance_criterion`.
+    """
+    U = np.atleast_2d(np.asarray(U))
+    V = U if V is None else np.atleast_2d(np.asarray(V))
+    if U.shape[1] != V.shape[1]:
+        raise ValueError(
+            "The mode shapes must have the same number of components, "
+            "not {0} and {1}".format(U.shape[1], V.shape[1]))
+    numerator = np.abs(U.conj() @ V.T)**2
+    denominator = np.outer(np.sum(np.abs(U)**2, axis=1),
+                           np.sum(np.abs(V)**2, axis=1))
+    return numerator / denominator
+
+
+def normalize_mode_shape(u, method="max", dof=None):
+    """Scale a mode shape vector
+
+    A mode shape has no natural length or phase, and is scaled by a
+    (complex) number to compare or present it.
+
+    Arguments
+    ---------
+    u : 1darray
+        Mode shape vector
+    method : str
+        "max"
+            The component with the largest absolute value becomes 1.
+        "unit"
+            The length (Euclidean norm) becomes 1, and the phase is
+            kept.
+        "real"
+            The length becomes 1, and the vector is rotated in the
+            complex plane by the mean phase such that it is as real as
+            possible. The largest component of the real part is positive.
+        "dof"
+            The component with index `dof` becomes 1.
+    dof : Optional[int]
+        Index of the component for the method "dof"
+
+    Returns
+    -------
+    1darray
+        The scaled mode shape vector
+    """
+    u = np.asarray(u)
+    if method == "max":
+        return u / u[np.argmax(np.abs(u))]
+    elif method == "unit":
+        return u / np.linalg.norm(u)
+    elif method == "real":
+        v = u * np.exp(-1j*mean_phase(u)) / np.linalg.norm(u)
+        if v.real[np.argmax(np.abs(v.real))] < 0:
+            v = -v
+        return v if np.iscomplexobj(u) else v.real
+    elif method == "dof":
+        if dof is None:
+            raise ValueError("Give the index `dof` of the component")
+        if u[dof] == 0:
+            raise ValueError(
+                "The component {0} of the mode shape is zero".format(dof))
+        return u / u[dof]
+    raise ValueError(
+        'The method must be "max", "unit", "real" or "dof", not '
+        "{0!r}".format(method))
 
 
 def find_psd_matrix(x, y, **kwargs):

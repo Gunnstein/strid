@@ -219,6 +219,51 @@ class SpatialModelFixture(ShearFrameMesh):
         self.model.check_consistency()
 
 
+class TestSpatialModelFile(SpatialModelFixture, unittest.TestCase):
+    def check_same(self, model):
+        np.testing.assert_array_equal(model.X0, self.model.X0)
+        self.assertEqual(sorted(model.topology), sorted(self.model.topology))
+        self.assertEqual(len(model.sensors), len(self.model.sensors))
+        model.check_consistency()
+        u = np.arange(1., len(self.sensors)+1) * np.exp(.3j)
+        np.testing.assert_array_equal(model.U(u), self.model.U(u))
+
+    def test_description(self):
+        import json
+        description = self.model.to_dict()
+        self.assertEqual(description["format"], "strid-spatial-model")
+        self.assertEqual(description["sensors"][0], [1, 0])
+        # Only numbers, lists and texts
+        text = json.dumps(description)
+        self.check_same(spatial.SpatialModel.from_dict(json.loads(text)))
+
+    def test_save_and_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "model.json")
+            self.model.save(path)
+            self.check_same(spatial.SpatialModel.load(path))
+            with open(path, "w") as file:
+                file.write("not a model")
+            with self.assertRaises(spatial.StridError):
+                spatial.SpatialModel.load(path)
+
+    def test_raises(self):
+        with self.assertRaises(spatial.StridError):
+            spatial.SpatialModel.from_dict({"format": "other"})
+        description = self.model.to_dict()
+        description["sensors"][0] = [99, 0]
+        with self.assertRaises(spatial.StridError):
+            spatial.SpatialModel.from_dict(description)
+        description = self.model.to_dict()
+        description["version"] = 99
+        with self.assertRaises(spatial.StridError):
+            spatial.SpatialModel.from_dict(description)
+        model = spatial.SpatialModel(
+            self.mesh, [spatial.Node([0., 0., 0.]).dofs[0]])
+        with self.assertRaises(spatial.StridError):
+            model.to_dict()
+
+
 class TestSpatialModel(SpatialModelFixture, unittest.TestCase):
     def test_check_consistency(self):
         self.model.check_consistency()

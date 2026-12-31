@@ -57,22 +57,16 @@ class StepDialog(FormDialog):
             from ._preprocess import Step
             Step(self._kind, **changed)  # Checks the values
             return format_call("project.add_step", self._recording.name,
-                               self._kind, **_keep_none(changed, defaults))
+                               self._kind, **_keep_none(changed))
         changed = {k: v for k, v in values.items()
                    if v != self._step.parameters[k]}
         if not changed:
             return ""
         return format_call("project.set_step", self._recording.name,
-                           self._index, **_keep_none(changed, defaults))
+                           self._index, **_keep_none(changed))
 
 
-class _Value(object):
-    """A value which is written also when it is None"""
-    def __init__(self, value):
-        self.value = value
-
-
-def _keep_none(values, defaults):
+def _keep_none(values):
     """Keyword arguments where None is written, to remove a value"""
     from ._code import Code
     return {key: Code("None") if value is None else value
@@ -365,11 +359,12 @@ class DataPanel(FigurePanel):
         self.recording = None  # Name of the recording which is shown
         self.nperseg = 2048
         self._shown = None
+        self._is_time = True  # See _on_view
         self.recordings = self.add_choice(
             [], "The recording which is shown", self._on_recording)
         self.view = self.add_choice(
             VIEWS, "What to plot. The singular values of the PSD matrix "
-            "show the modes of all outputs together.", lambda _: self.redraw())
+            "show the modes of all outputs together.", self._on_view)
         self.compare = self.add_control(QCheckBox("Before and after"),
                                         "Also show the raw data, in grey "
                                         "behind the data after preprocessing.")
@@ -416,6 +411,13 @@ class DataPanel(FigurePanel):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([430, 800])
         self.layout().addWidget(splitter, 1)
+
+    def _on_view(self, view):
+        # The limits are in seconds or in Hz
+        is_time = view in ("Time series", "Spectrogram")
+        if is_time != self._is_time:
+            self._is_time, self.limits = is_time, None
+        self.redraw()
 
     def _on_segment(self):
         self.nperseg = int(self.segment.currentText())

@@ -7,6 +7,7 @@ processed data is needed. This module does not depend on Qt.
 from collections import OrderedDict
 from fractions import Fraction
 import json
+import threading
 import numpy as np
 import scipy.integrate
 import scipy.signal
@@ -381,6 +382,7 @@ class Step(object):
 
 
 _CACHE = OrderedDict()  # Processed data, the last ones which were used
+_LOCK = threading.RLock()
 _CACHE_SIZE = 6
 
 
@@ -407,21 +409,23 @@ def process(y, fs, steps):
     """
     steps = [step for step in steps if step.enabled]
     key = (id(y), y.shape, fs, json.dumps([s.to_dict() for s in steps]))
-    if key in _CACHE and _CACHE[key][0] is y:
-        _CACHE.move_to_end(key)
-        return _CACHE[key][1:]
-    out, out_fs = y, fs
-    for number, step in enumerate(steps):
-        try:
-            out, out_fs = step.apply(out, out_fs)
-        except Exception as error:
-            raise ValueError("Step {0} ({1}): {2}".format(
-                number+1, step.describe(), error)) from error
-    if out is not y:
-        out = np.ascontiguousarray(out)
-        out.flags.writeable = False
-    # The raw data is kept alive by the cache, such that its id is not reused
-    _CACHE[key] = (y, out, out_fs)
-    while len(_CACHE) > _CACHE_SIZE:
-        _CACHE.popitem(last=False)
+    # Also called by the identifications, which run in other threads
+    with _LOCK:
+        if key in _CACHE and _CACHE[key][0] is y:
+            _CACHE.move_to_end(key)
+            return _CACHE[key][1:]
+        out, out_fs = y, fs
+        for number, step in enumerate(steps):
+            try:
+                out, out_fs = step.apply(out, out_fs)
+            except Exception as error:
+                raise ValueError("Step {0} ({1}): {2}".format(
+                    number+1, step.describe(), error)) from error
+        if out is not y:
+            out = np.ascontiguousarray(out)
+            out.flags.writeable = False
+        # The raw data is kept alive by the cache, its id is not reused
+        _CACHE[key] = (y, out, out_fs)
+        while len(_CACHE) > _CACHE_SIZE:
+            _CACHE.popitem(last=False)
     return out, out_fs

@@ -2,6 +2,7 @@
 import abc
 import copy
 import itertools
+import json
 import numpy as np
 import matplotlib
 import matplotlib.animation
@@ -368,6 +369,10 @@ class VisualizerYZ(AbstractVisualizer):
     def projection(self, X):
         P = np.array([[0., 1., 0.], [0., 0., 1.]])
         return (P@X.T).T
+
+
+SPATIAL_FORMAT = "strid-spatial-model"
+SPATIAL_VERSION = 1
 
 
 class StridError(Exception):
@@ -935,3 +940,98 @@ class SpatialModel:
                            if element.vtk_type==element_type]])
             for element_type in element_types]
         return topology
+
+    def to_dict(self):
+        """Describe the model with numbers, lists and texts only
+
+        The description can be written as JSON, see `save`, and gives the
+        same model with `from_dict`. The nodes are numbered as in
+        `mesh.nodes`, and a dof is given as [node number, dof number], where
+        the dof numbers 0, 1 and 2 are the directions x, y and z.
+
+        Returns
+        -------
+        dict
+            With the keys "format", "version", "nodes" (coordinates),
+            "elements" (type and node numbers), "sensors" (dofs) and
+            "constraints" (dofs, coefficients and constant).
+        """
+        nodes = self.mesh.nodes
+        number = {node: i for i, node in enumerate(nodes)}
+        dofs = {dof: [i, dof.number]
+                for i, node in enumerate(nodes) for dof in node.dofs}
+        try:
+            return {
+                "format": SPATIAL_FORMAT, "version": SPATIAL_VERSION,
+                "nodes": [[float(x) for x in node.coordinate]
+                          for node in nodes],
+                "elements": [
+                    {"type": element.vtk_type,
+                     "nodes": [number[node] for node in element.nodes]}
+                    for element in self.mesh.elements],
+                "sensors": [dofs[dof] for dof in self.sensors],
+                "constraints": [
+                    {"dofs": [dofs[dof] for dof in constraint.dofs],
+                     "coefficients": [float(x)
+                                      for x in constraint.coefficients],
+                     "constant": float(constraint.constant)}
+                    for constraint in self.constraints]}
+        except KeyError:
+            raise StridError(
+                "A sensor or a constraint uses a dof which is not in the "
+                "mesh") from None
+
+    @classmethod
+    def from_dict(cls, description):
+        """Make a model from the description given by `to_dict`"""
+        if not isinstance(description, dict) or description.get(
+                "format") != SPATIAL_FORMAT:
+            raise StridError("This is not a description of a spatial model")
+        if description.get("version", 1) > SPATIAL_VERSION:
+            raise StridError(
+                "The spatial model was saved by a newer version of strid")
+        types = {"vertex": VertexElement, "line": LineElement,
+                 "triangle": TriangleElement, "quad": QuadElement}
+        try:
+            nodes = [Node(x) for x in description["nodes"]]
+            elements = [
+                types[element["type"]](*[nodes[i] for i in element["nodes"]])
+                for element in description["elements"]]
+            sensors = [nodes[i].dofs[j] for i, j in description["sensors"]]
+            constraints = [
+                LinearConstraint(
+                    [nodes[i].dofs[j] for i, j in constraint["dofs"]],
+                    list(constraint["coefficients"]),
+                    constraint.get("constant", 0.))
+                for constraint in description.get("constraints", [])]
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            raise StridError(
+                "The description of the spatial model is not valid: "
+                "{0!r}".format(error)) from None
+        return cls(Mesh(nodes=nodes, elements=elements), sensors, constraints)
+
+    def save(self, path):
+        """Save the model as a JSON file, which `load` reads
+
+        The file is a text which holds the description from `to_dict`. It
+        is safe to open a file from someone else, different from a pickle.
+
+        Arguments
+        ---------
+        path : str
+            Name of the file, e.g. "bridge.json"
+        """
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(self.to_dict(), file, indent=1)
+
+    @classmethod
+    def load(cls, path):
+        """Read a model from a JSON file written by `save`"""
+        try:
+            with open(path, encoding="utf-8") as file:
+                description = json.load(file)
+        except (UnicodeDecodeError, ValueError):
+            raise StridError(
+                "{0} is not a JSON file with a spatial model".format(
+                    path)) from None
+        return cls.from_dict(description)

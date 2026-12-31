@@ -241,5 +241,144 @@ class TestFindFRFMatrix(unittest.TestCase):
             find_frf_matrix(u, y, estimator="H3")
 
 
+class TestMacMatrix(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        self.U = rng.normal(size=(4, 6)) + 1j*rng.normal(size=(4, 6))
+        self.V = rng.normal(size=(3, 6)) + 1j*rng.normal(size=(3, 6))
+
+    def test_same_as_one_at_a_time(self):
+        mac = find_mac_matrix(self.U, self.V)
+        self.assertEqual(mac.shape, (4, 3))
+        for i, u in enumerate(self.U):
+            for j, v in enumerate(self.V):
+                self.assertAlmostEqual(
+                    mac[i, j], modal_assurance_criterion(u, v))
+
+    def test_with_itself(self):
+        mac = find_mac_matrix(self.U)
+        np.testing.assert_allclose(np.diag(mac), 1.)
+        np.testing.assert_allclose(mac, mac.T)
+        np.testing.assert_allclose(
+            find_mac_matrix(self.U, 2j*self.U[::-1]), mac[:, ::-1])
+
+    def test_raises(self):
+        with self.assertRaises(ValueError):
+            find_mac_matrix(self.U, self.V[:, :5])
+
+
+class TestNormalizeModeShape(unittest.TestCase):
+    def setUp(self):
+        self.u = np.array([1., -3., 2.]) * np.exp(.7j)
+
+    def test_max(self):
+        v = normalize_mode_shape(self.u)
+        np.testing.assert_allclose(v, [-1/3, 1., -2/3], atol=1e-12)
+
+    def test_unit(self):
+        v = normalize_mode_shape(self.u, "unit")
+        self.assertAlmostEqual(np.linalg.norm(v), 1.)
+        np.testing.assert_allclose(v*np.linalg.norm(self.u), self.u)
+
+    def test_real(self):
+        v = normalize_mode_shape(self.u, "real")
+        np.testing.assert_allclose(
+            v, np.array([-1., 3., -2.])/np.sqrt(14), atol=1e-12)
+        v = normalize_mode_shape(np.array([1., -3., 2.]), "real")
+        self.assertTrue(np.isrealobj(v))
+        np.testing.assert_allclose(v, np.array([-1., 3., -2.])/np.sqrt(14))
+
+    def test_dof(self):
+        v = normalize_mode_shape(self.u, "dof", 2)
+        np.testing.assert_allclose(v, [.5, -1.5, 1.], atol=1e-12)
+        with self.assertRaises(ValueError):
+            normalize_mode_shape(self.u, "dof")
+        with self.assertRaises(ValueError):
+            normalize_mode_shape([0., 1.], "dof", 0)
+        with self.assertRaises(ValueError):
+            normalize_mode_shape(self.u, "other")
+
+    def test_mac_is_kept(self):
+        for method in ("max", "unit", "real"):
+            self.assertAlmostEqual(modal_assurance_criterion(
+                self.u, normalize_mode_shape(self.u, method)), 1.)
+
+
+class TestModesFiles(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        rng = np.random.default_rng(0)
+        self.modes = [
+            Mode(complex(-.02*w, w*np.sqrt(1-.02**2)),
+                 rng.normal(size=4) + 1j*rng.normal(size=4))
+            for w in (9., 26.3, 41.)]
+        self.channels = ["a1", "a2", "b, 1", "b2"]
+        self.names = ["Bending", "Torsion", "Sway"]
+
+    def check(self, path, modes, channels, names):
+        import os
+        path = os.path.join(self.folder, path)
+        save_modes(path, modes, channels, names)
+        loaded, loaded_channels, loaded_names = load_modes(path)
+        self.assertEqual(loaded_channels, channels or [
+            "ch{0}".format(i+1) for i in range(4)])
+        self.assertEqual(loaded_names, names or [
+            "Mode {0}".format(i+1) for i in range(len(modes))])
+        self.assertEqual(len(loaded), len(modes))
+        for a, b in zip(loaded, modes):
+            self.assertAlmostEqual(a.f, b.f, 12)
+            self.assertAlmostEqual(a.xi, b.xi, 12)
+            np.testing.assert_array_equal(a.eigenvector, b.eigenvector)
+        return path
+
+    def test_json(self):
+        self.check("a.json", self.modes, self.channels, self.names)
+        self.check("b.json", self.modes, None, None)
+
+    def test_csv(self):
+        self.check("a.csv", self.modes, self.channels, self.names)
+        self.check("b.csv", self.modes, None, None)
+
+    def test_real_shapes(self):
+        modes = [Mode(m.eigenvalue, m.eigenvector.real) for m in self.modes]
+        for name in ("a.json", "a.csv"):
+            path = self.check(name, modes, self.channels, self.names)
+            self.assertTrue(np.isrealobj(load_modes(path)[0][0].eigenvector))
+
+    def test_csv_from_spreadsheet(self):
+        import os
+        path = os.path.join(self.folder, "a.csv")
+        with open(path, "w") as file:
+            file.write("# From a finite element model\n")
+            file.write("Name;Frequency;Damping;a1;a2\n")
+            file.write("First;1,5;;0,5;1\n")
+            file.write("Second;4,25;0,01;-1;0,5+0,1i\n")
+        modes, channels, names = load_modes(path)
+        self.assertEqual(channels, ["a1", "a2"])
+        self.assertEqual(names, ["First", "Second"])
+        self.assertAlmostEqual(modes[0].f, 1.5)
+        self.assertAlmostEqual(modes[0].xi, 0.)
+        self.assertAlmostEqual(modes[1].xi, .01)
+        np.testing.assert_allclose(modes[1].eigenvector, [-1., .5+.1j])
+
+    def test_raises(self):
+        import os
+        path = os.path.join(self.folder, "a.json")
+        with open(path, "w") as file:
+            file.write('{"modes": []}')
+        with self.assertRaises(ValueError):
+            load_modes(path)
+        with self.assertRaises(ValueError):
+            save_modes(path, self.modes, ["a", "b"])
+        path = os.path.join(self.folder, "a.csv")
+        with open(path, "w") as file:
+            file.write("name,frequency,damping,a,b\nFirst,1.,0.,1.\n")
+        with self.assertRaises(ValueError):
+            load_modes(path)
+
+
 if __name__ == "__main__":
     unittest.main()
