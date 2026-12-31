@@ -46,6 +46,23 @@ class TestImport(unittest.TestCase):
         self.assertIn('pip install "strid[gui]"', result.stderr)
 
 
+class TestCommand(unittest.TestCase):
+    def test_help_and_version(self):
+        # Answered without the packages of the user interface
+        import contextlib
+        import io
+        import strid.gui
+        for option, text in (("--help", "usage: strid-gui"),
+                             ("--version", strid.__version__)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(strid.gui.main([option]), 0)
+            self.assertIn(text, out.getvalue())
+        with self.assertRaises(SystemExit) as raised:
+            strid.gui.main(["--unknown"])
+        self.assertIn("Unknown option: --unknown", str(raised.exception))
+
+
 class TestPreprocess(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(0)

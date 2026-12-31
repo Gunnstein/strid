@@ -30,7 +30,8 @@ pip install "strid[gui]"
 strid-gui
 ```
 
-`strid-gui bridge.strid` opens a project file, and `python -m strid.gui`
+`strid-gui bridge.strid` opens a project file, `strid-gui --help` and
+`strid-gui --version` answer in the terminal, and `python -m strid.gui`
 does the same as `strid-gui`. The plain `pip install strid` does not
 install the packages of the user interface (PySide6, qtconsole, ipykernel
 and openpyxl), and `import strid` never loads them.

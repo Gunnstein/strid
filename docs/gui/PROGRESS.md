@@ -54,6 +54,14 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   modes from before the channels were changed, suggestions of modes which
   are picked already, and Enter in the dialog of the free decay.
 
+- Passes with the Hell bridge recording (35 channels, positions on the
+  channels, no spatial model): tables and legends which fit, mode shapes
+  at the sensors, a MAC matrix of many modes, a report which fits the
+  page, and the less used dialogs.
+- `strid-gui --help` and `--version`. The wheel built from a clean copy
+  was installed in a new environment on Linux, and the tests of the
+  installed package pass.
+
 ## Next
 
 What is found by using the program.
