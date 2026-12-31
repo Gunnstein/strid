@@ -83,24 +83,27 @@ def make_hint(text):
 def parse_number(text, kind=float, optional=False, name="The value"):
     """The number in a text field
 
-    Raises a ValueError with a message for the user if it is not a number.
+    The decimal mark is a point or a comma. Raises a ValueError with a
+    message for the user if it is not a finite number.
     """
-    text = text.strip().replace(",", ".")
-    if text == "":
+    typed = text.strip()
+    if typed == "":
         if optional:
             return None
         raise ValueError("{0} is missing".format(name))
     try:
+        value = float(typed.replace(",", "."))
+        if not -float("inf") < value < float("inf"):  # Also nan
+            raise ValueError
         if kind is int:
-            value = float(text)
             if value != int(value):
                 raise ValueError
             return int(value)
-        return float(text)
+        return value
     except ValueError:
         raise ValueError("{0} must be {1}, not {2!r}".format(
             name, "a whole number" if kind is int else "a number",
-            text)) from None
+            typed)) from None
 
 
 def parse_integers(text, name="The value"):

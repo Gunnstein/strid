@@ -913,6 +913,18 @@ class TestOutput(WindowTestCase):
 
 
 class TestDialogs(WindowTestCase):
+    def test_parse_number(self):
+        from strid.gui._forms import parse_number
+        self.assertEqual(parse_number(" 1,5 "), 1.5)
+        self.assertEqual(parse_number("1e3", int), 1000)
+        self.assertIsNone(parse_number("", optional=True))
+        for text in ("nan", "inf", "1e400", "1.000,5", "1 000", "-"):
+            for kind in (float, int):
+                with self.assertRaises(ValueError) as raised:
+                    parse_number(text, kind, name="The order")
+                self.assertIn("The order must be a", str(raised.exception))
+                self.assertIn(repr(text), str(raised.exception))
+
     def test_import_dialog(self):
         from strid.gui._dialogs import ImportDialog
         path = os.path.join(self.folder.name, "data.csv")
