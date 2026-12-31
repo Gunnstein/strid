@@ -686,6 +686,12 @@ class TestTracking(WindowTestCase):
         panel.save_table(path)
         with open(path, encoding="utf-8") as fp:
             self.assertEqual(len(fp.read().splitlines()), 4)
+        path = os.path.join(self.folder.name, "tracking.xlsx")
+        panel.save_table(path)
+        import openpyxl
+        book = openpyxl.load_workbook(path)
+        self.assertEqual(book.active.max_row, 4)
+        book.close()
         # The menu does the same for the identification which is shown
         self.run_command('project.unpick_all("ssi, second")')
         self.assertEqual(
@@ -763,6 +769,25 @@ class TestOutput(WindowTestCase):
         with open(path, encoding="utf-8") as fp:
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
+
+    def test_pages_of_pdf(self):
+        """A heading is never the last line of a page"""
+        from strid.gui._pdf import make_document
+        for count in range(20, 50):
+            text = ("<html><head><style></style></head><body>"
+                    + "<p>Text</p>"*count + "<h2>First</h2><h3>Second</h3>"
+                    + "<p>Below</p></body></html>")
+            document = make_document(text, 600, 800)
+            layout = document.documentLayout()
+            pages = {}
+            block = document.begin()
+            while block.isValid():
+                y = (layout.blockBoundingRect(block).top()
+                     + block.layout().lineAt(0).y())
+                pages[block.text()] = int((y + 2.)//800)
+                block = block.next()
+            self.assertEqual(pages["First"], pages["Below"])
+            self.assertEqual(pages["Second"], pages["Below"])
 
     def test_width_of_pdf(self):
         """The table of a comparison is not wider than the page"""

@@ -15,8 +15,9 @@ from ._forms import FormDialog, make_hint
 from ._icons import get_icon
 from ._model_view import ModelView, VIEWS
 from ._panels import (
-    FigurePanel, FlowLayout, Table, make_button, set_items, write_csv)
+    FigurePanel, FlowLayout, Table, make_button, set_items)
 from ._scene import Scene
+from ._tables import TABLE_FILTERS, write_table
 
 NORMALIZATIONS = (("Largest component is 1", "max"),
                   ("Length is 1", "unit"),
@@ -146,7 +147,7 @@ class ModesPanel(FigurePanel):
         row = self._make_row(layout)
         row.addWidget(self.summary)
         row.addWidget(make_button(
-            "Save table...", "Save the mode shape as a CSV file.",
+            "Save table...", "Save the mode shape as a CSV or Excel file.",
             self.save_table, "save"))
         layout.addWidget(self.table, 1)
         left.addWidget(below)
@@ -488,8 +489,8 @@ class ModesPanel(FigurePanel):
         if self.plot is None or self.plot.table is None:
             return
         headers, rows = self.plot.table
-        save_file(self, "Save mode shape", "CSV (*.csv)",
-                  lambda path: write_csv(path, headers, rows))
+        save_file(self, "Save mode shape", TABLE_FILTERS,
+                  lambda path: write_table(path, headers, rows))
 
     def save_animation(self):
         if self.view.scene is None:

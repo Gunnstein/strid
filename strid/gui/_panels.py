@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """Common parts of the panels: controls above a figure drawn by Matplotlib"""
-import csv
 import numpy as np
 from matplotlib.patches import Rectangle
 from PySide6.QtCore import QPoint, QRect, QSize, QTimer, Qt, Signal
@@ -11,6 +10,7 @@ from PySide6.QtWidgets import (
 from ._figures import GRID, INK
 from ._files import save_file
 from ._icons import get_icon
+from ._tables import TABLE_FILTERS, write_table
 
 FIGURE_FILTERS = ("PNG image (*.png);;SVG drawing (*.svg);;"
                   "PDF document (*.pdf)")
@@ -40,13 +40,6 @@ def make_button(text, tip, function, icon=None):
         button.setAccessibleName(text)
     button.clicked.connect(lambda: function())
     return button
-
-
-def write_csv(path, headers, rows):
-    with open(path, "w", newline="", encoding="utf-8") as fp:
-        writer = csv.writer(fp)
-        writer.writerow(headers)
-        writer.writerows(rows)
 
 
 class _Delegate(QStyledItemDelegate):
@@ -256,7 +249,7 @@ class FigurePanel(Panel):
             "Save figure...", "Save the figure as a PNG, SVG or PDF file.",
             self.save_figure, "save"))
         self.controls.addWidget(make_button(
-            "Values", "Save the numbers of the figure as a CSV file.",
+            "Values", "Save the numbers of the figure as a CSV or Excel file.",
             self.save_values))
         self.controls.addWidget(make_button(
             "Copy", "Copy the figure to the clipboard.", self.copy_figure))
@@ -326,15 +319,15 @@ class FigurePanel(Panel):
                  for a, b in zip(x, y)])
 
     def save_values(self, path=None):
-        """Save the numbers of the figure as CSV"""
+        """Save the numbers of the figure as CSV or Excel"""
         values = self.find_values()
         if values is None:
             self.failed.emit("The figure has no numbers to save")
         elif path is None:
-            save_file(self, "Save values", "CSV (*.csv)",
-                      lambda path: write_csv(path, *values))
+            save_file(self, "Save values", TABLE_FILTERS,
+                      lambda path: write_table(path, *values))
         else:
-            write_csv(path, *values)
+            write_table(path, *values)
 
     def copy_figure(self):
         QGuiApplication.clipboard().setPixmap(self.canvas.grab())

@@ -9,8 +9,9 @@ from . import _figures
 from ._code import format_call
 from ._forms import make_hint
 from ._panels import (
-    FigurePanel, Table, make_button, set_items, write_csv)
+    FigurePanel, Table, make_button, set_items)
 from ._files import save_file
+from ._tables import TABLE_FILTERS, write_table
 
 _HEADERS = ["Mode", "Count", "Mean f [Hz]", "Lowest [Hz]", "Highest [Hz]",
             "Std. f [%]", "Mean ξ [%]"]
@@ -81,8 +82,8 @@ class TrackingPanel(FigurePanel):
         layout.setSpacing(2)
         layout.addWidget(self.table, 1)
         layout.addWidget(make_button(
-            "Save table...", "Save the table as a CSV file. The button "
-            "Values saves each mode in each identification.",
+            "Save table...", "Save the table as a CSV or Excel file. The "
+            "button Values saves each mode in each identification.",
             self.save_table, "save"), 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(make_hint(
             "The modes with the same names are followed through the "
@@ -169,11 +170,11 @@ class TrackingPanel(FigurePanel):
                 "project.pick_same", self.identification))
 
     def save_table(self, path=None):
-        """Save the table with one row for each mode as CSV"""
+        """Save the table with one row for each mode as CSV or Excel"""
         if self.tracking is None or not self.tracking.modes:
             self.failed.emit("There are no modes to save")
         elif path is None or path is False:
-            save_file(self, "Save table", "Comma separated values (*.csv)",
-                      lambda path: write_csv(path, *self.tracking.summary))
+            save_file(self, "Save table", TABLE_FILTERS,
+                      lambda path: write_table(path, *self.tracking.summary))
         else:
-            write_csv(path, *self.tracking.summary)
+            write_table(path, *self.tracking.summary)

@@ -17,6 +17,7 @@ from strid.gui import (
     Project, ProjectError, ReadError, Step, check_data, read_file)
 from strid.gui import _figures
 from strid.gui._preprocess import process
+from strid.gui._tables import write_table
 
 
 def simulate(duration=300., fs=30., seed=1):
@@ -1427,6 +1428,42 @@ class TestDecay(unittest.TestCase):
                           ("release", "ch1", 20., None, (3., 1.))):
             with self.assertRaises(ProjectError):
                 project.find_decay(*arguments)
+
+
+class TestTables(unittest.TestCase):
+    headers = ["Mode", "f [Hz]", "Order"]
+    rows = [("=A1", np.float64(1.25), np.int64(4)), ("æ, \x01b", np.nan, 6),
+            ("c", None, 8)]
+
+    def test_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "table.csv")
+            write_table(path, self.headers, self.rows[:1])
+            with open(path, encoding="utf-8") as fp:
+                self.assertEqual(fp.read().splitlines(),
+                                 ["Mode,f [Hz],Order", "=A1,1.25,4"])
+
+    def test_excel(self):
+        try:
+            import openpyxl
+        except ImportError:
+            self.skipTest("openpyxl is not installed")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "table.XLSX")
+            write_table(path, self.headers, self.rows)
+            book = openpyxl.load_workbook(path)
+            sheet = book.active
+            self.assertEqual(
+                list(sheet.values),
+                [tuple(self.headers), ("=A1", 1.25, 4), ("æ, b", None, 6),
+                 ("c", None, 8)])
+            self.assertEqual(sheet["A2"].data_type, "s")  # Not a formula
+            self.assertEqual(sheet["B2"].data_type, "n")
+            book.close()
+            path = os.path.join(folder, "large.xlsx")
+            with self.assertRaisesRegex(ValueError, "Save it as CSV"):
+                write_table(path, ["x"], [(1,)]*1048576)
+            self.assertFalse(os.path.exists(path))
 
 
 class TestReport(unittest.TestCase):

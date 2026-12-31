@@ -16,8 +16,9 @@ from ._forms import FormDialog, make_hint, parse_number
 from ._icons import get_icon
 from ._model_view import ModelView, VIEWS
 from ._panels import (
-    FigurePanel, FlowLayout, Table, make_button, set_items, write_csv)
+    FigurePanel, FlowLayout, Table, make_button, set_items)
 from ._scene import Scene
+from ._tables import TABLE_FILTERS, write_table
 
 _NOT_USED = "(not compared)"
 _TABLE = ["Mode", "f [Hz]", "Reference", "f ref. [Hz]", "Δf [%]", "ξ [%]",
@@ -175,7 +176,7 @@ class ComparePanel(FigurePanel):
         row.addWidget(QLabel("<b>Paired modes</b>"))
         row.addWidget(make_button(
             "Save table...", "Save the table of the paired modes as a CSV "
-            "file.", self.save_table, "save"))
+            "or Excel file.", self.save_table, "save"))
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
         left.addWidget(below)
@@ -466,5 +467,6 @@ class ComparePanel(FigurePanel):
     def save_table(self):
         if self.comparison is None:
             return
-        save_file(self, "Save paired modes", "CSV (*.csv)",
-                  lambda path: write_csv(path, HEADERS, self.comparison.rows))
+        save_file(self, "Save paired modes", TABLE_FILTERS,
+                  lambda path: write_table(path, HEADERS,
+                                           self.comparison.rows))

@@ -65,7 +65,7 @@ def make_menus(window):
         "Save the figure of the panel in front as PNG, SVG or PDF",
         window.save_figure)
     add(menu, "save_modes", "Save table of &modes...",
-        "Save the picked modes of the identification as CSV",
+        "Save the picked modes of the identification as CSV or Excel",
         window.stabilization.save_table)
     add(menu, "report", "Save &report...",
         "Save a report with the data, the preprocessing, the stabilization "
@@ -155,7 +155,7 @@ def make_menus(window):
         window.modes.save_spatial_model)
     menu.addSeparator()
     add(menu, "save_shape", "Save &table of the mode shape...",
-        "Save the components of the mode shape as CSV",
+        "Save the components of the mode shape as CSV or Excel",
         window.modes.save_table)
     add(menu, "load_reference", "Load modes to &compare with...",
         "Read modes from a JSON or CSV file, e.g. from a finite element "

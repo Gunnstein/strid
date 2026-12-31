@@ -134,6 +134,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   below the figures, and the heads of the tables were only on the first
   page. It has numbers on the pages too, and no columns which are empty.
 
+- In the PDF, a heading is on the same page as its text, and a table which
+  continues on the next page has a line below it. The tables and the numbers
+  of the figures can be saved as Excel files.
+
 ## Next
 
 What is found by using the program.

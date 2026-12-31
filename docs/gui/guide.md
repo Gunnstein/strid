@@ -49,7 +49,7 @@ and openpyxl), and `import strid` never loads them.
 - All figures are zoomed by the scroll wheel or by dragging, and a double
   click shows everything again. The value under the mouse is shown beside
   it. The buttons above a figure save it (PNG, SVG or PDF), save its
-  numbers (CSV) and copy it to the clipboard.
+  numbers (CSV or Excel) and copy it to the clipboard.
 - Slow work runs in the background, with progress and a cancel button at
   the bottom of the window. The window can be used while it runs.
 - Everything you do in the menus is written as a command in the console,
@@ -389,9 +389,10 @@ The calculation is `strid.find_free_decay(y, fs, band)`.
   repeats the preprocessing, the identifications and the picking with
   numpy, scipy and strid only, and the raw data beside it. The script gives
   exactly the same modes as the project.
-- Tables are saved as CSV, figures as PNG, SVG or PDF, animations as GIF,
+- Tables are saved as CSV or Excel files, figures as PNG, SVG or PDF, animations as GIF,
   and the picked modes as JSON or CSV. The button *Values* above a figure
-  saves the numbers of the figure as CSV.
+  saves the numbers of the figure as CSV or Excel. Choose Excel when the
+  computer has a decimal comma: the CSV files have a decimal point.
 
 ## The console and scripts
 

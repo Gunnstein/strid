@@ -13,7 +13,8 @@ from ._config import BACKGROUNDS
 from ._files import save_file
 from ._forms import FormDialog, NumberBox, make_hint
 from ._panels import (
-    FigurePanel, Table, make_button, set_items, write_csv)
+    FigurePanel, Table, make_button, set_items)
+from ._tables import TABLE_FILTERS, write_table
 
 _HEADERS = ("Name", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
             "Order")
@@ -132,9 +133,9 @@ class ModeTable(Table):
                 "project.unpick", self._identification.name, name))
 
     def save(self, path):
-        """Save the table as a CSV file"""
-        write_csv(path, ["name", "f [Hz]", "xi [%]", "MPC [%]", "MP [deg]",
-                         "MPD [deg]", "order"],
+        """Save the table as a CSV or Excel file"""
+        write_table(path, ["name", "f [Hz]", "xi [%]", "MPC [%]", "MP [deg]",
+                           "MPD [deg]", "order"],
                   find_mode_rows(self._identification))
 
 
@@ -327,7 +328,8 @@ class StabilizationPanel(FigurePanel):
             "click on a picked pole in the diagram does the same.",
             self.table.remove_selected, "remove"))
         row.addWidget(make_button(
-            "Save table...", "Save the table of picked modes as a CSV file.",
+            "Save table...", "Save the table of picked modes as a CSV or "
+            "Excel file.",
             self.save_table, "save"))
         layout.addLayout(row)
         layout.addWidget(self.table, 1)
@@ -465,5 +467,5 @@ class StabilizationPanel(FigurePanel):
     def save_table(self):
         item, _ = self._find()
         if item is not None:
-            save_file(self, "Save table", "Comma separated values (*.csv)",
+            save_file(self, "Save table", TABLE_FILTERS,
                       self.table.save)
