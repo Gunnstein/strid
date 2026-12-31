@@ -129,6 +129,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   console is dark. The figures stay white, as when they are saved. Messages
   in empty figures are wrapped.
 
+- The report was read page by page with 35 channels. In the PDF a table with
+  long names was cut at the margin (without the MAC values), there were gaps
+  below the figures, and the heads of the tables were only on the first
+  page. It has numbers on the pages too, and no columns which are empty.
+
 ## Next
 
 What is found by using the program.

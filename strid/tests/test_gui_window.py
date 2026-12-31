@@ -764,6 +764,38 @@ class TestOutput(WindowTestCase):
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
 
+    def test_width_of_pdf(self):
+        """The table of a comparison is not wider than the page"""
+        import strid
+        from strid.gui._pdf import make_document
+        from strid.gui._report import make_report
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(20, 31, 2))')
+        self.run_command('project.run("ssi")')
+        for f in self.f_true[:3]:
+            self.run_command('project.pick("ssi", order=30, f={0})'.format(f))
+        item = self.project.identifications["ssi"]
+        path = os.path.join(self.folder.name, "model.json")
+        strid.save_modes(
+            path, [picked.mode for picked in item.picked],
+            ["ch1", "ch2", "ch3", "ch4", "ch5"],
+            ["Vertical bending of the main girder, number {0}".format(i)
+             for i in range(3)])
+        self.project.load_reference(path)
+        text = make_report(self.project)
+        self.assertIn("Compared at all 5 channels", text)
+        self.assertEqual(text.count("<thead>"), text.count("<table>"))
+        self.assertNotIn("Position", text)  # A column which is empty
+        document = make_document(text, 657, 958)
+        # The names are wrapped, whatever font there is: they need no more
+        # room than their longest word
+        short = make_document(text.replace(
+            "Vertical bending of the main girder, number", "Vertical"),
+            657, 958)
+        self.assertLessEqual(document.size().width(), short.size().width())
+        self.assertGreater(document.pageCount(), 1)
+
     def test_suggest(self):
         from strid.gui._stabilization import SuggestDialog
         self.run_command('project.add_recording("frame", y, fs)')

@@ -28,7 +28,7 @@ table { border-collapse: collapse; margin: .6em 0; font-size: .9em; }
 th, td { border: 1px solid #ccc; padding: .2em .6em; text-align: right;
          white-space: nowrap; }
 th { background: #f0f0f0; }
-td.text, th.text { text-align: left; }
+td.text, th.text { text-align: left; white-space: normal; }
 img { max-width: 100%; }
 p.meta, p.note { color: #666; font-size: .9em; }
 p.warning { color: #a04800; }
@@ -41,10 +41,11 @@ def _escape(value):
 
 def _make_table(headers, rows, styles=None, text_columns=(0,)):
     """HTML of a table, where the numbers are written with the styles"""
-    lines = ["<table>", "<tr>" + "".join(
+    # The head is repeated when the table continues on a new page
+    lines = ["<table>", "<thead><tr>" + "".join(
         '<th{0}>{1}</th>'.format(
             ' class="text"' if i in text_columns else "", _escape(header))
-        for i, header in enumerate(headers)) + "</tr>"]
+        for i, header in enumerate(headers)) + "</tr></thead>", "<tbody>"]
     for row in rows:
         cells = []
         for i, value in enumerate(row):
@@ -57,7 +58,7 @@ def _make_table(headers, rows, styles=None, text_columns=(0,)):
             cells.append("<td{0}>{1}</td>".format(
                 ' class="text"' if i in text_columns else "", _escape(text)))
         lines.append("<tr>" + "".join(cells) + "</tr>")
-    return "\n".join(lines + ["</table>"])
+    return "\n".join(lines + ["</tbody>", "</table>"])
 
 
 def _make_figure(draw, size=(9., 4.2), dpi=110):
@@ -70,9 +71,10 @@ def _make_figure(draw, size=(9., 4.2), dpi=110):
         draw(figure)
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png", dpi=dpi)
-    return ('<p><img data-inches="{0:g}" alt="" '
-            'src="data:image/png;base64,{1}"></p>').format(
-        size[0], base64.b64encode(buffer.getvalue()).decode("ascii"))
+    return ('<p class="figure"><img data-inches="{0:g} {1:g}" alt="" '
+            'src="data:image/png;base64,{2}"></p>').format(
+        size[0], size[1],
+        base64.b64encode(buffer.getvalue()).decode("ascii"))
 
 
 def _format_complex(value):
@@ -105,9 +107,13 @@ def _describe_recording(project, recording, nperseg):
                 "{0:g}".format(x) for x in channel.position),
             "" if channel.direction is None else ", ".join(
                 "{0:g}".format(x) for x in channel.direction)))
+    headers = ["Channel", "Unit", "Kind", "Reference", "In use", "Position",
+               "Direction"]
+    # Without the columns which are empty
+    used = [i for i in range(7) if i == 0 or any(row[i] for row in rows)]
     out.append(_make_table(
-        ["Channel", "Unit", "Kind", "Reference", "In use", "Position",
-         "Direction"], rows, text_columns=range(7)))
+        [headers[i] for i in used], [[row[i] for i in used] for row in rows],
+        text_columns=range(7)))
     steps = [step for step in recording.steps if step.enabled]
     if steps:
         out.append("<p>Preprocessing, in this order:</p><ol>")
@@ -263,17 +269,25 @@ def _describe_comparisons(project):
                 continue
             out.append("<h3>{0} and {1}</h3>".format(
                 _escape(name), _escape(reference)))
-            out.append("<p>Compared at {0} channels: {1}.</p>".format(
-                len(comparison.channels), _escape(", ".join(
-                    a if a == b else "{0} = {1}".format(a, b)
-                    for a, b in comparison.channels))))
+            _, channels = project.find_shape(
+                name, project.identifications[name].picked[0].name)
+            if [(x, x) for x in channels] == [
+                    tuple(x) for x in comparison.channels]:
+                out.append("<p>Compared at all {0} channels.</p>".format(
+                    len(channels)))
+            else:
+                out.append("<p>Compared at {0} channels: {1}.</p>".format(
+                    len(comparison.channels), _escape(", ".join(
+                        a if a == b else "{0} = {1}".format(a, b)
+                        for a, b in comparison.channels))))
             size = (min(9., 2.5 + .8*comparison.mac.shape[1]),
                     min(7., 1.5 + .5*comparison.mac.shape[0]))
             out.append(_make_figure(lambda figure: _figures.draw_mac(
                 figure, comparison, "{0} (rows) and {1} (columns)".format(
                     name, reference)), size))
             out.append(_make_table(
-                [x.replace("xi", "ξ") for x in HEADERS], comparison.rows,
+                [x.replace("xi", "ξ").replace("%-points", "%-pt.")
+                 for x in HEADERS], comparison.rows,
                 ["{0}", "{0:.4f}", "{0}", "{0:.4f}", "{0:+.2f}", "{0:.3f}",
                  "{0:.3f}", "{0:+.3f}", "{0:.3f}"], (0, 2)))
     return out

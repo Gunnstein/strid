@@ -8,6 +8,7 @@ Qt.
 import os
 import textwrap
 from matplotlib.artist import Artist
+from matplotlib.transforms import Bbox
 import numpy as np
 from . import _spectra
 
@@ -617,11 +618,17 @@ class _LabelPlacer(Artist):
             label.set_in_layout(False)
 
     def draw(self, renderer):
-        taken = []
         low, high = sorted(self.axes.get_xlim())
-        for label in self.labels:
-            if not low <= label.xy[0] <= high:
-                continue
+        labels = [x for x in self.labels if low <= x.xy[0] <= high]
+        # The marks of the points, which are not covered either
+        size = renderer.points_to_pixels(5.)
+        marks = []
+        for label in labels:
+            x, y = self.axes.transData.transform(label.xy)
+            marks.append(Bbox([[x - size, y - size], [x + size, y + size]]))
+        taken = []
+        for number, label in enumerate(labels):
+            others = taken + marks[:number] + marks[number+1:]
             boxes = []
             for offset in self.OFFSETS:
                 label.set_position((0, offset))
@@ -629,7 +636,7 @@ class _LabelPlacer(Artist):
                 boxes.append(box)
                 if offset > 8 and box.y1 > self.axes.bbox.y1:
                     continue  # The legend is above the axes
-                if not any(box.overlaps(other) for other in taken):
+                if not any(box.overlaps(other) for other in others):
                     break
             else:
                 label.set_position((0, self.OFFSETS[0]))
