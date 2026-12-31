@@ -128,7 +128,7 @@ same commands work in a script without the window:
 from strid.gui import Project
 
 project = Project()
-project.load_recording("bridge.csv", time_column=1)
+project.load_recording("bridge.csv", time_column=0)   # Time in the first column
 project.add_step("bridge", "detrend")
 project.add_identification("ssi", "bridge", orders=range(2, 81, 2),
                            block_rows=30)

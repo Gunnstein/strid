@@ -14,9 +14,12 @@ modes, e.g. from a finite element model.
 - [4. Stabilization diagram and picking of modes](#4-stabilization-diagram-and-picking-of-modes)
 - [5. Mode shapes](#5-mode-shapes)
 - [6. Comparison with other modes](#6-comparison-with-other-modes)
+- [7. Many recordings: the same modes over time](#7-many-recordings-the-same-modes-over-time)
+- [8. Damping from a free decay](#8-damping-from-a-free-decay)
 - [Project file, undo and recovery](#project-file-undo-and-recovery)
 - [Report and exports](#report-and-exports)
 - [The console and scripts](#the-console-and-scripts)
+- [Extensions](#extensions)
 - [Settings and log](#settings-and-log)
 - [Does it give the same numbers as a script?](#does-it-give-the-same-numbers-as-a-script)
 
@@ -40,8 +43,8 @@ and openpyxl), and `import strid` never loads them.
   steps, and the identifications with their picked modes. Double click on
   an item to show it, right click for what can be done with it.
 - The panels **Data**, **Stabilization**, **Mode shapes**, **Comparison**,
-  **Tracking**, **Console** and **Log** are tabs. Drag a tab to place the panel beside
-  another, or outside the window. *View > Reset layout* puts them back.
+  **Tracking**, **Console** and **Log** are tabs. Drag a tab to place the
+  panel beside another, or outside the window. *View > Reset layout* puts them back.
 - All figures are zoomed by the scroll wheel or by dragging, and a double
   click shows everything again. The value under the mouse is shown beside
   it. The buttons above a figure save it (PNG, SVG or PDF), save its
@@ -72,7 +75,8 @@ if the channels are rows or columns.
 - **Time column**: the number of the column with the time, counted from 1.
   The sampling rate is found from it, and a warning is given if the samples
   are not evenly spaced. Leave it empty and give the **sampling rate** when
-  there is no time column.
+  there is no time column. In the command and in scripts, the columns are
+  counted from 0 as in Python: `time_column=0` is the first column.
 - **Scale** multiplies all values, e.g. 9.81 for data in g. **Unit** is the
   unit after scaling. A unit in the names, as `a1 [m/s2]`, is found by
   itself.
@@ -230,8 +234,10 @@ spatial models):
   measures, when the order is not the same.
 
 Without a spatial model, the sensors are shown as arrows at the positions
-and in the directions given in the table of channels. Everything else
-works without a spatial model.
+and in the directions given in the table of channels. Each point moves
+with the mode shape, sensors at the same place move one common point, and
+a line shows how far the point has moved. Everything else works without a
+spatial model.
 
 ```python
 # In a script: make the JSON file of a spatial model
@@ -252,6 +258,9 @@ identification can also be chosen, e.g. to compare two methods.
   marked by frames.
 - The table **Paired modes** shows the differences in frequency (in percent
   of the reference) and damping (in percentage points), and the MAC.
+- The numbers of the MAC matrix are written when the cells are wide
+  enough for them. With many modes, make the panel wider or read them in
+  the table.
 - Select a row to see the two mode shapes together on the spatial model.
 - **Channels** matches the channels of the file with those of the project.
   They are matched by name to begin with. Choose another channel, the sign
@@ -348,7 +357,8 @@ The calculation is `strid.find_free_decay(y, fs, band)`.
 - *File > Save report* writes a report as one HTML file (the figures are
   inside the file) or as PDF: the data and the preprocessing, each
   identification with its stabilization diagram, the tables of modes and
-  mode shapes, the mode shapes on the spatial model, the comparisons, the
+  mode shapes (complex mode shapes as amplitude and phase angle), the mode
+  shapes on the spatial model, the comparisons, the
   modes from recording to recording, and the version of strid.
 - *File > Save session as script* writes a plain Python script which
   repeats the preprocessing, the identifications and the picking with
@@ -380,7 +390,7 @@ console by *File > Open*, and the same commands work without the window:
 from strid.gui import Project
 
 project = Project()
-project.load_recording("bridge.csv", time_column=1)
+project.load_recording("bridge.csv", time_column=0)   # Time in the first column
 project.add_step("bridge", "detrend")
 project.add_step("bridge", "decimate", factor=2)
 project.add_identification("ssi", "bridge", method="ssi-cov",
