@@ -62,6 +62,9 @@ class Table(QTableWidget):
     """A table where the columns are wide enough for their texts"""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # The names of channels are often only different at the end
+        self.setTextElideMode(Qt.TextElideMode.ElideMiddle)
+        self.setWordWrap(False)
         self.setItemDelegate(_Delegate(self))
 
 

@@ -5,6 +5,7 @@ Each function draws on a `matplotlib.figure.Figure`, which belongs to a
 panel in the window or is saved as a picture. This module does not depend on
 Qt.
 """
+import os
 from matplotlib.artist import Artist
 import numpy as np
 from . import _spectra
@@ -54,10 +55,59 @@ def style_axes(axes):
     axes.set_axisbelow(True)
 
 
-def set_title(axes, text, pad=None):
-    """Title to the left, `pad` lifts it above a legend over the axes"""
-    axes.set_title(text, loc="left", fontsize=10, fontweight="bold",
-                   color=INK, pad=pad)
+def shorten(text, room, size=8):
+    """Replace the middle of a text by "…" if it is too long
+
+    The start and the end are kept, since the names of channels are often
+    only different at the end.
+
+    Arguments
+    ---------
+    text : str
+    room : float
+        Space for the text (points)
+    size : float
+        Size of the font (points)
+    """
+    count = max(int(room/(.58*size)), 6)
+    if len(text) <= count:
+        return text
+    end = count//2
+    return text[:count-1-end].rstrip() + "…" + text[-end:].lstrip()
+
+
+def shorten_names(names, room, size=8):
+    """Shorten names which are too long, such that they stay different
+
+    The words which are the same at the start and the end of all the names
+    are left out first. The arguments are those of `shorten`.
+    """
+    names = list(names)
+    if len(names) < 2 or all(shorten(x, room, size) == x for x in names):
+        return [shorten(x, room, size) for x in names]
+
+    def count_common(names):
+        """Length of the whole words which all names start with"""
+        prefix = os.path.commonprefix(names)
+        while prefix and prefix[-1].isalnum():
+            prefix = prefix[:-1]
+        return len(prefix)
+    start = count_common(names)
+    names = ["…" + x[start:] for x in names] if start > 1 else names
+    end = count_common([x[:0:-1] for x in names])
+    names = [x[:-end] + "…" for x in names] if end > 1 else names
+    return [shorten(x, room, size) for x in names]
+
+
+def set_title(axes, text, pad=None, width=1.):
+    """Title to the left, `pad` lifts it above a legend over the axes
+
+    A long title is shortened to the part `width` of the figure.
+    """
+    # A bold font is wider, and the labels of the axis are to the left
+    room = .8*(axes.figure.get_figwidth()*72*width - 40)
+    axes.set_title(shorten(text, room, 10), loc="left", fontsize=10,
+                   fontweight="bold", color=INK, pad=pad)
 
 
 def limit_decades(axes, curves, decades=8):
@@ -222,17 +272,19 @@ def draw_time_series(figure, recording, channels=None, compare=False,
         plot.curves.append((name, x, y*factor + shift, y))
     axes.set_xlabel("Time [s]")
     if stacked:
-        axes.set_yticks(-np.arange(len(indices)),
-                        [recording.channels[i].name for i in indices])
+        room = .25*figure.get_figwidth()*72
+        axes.set_yticks(-np.arange(len(indices)), shorten_names(
+            [recording.channels[i].name for i in indices], room))
         axes.set_ylim(-len(indices) + .4, .6)
         axes.grid(True, axis="y", color=GRID, lw=.6)
     else:
         axes.set_ylabel(_unit_label(recording, indices))
-    if (not stacked and len(indices) > 1) or compare:
+    has_legend = (not stacked and len(indices) > 1) or compare
+    if has_legend:
         add_legend(axes, 8)
     set_title(axes, "{0}, {1}".format(
         recording.name, "after preprocessing" if is_processed
-        else "raw data"))
+        else "raw data"), pad=20 if has_legend else None)
     first, last = min(raw_t[0], t[0]), max(raw_t[-1], t[-1])
     if not compare:
         first, last = t[0], t[-1]
@@ -570,6 +622,8 @@ class _LabelPlacer(Artist):
                 label.set_position((0, offset))
                 box = label.get_window_extent(renderer)
                 boxes.append(box)
+                if offset > 8 and box.y1 > self.axes.bbox.y1:
+                    continue  # The legend is above the axes
                 if not any(box.overlaps(other) for other in taken):
                     break
             else:
@@ -639,7 +693,7 @@ def draw_complexity(figure, shape, channels, title=""):
     polar.tick_params(colors=TEXT, labelsize=7)
     polar.grid(True, color=GRID, lw=.6)
     polar.spines["polar"].set_color("#888888")
-    set_title(polar, title)
+    set_title(polar, title, width=.7)
 
     axes = figure.add_subplot(grid[1])
     style_axes(axes)
@@ -652,9 +706,12 @@ def draw_complexity(figure, shape, channels, title=""):
     step = int(np.ceil(len(shape)/room))
     axes.set_xticks(x[::step])
     is_long = len(shape) > 8 or sum(map(len, channels)) > 30
-    axes.set_xticklabels(channels[::step], rotation=90 if is_long else 0)
+    axes.set_xticklabels(shorten_names(
+        channels, .25*figure.get_figheight()*72)[::step], rotation=90 if is_long else 0)
     axes.set_xlabel("Channel")
-    axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=2,
+    # A legend which is wider than the axes makes them narrower
+    axes.legend(loc="lower right", bbox_to_anchor=(1., 1.),
+                ncols=2 if figure.get_figwidth() > 4.6 else 1,
                 frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK)
     plot = Plot()
     plot.table = (["Channel", "Amplitude", "Phase [deg]", "Real",
@@ -788,7 +845,10 @@ def draw_tracking(figure, tracking, quantity="Frequency"):
         plot.curves.append((mode, x[mask], y[mask]))
     axes.set_xticks(x)
     axes.set_xticklabels(
-        tracking.labels, rotation=0 if len(x) <= 6 else 90, fontsize=8)
+        shorten_names(
+            tracking.labels, .25*figure.get_figheight()*72 if len(x) > 6
+            else .7*figure.get_figwidth()*72/len(x)),
+        rotation=0 if len(x) <= 6 else 90, fontsize=8)
     axes.set_xlim(-.5, len(x) - .5)
     axes.set_ylabel(label, color=INK, fontsize=9)
     if len(tracking.modes) <= 20:

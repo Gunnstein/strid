@@ -434,8 +434,15 @@ class ComparePanel(FigurePanel):
                 self, "Load modes", "",
                 "Modes (*.json *.csv);;All files (*)")
         if path:
+            before = [] if self.project is None else list(
+                self.project.references)
             self.command_requested.emit(format_call(
                 "project.load_reference", Code(format_path(path))))
+            new = [] if self.project is None else [
+                name for name in self.project.references
+                if name not in before]
+            if new:
+                self.update_content(self.project, reference=new[-1])
 
     def remove_reference(self):
         if self.project is not None and (

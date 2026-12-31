@@ -558,6 +558,17 @@ class TestComparison(WindowTestCase):
             "project.set_reference_channel('model', 'x5', sign=-1, "
             "target='ch5')"]))
         self.run_command(dialog.command)
+        # Modes which are loaded are shown, also when others were
+        second = os.path.join(self.folder.name, "updated.csv")
+        strid.save_modes(second, modes, ["ch1", "ch2", "ch3", "x4", "x5"])
+        panel.load_reference(second)
+        self.process()
+        self.assertEqual(panel.reference, "updated")
+        self.assertEqual(panel.references.currentText(), "updated")
+        panel.references.setCurrentText("model")
+        self.process()
+        self.assertEqual(panel.reference, "model")
+        self.run_command("project.remove_reference('updated')")
         self.assertEqual(len(panel.comparison.channels), 5)
         self.assertLess(panel.comparison.mac[0, 0], .9)
         self.run_command(

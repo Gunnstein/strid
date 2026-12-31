@@ -1083,6 +1083,23 @@ class TestFigureLabels(unittest.TestCase):
         self.assertEqual([label.get_position()[1] for label in labels[1:4]],
                          [8, 8, 8])
 
+    def test_long_names(self):
+        """Long names are shortened in the figures, but not in the tables"""
+        from matplotlib.figure import Figure
+        self.assertEqual(_figures.shorten("ch1", 10.), "ch1")
+        text = _figures.shorten("acceleration of sensor 12 y", 65.)
+        self.assertEqual(text, "accele…or 12 y")
+        names = ["acceleration of sensor {0} in y".format(i)
+                 for i in (1, 2, 10, 11, 12)]
+        figure = Figure((3.5, 3.))
+        plot = _figures.draw_complexity(figure, np.ones(5), names)
+        shown = [x.get_text() for x in figure.axes[1].get_xticklabels()]
+        self.assertEqual(shown, ["…1…", "…2…", "…10…", "…11…", "…12…"])
+        self.assertEqual(_figures.shorten_names(["a b", "a b"], 90.),
+                         ["a b", "a b"])
+        self.assertEqual(len(_figures.shorten_names([names[0]]*2, 65.)), 2)
+        self.assertEqual([row[0] for row in plot.table[1]], names)
+
     def test_names_of_many_channels(self):
         from matplotlib.figure import Figure
         figure = Figure((5, 4))

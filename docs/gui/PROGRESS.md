@@ -121,6 +121,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   after a zoom, the bars of a mode shape have names with more than 30
   channels, and the lists in the panels have room for long names.
 
+- Long names in a small window: they are shortened in the middle in the
+  figures (not in the tables), titles are not written over the legend, and
+  modes which are loaded from a file are shown at once in the comparison.
+
 ## Next
 
 What is found by using the program.
