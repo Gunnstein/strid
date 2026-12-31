@@ -253,9 +253,11 @@ def find_psd_matrix(x, y, **kwargs):
         Positive lag psd matrix for frequency based operational modal
         analysis.
     """
-    Pxy = np.array(
-        [[scipy.signal.csd(xi, yj, **kwargs)[1]
-          for yj in y] for xi in x])
+    # One call for each row of x, which is much faster than one call for
+    # each element of the matrix since the spectra of y are found together.
+    x, y = np.atleast_2d(x), np.atleast_2d(y)
+    Pxy = np.array([scipy.signal.csd(xi[None, :], y, **kwargs)[1]
+                    for xi in x])
     return Pxy
 
 

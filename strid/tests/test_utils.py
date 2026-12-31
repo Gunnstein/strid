@@ -140,6 +140,19 @@ class TestFindPSDMatrix(unittest.TestCase):
         np.testing.assert_allclose(P, expected, atol=1e-12)
 
 
+class TestFindPSDMatrixElements(unittest.TestCase):
+    def test_same_as_one_call_for_each_element(self):
+        rng = np.random.default_rng(3)
+        x = rng.normal(size=(2, 2000))
+        y = rng.normal(size=(3, 2000))
+        kwargs = dict(fs=10., nperseg=256, window="hamming")
+        P = find_psd_matrix(x, y, **kwargs)
+        expected = np.array([[scipy.signal.csd(xi, yj, **kwargs)[1]
+                              for yj in y] for xi in x])
+        self.assertEqual(P.shape, (2, 3, 129))
+        np.testing.assert_allclose(P, expected, rtol=1e-12, atol=1e-15)
+
+
 class TestFindPositivePSDMatrix(unittest.TestCase):
     def setUp(self):
         # Second channel is the first delayed by 2 samples
