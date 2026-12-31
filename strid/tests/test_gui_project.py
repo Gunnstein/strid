@@ -390,5 +390,132 @@ class TestProject(unittest.TestCase):
             project.add_recording("frame", self.y, self.fs)
 
 
+class TestMethods(unittest.TestCase):
+    """Each method gives the same modes as strid in a plain script"""
+    @classmethod
+    def setUpClass(cls):
+        rng = np.random.default_rng(3)
+        frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+        w = np.array([frame.get_natural_frequency(i) for i in range(1, 6)])
+        frame.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
+        cls.fs = 30.
+        t = np.arange(0., 200., 1/cls.fs)
+        cls.u = rng.normal(size=(frame.n, t.size))
+        acc, _, _ = frame.simulate(t, cls.u)
+        cls.y = acc + .05 * acc.std() * rng.normal(size=acc.shape)
+        cls.f_true = strid.w2f(w)
+
+    def make_project(self, with_input):
+        project = Project()
+        if with_input:
+            project.add_recording("frame", np.vstack([self.u, self.y]),
+                                  self.fs)
+            project.set_channels(
+                "frame", ["ch{0}".format(i) for i in range(1, 6)],
+                kind="input")
+        else:
+            project.add_recording("frame", self.y, self.fs)
+        return project
+
+    def check(self, result, find_modes, orders):
+        for order in orders:
+            expected = find_modes(order)
+            self.assertEqual(len(result.modes[order]), len(expected))
+            # Also equal where the poles are not finite
+            np.testing.assert_array_equal(
+                [m.eigenvalue for m in result.modes[order]],
+                [m.eigenvalue for m in expected])
+            np.testing.assert_array_equal(
+                [m.eigenvector for m in result.modes[order]],
+                [m.eigenvector for m in expected])
+
+    def check_frequencies(self, project, name, order, rtol=.02, first=0):
+        for f in self.f_true[first:]:
+            project.pick(name, order=order, f=f)
+        picked = project.identifications[name].picked
+        np.testing.assert_allclose([m.f for m in picked],
+                                   self.f_true[first:], rtol=rtol)
+
+    def test_data_driven(self):
+        project = self.make_project(False)
+        orders = range(10, 21, 2)
+        project.add_identification("a", "frame", method="ssi-data",
+                                   orders=orders, block_rows=15)
+        ssi = strid.DataDrivenStochasticSID(self.y, self.fs)
+
+        def find_modes(order):
+            A, C = ssi.perform(order, 15)[:2]
+            return strid.Mode.find_modes_from_ss(A, C, self.fs)
+        self.check(project.run("a"), find_modes, orders)
+        self.check_frequencies(project, "a", 20)
+
+    def test_combined(self):
+        project = self.make_project(True)
+        orders = range(8, 15, 2)
+        project.add_identification("a", "frame", method="csi",
+                                   orders=orders, block_rows=15)
+        csi = strid.CombinedDeterministicStochasticSID(
+            self.u, self.y, self.fs)
+
+        def find_modes(order):
+            A, C = csi.perform(order, 15)[:2]
+            return strid.Mode.find_modes_from_ss(A, C, self.fs)
+        result = project.run("a")
+        self.assertEqual(result.channels,
+                         ["ch{0}".format(i) for i in range(6, 11)])
+        self.check(result, find_modes, orders)
+        self.check_frequencies(project, "a", 10)
+
+    def test_plscf_from_frf(self):
+        project = self.make_project(True)
+        orders = range(2, 9)
+        project.add_identification("a", "frame", method="plscf-frf",
+                                   orders=orders, nperseg=1024)
+        H = strid.find_frf_matrix(self.u, self.y, fs=self.fs, nperseg=1024)
+        estimator = strid.PolyReferenceLSCF(H, self.fs)
+
+        def find_modes(order):
+            N, D = estimator.perform(order, 8)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return strid.Mode.find_modes_from_rmfd(N, D, self.fs)
+        self.check(project.run("a"), find_modes, orders)
+        # The segments are too short for the first mode, also in strid
+        self.check_frequencies(project, "a", 8, first=1)
+
+    def test_plscf_from_psd(self):
+        project = self.make_project(False)
+        orders = range(2, 13)
+        project.add_identification(
+            "a", "frame", method="plscf-psd", orders=orders, nfft=1024,
+            references=["ch1", "ch5"])
+        S = strid.find_positive_psd_matrix(
+            self.y[[0, 4]], self.y, nfft=1024)
+        estimator = strid.PolyReferenceLSCF.from_psd(S, self.fs)
+
+        def find_modes(order):
+            N, D = estimator.perform(order, 12)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return strid.Mode.find_modes_from_rmfd(N, D, self.fs)
+        self.check(project.run("a"), find_modes, orders)
+        self.check_frequencies(project, "a", 12, rtol=.05)
+
+    def test_input_is_needed(self):
+        project = self.make_project(False)
+        project.add_identification("a", "frame", method="csi")
+        with self.assertRaises(ValueError):
+            project.run("a")
+
+    def test_cancel(self):
+        from strid.gui._identify import Cancelled
+        project = self.make_project(False)
+        project.add_identification("a", "frame", orders=range(2, 21))
+        fractions = []
+        with self.assertRaises(Cancelled):
+            project.compute("a", fractions.append,
+                            lambda: len(fractions) >= 3)
+        self.assertEqual(len(fractions), 3)
+        self.assertIsNone(project.identifications["a"].result)
+
+
 if __name__ == "__main__":
     unittest.main()
