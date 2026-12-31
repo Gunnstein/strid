@@ -1,0 +1,342 @@
+# Guide to the user interface of strid
+
+The user interface takes you from measured vibrations to natural
+frequencies, damping ratios and mode shapes: import the data, prepare it,
+identify with one of the methods of strid, pick the modes in a
+stabilization diagram, look at the mode shapes and compare them with other
+modes, e.g. from a finite element model.
+
+- [Installation and start](#installation-and-start)
+- [The window](#the-window)
+- [1. Import data](#1-import-data)
+- [2. Channels and preprocessing](#2-channels-and-preprocessing)
+- [3. Identification](#3-identification)
+- [4. Stabilization diagram and picking of modes](#4-stabilization-diagram-and-picking-of-modes)
+- [5. Mode shapes](#5-mode-shapes)
+- [6. Comparison with other modes](#6-comparison-with-other-modes)
+- [Project file, undo and recovery](#project-file-undo-and-recovery)
+- [Report and exports](#report-and-exports)
+- [The console and scripts](#the-console-and-scripts)
+- [Settings and log](#settings-and-log)
+- [Does it give the same numbers as a script?](#does-it-give-the-same-numbers-as-a-script)
+
+## Installation and start
+
+```
+pip install "strid[gui]"
+strid-gui
+```
+
+`strid-gui bridge.strid` opens a project file, and `python -m strid.gui`
+does the same as `strid-gui`. The plain `pip install strid` does not
+install the packages of the user interface (PySide6, qtconsole, ipykernel
+and openpyxl), and `import strid` never loads them.
+
+## The window
+
+![The window with the data of a recording](images/data.png)
+
+- **Project** to the left shows the recordings with their preprocessing
+  steps, and the identifications with their picked modes. Double click on
+  an item to show it, right click for what can be done with it.
+- The panels **Data**, **Stabilization**, **Mode shapes**, **Comparison**,
+  **Console** and **Log** are tabs. Drag a tab to place the panel beside
+  another, or outside the window. *View > Reset layout* puts them back.
+- All figures are zoomed by the scroll wheel or by dragging, and a double
+  click shows everything again. The value under the mouse is shown beside
+  it. The buttons above a figure save it (PNG, SVG or PDF), save its
+  numbers (CSV) and copy it to the clipboard.
+- Slow work runs in the background, with progress and a cancel button at
+  the bottom of the window. The window can be used while it runs.
+- Everything you do in the menus is written as a command in the console,
+  see [The console and scripts](#the-console-and-scripts).
+
+## 1. Import data
+
+*File > Import data* reads
+
+| File | Content |
+| --- | --- |
+| Text, CSV (`.csv`, `.txt`, `.dat`) | Columns separated by comma, semicolon, tab or spaces, with decimal point or comma |
+| NumPy (`.npy`, `.npz`) | An array with channels by samples, or samples by channels |
+| MATLAB (`.mat`) | A matrix of the file |
+| Excel (`.xlsx`) | A sheet with one column for each channel |
+
+![The import dialog](images/import.png)
+
+The dialog shows the start of the file and a preview of what is read. The
+layout of the file is detected, and can be changed: delimiter, decimal
+mark, the row with the names, rows to skip, the sheet or the variable, and
+if the channels are rows or columns.
+
+- **Time column**: the number of the column with the time, counted from 1.
+  The sampling rate is found from it, and a warning is given if the samples
+  are not evenly spaced. Leave it empty and give the **sampling rate** when
+  there is no time column.
+- **Scale** multiplies all values, e.g. 9.81 for data in g. **Unit** is the
+  unit after scaling. A unit in the names, as `a1 [m/s2]`, is found by
+  itself.
+- **Keep the data in the project file**: the measurements are saved inside
+  the project. Otherwise the project remembers the file, and reads it again
+  when it is opened.
+
+Warnings are shown for missing values, uneven sampling, clipping (many
+samples at the largest value) and dead channels (no variation). Several
+recordings can be imported in one project.
+
+## 2. Channels and preprocessing
+
+The table **Channels** of the Data panel has one row for each channel:
+
+| Column | Meaning |
+| --- | --- |
+| On | Channels which are switched off are not used |
+| Name, Unit | Shown in figures and tables |
+| Kind | `output` for a measured response, `input` for a measured load |
+| Ref. | Reference channels of the identification, see below |
+| x, y, z | Position of the sensor |
+| dx, dy, dz | Direction which the sensor measures |
+
+Select rows to plot only those channels. Position and direction are only
+needed to show mode shapes without a spatial model.
+
+The tab **Preprocessing** holds an ordered list of steps, added by
+*Data > Add preprocessing step*:
+
+| Step | What it does |
+| --- | --- |
+| Detrend | Removes the mean value or a straight line |
+| Filter | Butterworth lowpass, highpass, bandpass or bandstop, zero phase by default |
+| Decimate | Keeps every n-th sample, after an anti-aliasing filter |
+| Resample | Changes the sampling rate to any value, with an anti-aliasing filter |
+| Cut in time | Keeps a part of the recording |
+| Scale | Multiplies all or some channels by a factor |
+| Integrate, Differentiate | E.g. between acceleration and velocity |
+
+A step can be changed (double click), switched off (the tick mark), moved
+up or down, and removed. The raw data is never changed: the steps are
+applied in order each time they are needed.
+
+The figure shows the data after the preprocessing as **time series**,
+**PSD**, **singular values** of the PSD matrix or **spectrogram**. With
+*Before and after*, the raw data is drawn in grey behind it. The singular
+values show the modes of all the outputs in one curve, and close modes as
+peaks in the second curve.
+
+![Singular values of the PSD matrix](images/singular-values.png)
+
+## 3. Identification
+
+*Identification > New identification* defines an identification of a
+recording. All the methods of strid are available:
+
+| Method | Uses | strid |
+| --- | --- | --- |
+| Covariance driven SSI | Response | `CovarianceDrivenStochasticSID` |
+| Data driven SSI | Response | `DataDrivenStochasticSID` |
+| Combined deterministic-stochastic SSI | Load and response | `CombinedDeterministicStochasticSID` |
+| pLSCF from FRF | Load and response | `PolyReferenceLSCF` |
+| pLSCF from PSD | Response | `PolyReferenceLSCF.from_psd` |
+
+![The identification dialog](images/identification.png)
+
+- **Model orders**: the identification is done for each order from the
+  first to the last. The order is the number of poles, each mode needs
+  two, and noise needs more, so use several times the number of modes you
+  expect.
+- **Parameters of the method** are explained in the dialog, e.g. the number
+  of block rows of the subspace methods.
+- **Reference channels**: the outputs are correlated with the references.
+  A few sensors which move in all of the modes are enough, and make the
+  identification faster. All outputs are references when none is ticked.
+
+The methods which use the load need channels of the kind `input`. The
+identification runs in the background (*Identification > Run*, F5).
+Several identifications are kept in the project, e.g. with different
+methods or settings, and an identification is marked as outdated when the
+data or the settings were changed after it was run.
+
+## 4. Stabilization diagram and picking of modes
+
+![Stabilization diagram with picked modes](images/stabilization.png)
+
+The diagram shows the poles of each model order against frequency. A
+physical mode gives a column of stable poles, while the poles from noise
+move around. The colour tells how stable a pole is compared with the
+poles of the model order below:
+
+| Colour | Meaning |
+| --- | --- |
+| Grey | New pole |
+| Blue | Stable frequency |
+| Yellow | Stable frequency and damping |
+| Red | Stable frequency, damping and mode shape (MAC) |
+
+- The limits **Stable within** f, ξ and MAC are changed above the diagram,
+  and *Only stable* hides the other poles. The same criteria are
+  implemented once, in `strid.stabdiag`, and are used by the diagram and in
+  scripts.
+- The curve behind the poles is the singular values of the PSD matrix, the
+  trace of the PSD, or nothing.
+- Hold the mouse over a pole to see its frequency, damping and model
+  order. **Click on a pole to pick it**, and click on a picked pole to
+  remove it.
+
+The table **Picked modes** shows the name, natural frequency f, damping
+ratio ξ, modal phase collinearity MPC, mean phase MP and mean phase
+deviation MPD of each picked mode. A real mode shape has MPC 100 % and MPD
+0°. Double click on a name to change it. The buttons above the table save
+it as CSV and remove all modes.
+
+## 5. Mode shapes
+
+![Mode shape with complexity plot, table and animation](images/mode-shapes.png)
+
+The panel **Mode shapes** shows one picked mode:
+
+- The **complexity plot** shows the components of the mode shape in the
+  complex plane. The components of a real mode lie on one line. The bars
+  show the real and imaginary part of each channel.
+- **Scale** chooses how the mode shapes are scaled in tables, files and
+  figures: the largest component is 1, the length is 1, the length is 1
+  and rotated to be as real as possible, or a chosen channel is 1.
+- The table has amplitude, phase, real and imaginary part of each
+  channel, and can be saved as CSV.
+
+To the right, the mode shape is **animated in 3D**. Drag to turn, drag
+with the right button to move, scroll to zoom. The amplitude and the
+direction of view are chosen above, and the animation is saved as a GIF by
+*Mode shapes > Save animation*.
+
+The geometry comes from a spatial model, an existing
+`strid.spatial.SpatialModel` (the user interface does not build or edit
+spatial models):
+
+- *Mode shapes > Load spatial model* reads a JSON file written by
+  `SpatialModel.save`. A pickle file can also be read, after a warning:
+  **a pickle can run any code when it is opened**, so open only files you
+  made yourself. *Save spatial model as JSON* converts it to the safe
+  format.
+- *Use spatial model from the console* takes a variable of the console.
+- *Channels of the sensors* tells which channel each sensor of the model
+  measures, when the order is not the same.
+
+Without a spatial model, the sensors are shown as arrows at the positions
+and in the directions given in the table of channels. Everything else
+works without a spatial model.
+
+```python
+# In a script: make the JSON file of a spatial model
+model = strid.spatial.SpatialModel(mesh, sensors, constraints)
+model.save("bridge_model.json")
+```
+
+## 6. Comparison with other modes
+
+![MAC matrix, paired modes and the two shapes together](images/comparison.png)
+
+*Mode shapes > Load modes to compare with* reads modes from a JSON or CSV
+file, see [Files with modes](modes-format.md). The picked modes of another
+identification can also be chosen, e.g. to compare two methods.
+
+- The **MAC matrix** has one row for each picked mode and one column for
+  each mode of the reference. The modes which fit best are paired, and
+  marked by frames.
+- The table **Paired modes** shows the differences in frequency (in percent
+  of the reference) and damping (in percentage points), and the MAC.
+- Select a row to see the two mode shapes together on the spatial model.
+- **Channels** matches the channels of the file with those of the project.
+  They are matched by name to begin with. Choose another channel, the sign
+  −1 for a sensor which points the other way, or a scale for another unit.
+  Channels without a partner are left out of the comparison.
+
+*Mode shapes > Save picked modes* writes the picked modes in the same
+format, which `strid.load_modes` reads.
+
+## Project file, undo and recovery
+
+- *File > Save* writes the project to a `.strid` file: the recordings with
+  channels and preprocessing, the identifications with all their poles,
+  the picked modes, the spatial model and the references. The format is
+  open and versioned, see [The project file](project-format.md), and holds
+  no pickle. Recent files are in *File > Open recent*.
+- **Undo and redo** (*Edit*, Ctrl+Z and Ctrl+Y) cover everything which
+  changes the project, and the menu names the step.
+- The title of the window is marked when there are changes which are not
+  saved, and the program asks before they are lost.
+- **Recovery**: a copy of a project with changes is saved every second
+  minute. If the program stops without warning, the copy is offered the
+  next time the program starts.
+
+## Report and exports
+
+- *File > Save report* writes a report as one HTML file (the figures are
+  inside the file) or as PDF: the data and the preprocessing, each
+  identification with its stabilization diagram, the tables of modes and
+  mode shapes, the mode shapes on the spatial model, the comparisons, and
+  the version of strid.
+- *File > Save session as script* writes a plain Python script which
+  repeats the preprocessing, the identifications and the picking with
+  numpy, scipy and strid only, and the raw data beside it. The script gives
+  exactly the same modes as the project.
+- Tables are saved as CSV, figures as PNG, SVG or PDF, animations as GIF,
+  and the picked modes as JSON or CSV.
+
+## The console and scripts
+
+![The console with the commands of the menus](images/console.png)
+
+The variable `project` of the console is what the window shows. The menus
+and dialogs do nothing by themselves: they write commands as
+`project.add_step("frame", "detrend")` to the console, where you can read
+them, repeat them and use them in your own scripts. In the console,
+
+| Variable | Content |
+| --- | --- |
+| `project` | The project, a `strid.gui.Project` |
+| `gui` | The window: `gui.run(name)` runs an identification in the background, `gui.wait()` waits for it, `gui.show(name)` shows an item |
+| `strid`, `np` | The packages |
+
+`help(project)` lists what a project can do. A script can be run in the
+console by *File > Open*, and the same commands work without the window:
+
+```python
+from strid.gui import Project
+
+project = Project()
+project.load_recording("bridge.csv", time_column=1)
+project.add_step("bridge", "detrend")
+project.add_step("bridge", "decimate", factor=2)
+project.add_identification("ssi", "bridge", method="ssi-cov",
+                           orders=range(2, 81, 2), block_rows=30)
+project.run("ssi")
+project.pick("ssi", order=60, f=2.31)   # The pole closest to 2.31 Hz
+for mode in project.identifications["ssi"].picked:
+    print(mode.name, mode.f, mode.xi)
+project.save_modes("ssi", "bridge_modes.json")
+project.save_report("bridge.html")
+project.save("bridge.strid")
+
+project = Project.open("bridge.strid")   # Later
+```
+
+## Settings and log
+
+*File > Settings* holds the default values which are kept between the
+sessions: how data is imported, the spectra, the defaults of a new
+identification, the limits of the stability, the recovery and the level of
+the log. The settings never change the result of a project which exists.
+The layout of the window and the recent files are also remembered.
+
+The panel **Log** and the log file (*File > Show log file*) tell what was
+run, with parameters, time used and errors. The program uses the standard
+`logging` of Python, with loggers named `strid.gui`.
+
+## Does it give the same numbers as a script?
+
+Yes. The calculations are done by the functions of strid, and the tests
+compare all five methods with plain scripts. `docs/gui/verify.py` repeats
+the shear frame of `example.py` and the Hell bridge notebooks through the
+project of the user interface, and requires the poles of all model orders
+to be equal to those of a plain script, see
+[Verification](verification.md).

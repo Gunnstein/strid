@@ -31,6 +31,10 @@ other domains.
 - Spatial models of structures, which expand an identified mode shape to a 3D
   mesh, and plots and animations of the mode shapes with matplotlib
   (`strid.spatial`).
+- A graphical user interface from measured data to modes: import,
+  preprocessing, all the identification methods, stabilization diagram,
+  mode shapes in 3D, comparison with other modes and a report
+  (`strid-gui`, optional).
 
 The animation below shows the first horizontal bending mode of the railway
 bridge at Hell, identified and animated by `strid` alone:
@@ -54,6 +58,15 @@ pip install "strid[jupyter]"
 
 and put `%matplotlib widget` at the top of the notebook. Jupyter itself is not
 included.
+
+The graphical user interface needs some more packages (PySide6, qtconsole,
+ipykernel and openpyxl), which are installed by
+
+```
+pip install "strid[gui]"
+```
+
+and is started by the command `strid-gui`.
 
 Install the latest development version from GitHub with:
 
@@ -96,6 +109,39 @@ A, C = csid.perform(order, 20)
 A, B, C, D = csid.perform(order, 20, estimate_B_and_D=True)
 ```
 
+### Graphical user interface
+
+`strid-gui` opens a window where data is imported (CSV and other text
+files, NumPy, MATLAB and Excel), prepared by a list of preprocessing steps,
+and identified by any of the methods above. The modes are picked with the
+mouse in the stabilization diagram, shown on a spatial model and compared
+with modes from another source, e.g. a finite element model. The project is
+saved in an open file format, and a report is written as HTML or PDF.
+
+[![The stabilization diagram of the user interface](https://raw.githubusercontent.com/gunnstein/strid/master/docs/gui/images/stabilization.png)](https://github.com/gunnstein/strid/blob/master/docs/gui/guide.md)
+
+The window has a Python console where the variable `project` is what the
+window shows. The menus write readable commands to the console, and the
+same commands work in a script without the window:
+
+```python
+from strid.gui import Project
+
+project = Project()
+project.load_recording("bridge.csv", time_column=1)
+project.add_step("bridge", "detrend")
+project.add_identification("ssi", "bridge", orders=range(2, 81, 2),
+                           block_rows=30)
+project.run("ssi")
+project.pick("ssi", order=60, f=2.31)  # The pole closest to 2.31 Hz
+project.save("bridge.strid")
+```
+
+The session can also be saved as a plain script which uses strid only, and
+gives the same numbers. See the
+[guide](https://github.com/gunnstein/strid/blob/master/docs/gui/guide.md)
+for the details.
+
 ### Example
 
 The example ([example.py](https://github.com/gunnstein/strid/blob/master/example.py))
@@ -127,6 +173,9 @@ Run the tests from the repository root with
 ```
 python -m unittest discover
 ```
+
+The tests of the user interface run without a screen, and are skipped when
+the packages of `strid[gui]` are not installed.
 
 ## Citation
 

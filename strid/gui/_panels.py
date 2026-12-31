@@ -227,6 +227,9 @@ class FigurePanel(Panel):
             "Save figure...", "Save the figure as a PNG, SVG or PDF file.",
             self.save_figure, "save"))
         self.controls.addWidget(make_button(
+            "Values", "Save the numbers of the figure as a CSV file.",
+            self.save_values))
+        self.controls.addWidget(make_button(
             "Copy", "Copy the figure to the clipboard.", self.copy_figure))
 
     def draw(self):
@@ -265,6 +268,44 @@ class FigurePanel(Panel):
                       lambda path: self.figure.savefig(path, dpi=200))
         else:
             self.figure.savefig(path, dpi=200)
+
+    def find_values(self):
+        """The numbers of the figure, as headers and rows of a table
+
+        Returns None if the figure has no numbers.
+        """
+        plot = self.plot
+        if plot is None:
+            return None
+        if plot.table is not None:
+            return plot.table
+        # The last item of a curve is its values, as they were before a
+        # shift in the figure
+        curves = [(str(curve[0]), np.asarray(curve[1]),
+                   np.asarray(curve[-1])) for curve in plot.curves]
+        if not curves:
+            return None
+        first = curves[0][1]
+        name = plot.axes.get_xlabel() or "x"
+        if all(x.shape == first.shape and np.array_equal(x, first)
+               for _, x, _ in curves):
+            return ([name] + [label for label, _, _ in curves],
+                    list(zip(first, *(y for _, _, y in curves))))
+        # The curves have their own points
+        return (["Curve", name, "Value"],
+                [(label, a, b) for label, x, y in curves
+                 for a, b in zip(x, y)])
+
+    def save_values(self, path=None):
+        """Save the numbers of the figure as CSV"""
+        values = self.find_values()
+        if values is None:
+            self.failed.emit("The figure has no numbers to save")
+        elif path is None:
+            save_file(self, "Save values", "CSV (*.csv)",
+                      lambda path: write_csv(path, *values))
+        else:
+            write_csv(path, *values)
 
     def copy_figure(self):
         QGuiApplication.clipboard().setPixmap(self.canvas.grab())

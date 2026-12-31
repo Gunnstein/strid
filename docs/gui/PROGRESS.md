@@ -32,7 +32,14 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Settings dialog, and recovery of projects which were not saved when the
   program stopped.
 
+- The numbers of every figure as CSV.
+- Verification against the shear frame of `example.py` and the Hell bridge
+  data (`verify.py`, `verification.md`): the poles are equal to those of
+  plain scripts.
+- Guide with pictures (`guide.md`, pictures made by `make_images.py`), the
+  formats of the files, README and changelog.
+
 ## Next
 
-6. Verification against the shear frame and the Hell bridge data.
-7. Guide with pictures, README, changelog. Extras if there is time.
+Extras: suggestions of modes by clustering, the same identification for
+many recordings, tracking of modes over time, damping from free decay.

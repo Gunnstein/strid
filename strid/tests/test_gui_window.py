@@ -438,6 +438,29 @@ class TestOutput(WindowTestCase):
         self.assertEqual(text.count("<img "), 3)
         with open(path, "rb") as fp:
             self.assertEqual(fp.read(5), b"%PDF-")
+        # The numbers of the figures
+        import csv
+        for panel, title, name, header in (
+                (window.stabilization, "Stabilization", "poles.csv",
+                 "Model order"),
+                (window.data, "Data", "data.csv", "Time [s]")):
+            window.show_panel(title)
+            self.process()
+            panel.canvas.draw()
+            path = os.path.join(self.folder.name, name)
+            panel.save_values(path)
+            with open(path, newline="", encoding="utf-8") as fp:
+                rows = list(csv.reader(fp))
+            self.assertEqual(rows[0][0], header)
+            self.assertGreater(len(rows), 50)
+        self.assertEqual(len(rows[0]), 6)
+        window.data.view.setCurrentText("PSD")
+        self.process()
+        window.data.canvas.draw()
+        headers, rows = window.data.find_values()
+        self.assertEqual(headers[0], "Frequency [Hz]")
+        self.assertEqual(headers[-5:], ["ch1", "ch2", "ch3", "ch4", "ch5"])
+        window.data.view.setCurrentText("Time series")
         path = os.path.join(self.folder.name, "session.py")
         window.save_script(path)
         self.assertEqual(window.notice.text(), "")

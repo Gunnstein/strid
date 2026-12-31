@@ -88,7 +88,7 @@ class Reference(object):
         return dict(
             name=self.name, channels=self.channels, names=self.names,
             source=self.source, mapping=self.mapping,
-            modes=[{"frequency": float(mode.f), "damping": float(mode.xi),
+            modes=[{"frequency": float(mode.f), "damping": float(mode.xi) + 0.,
                     "shape": [[float(np.real(x)), float(np.imag(x))]
                               for x in mode.eigenvector]}
                    for mode in self.modes])

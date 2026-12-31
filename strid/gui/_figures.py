@@ -53,9 +53,24 @@ def style_axes(axes):
     axes.set_axisbelow(True)
 
 
-def set_title(axes, text):
+def set_title(axes, text, pad=None):
+    """Title to the left, `pad` lifts it above a legend over the axes"""
     axes.set_title(text, loc="left", fontsize=10, fontweight="bold",
-                   color=INK)
+                   color=INK, pad=pad)
+
+
+def limit_decades(axes, curves, decades=8):
+    """Do not let a logarithmic axis go far below the top of the curves
+
+    A filter takes the spectrum down by many decades, and the peaks would
+    become small.
+    """
+    values = np.concatenate([np.ravel(curve) for curve in curves])
+    values = values[np.isfinite(values) & (values > 0)]
+    if values.size:
+        low, high = values.min(), values.max()
+        if low < high/10.**decades:
+            axes.set_ylim(high/10.**decades, high*10.**(.04*decades))
 
 
 def draw_message(figure, text):
@@ -269,7 +284,9 @@ def draw_psd(figure, recording, channels=None, compare=False, nperseg=2048):
                     bbox_to_anchor=(1., 1.), ncols=8, frameon=False,
                     borderaxespad=0., fontsize=8, labelcolor=INK,
                     handlelength=1.2, columnspacing=1.)
-    set_title(axes, "Power spectral density, {0}".format(recording.name))
+    set_title(axes, "Power spectral density, {0}".format(recording.name),
+              pad=20)
+    limit_decades(axes, [curve[2] for curve in plot.curves])
     plot.describe = _describe_spectrum(plot)
     plot.home = axes.get_xlim(), None
     return plot
@@ -303,7 +320,8 @@ def draw_singular_values(figure, recording, compare=False, nperseg=2048,
     axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=8,
                 frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK,
                 handlelength=1.2, columnspacing=1.)
-    set_title(axes, "Singular values, {0}".format(recording.name))
+    set_title(axes, "Singular values, {0}".format(recording.name), pad=20)
+    limit_decades(axes, [curve[2] for curve in plot.curves])
     plot.describe = _describe_spectrum(plot)
     plot.home = axes.get_xlim(), None
     return plot
@@ -451,12 +469,17 @@ def draw_stabilization(figure, identification, recording=None,
             if number == 0:
                 line.set_label(label)
                 handles.append(line)
+        limit_decades(axes_back, [curve[1:] for curve in curves], 6)
     flat = [(mode, order, level) for order in sorted(modes)
             for mode, level in zip(modes[order], levels[order])
             if level == 3 or not only_stable]
     plot = StabilizationPlot(
         axes, [x[0] for x in flat], np.array([x[1] for x in flat], dtype=int),
         np.array([x[2] for x in flat], dtype=int))
+    plot.table = (
+        ["Model order", "Frequency [Hz]", "Damping ratio [%]", "Stability"],
+        [(order, mode.f, 100*mode.xi, LEVEL_LABELS[level])
+         for mode, order, level in flat])
     for level in range(4):
         mask = plot.levels == level
         line, = axes.plot(
@@ -518,7 +541,7 @@ def draw_complexity(figure, shape, channels, title=""):
                 channels[i], (angle, radius), (3, 3),
                 textcoords="offset points", fontsize=7, color=TEXT)
     polar.set_rlim(0., 1.1*max(radii.max(), 1e-12))
-    polar.set_rlabel_position(22.5)
+    polar.set_yticklabels([])  # The names of the channels are there
     polar.tick_params(colors=TEXT, labelsize=7)
     polar.grid(True, color=GRID, lw=.6)
     polar.spines["polar"].set_color("#888888")
@@ -532,7 +555,8 @@ def draw_complexity(figure, shape, channels, title=""):
     axes.axhline(0., color="#888888", lw=.8)
     if len(shape) <= 30:
         axes.set_xticks(x)
-        axes.set_xticklabels(channels, rotation=90 if len(shape) > 8 else 0)
+        is_long = len(shape) > 8 or sum(map(len, channels)) > 30
+        axes.set_xticklabels(channels, rotation=90 if is_long else 0)
     axes.set_xlabel("Channel")
     axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=2,
                 frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK)
