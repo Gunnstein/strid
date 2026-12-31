@@ -36,9 +36,10 @@ def save_pdf(text, path):
     width = writer.width()
 
     def set_width(match):
-        # A figure of 9 inches fills the width of the page
+        # A figure of 9 inches fills the width of the page, inside the
+        # margins of the text
         return '<img width="{0}" '.format(
-            int(width*min(float(match.group(1))/9., 1.)))
+            int(.94*width*min(float(match.group(1))/9., 1.)))
     text = re.sub(r'<img data-inches="([0-9.]+)" ', set_width, text)
     document = QTextDocument()
     document.setDefaultFont(QFont("Segoe UI", 9))

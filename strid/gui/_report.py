@@ -25,7 +25,8 @@ h2 { font-size: 1.3em; border-bottom: 1px solid #ccc; padding-bottom: .15em;
      margin-top: 1.8em; }
 h3 { font-size: 1.05em; margin-top: 1.4em; }
 table { border-collapse: collapse; margin: .6em 0; font-size: .9em; }
-th, td { border: 1px solid #ccc; padding: .2em .6em; text-align: right; }
+th, td { border: 1px solid #ccc; padding: .2em .6em; text-align: right;
+         white-space: nowrap; }
 th { background: #f0f0f0; }
 td.text, th.text { text-align: left; }
 img { max-width: 100%; }
@@ -75,7 +76,9 @@ def _make_figure(draw, size=(9., 4.2), dpi=110):
 
 
 def _format_complex(value):
-    return "{0:.4f}{1:+.4f}j".format(value.real, value.imag)
+    """Amplitude and phase angle, which is shorter than the two parts"""
+    return "{0:.3f} ∠ {1:.0f}°".format(
+        abs(value), np.degrees(np.angle(value)) + 0.)
 
 
 def _describe_recording(project, recording, nperseg):
@@ -115,8 +118,10 @@ def _describe_recording(project, recording, nperseg):
     else:
         out.append("<p>No preprocessing.</p>")
     if recording.find_indices("output"):
+        # Room for the names of the channels, which are on their own lines
+        count = len(recording.find_indices("output"))
         out.append(_make_figure(lambda figure: _figures.draw_time_series(
-            figure, recording), (9., 3.2)))
+            figure, recording), (9., max(3.2, 1. + .14*count))))
         if np.isfinite(recording.y).all():
             out.append(_make_figure(
                 lambda figure: _figures.draw_singular_values(
@@ -216,12 +221,19 @@ def _describe_identification(project, item, nperseg, background):
     rows = [[name] + [shape[i].real if is_real else _format_complex(
         complex(shape[i])) for shape, _ in shapes]
         for i, name in enumerate(channels)]
-    out.append("<p>Mode shapes, {0}:</p>".format(_escape(
+    out.append("<p>Mode shapes, {0}{1}:</p>".format(_escape(
         _NORMALIZATIONS[project.normalization["method"]].format(
-            project.normalization["channel"]))))
-    out.append(_make_table(
-        ["Channel"] + [picked.name for picked in item.picked], rows,
-        ["{0}"] + ["{0:.4f}" if is_real else "{0}"]*len(shapes)))
+            project.normalization["channel"])),
+        "" if is_real else ", as amplitude and phase angle"))
+    # A table is not wider than the page
+    names = [picked.name for picked in item.picked]
+    width = 7 if is_real else 5
+    for start in range(0, len(names), width):
+        some = names[start:start + width]
+        out.append(_make_table(
+            ["Channel"] + some,
+            [row[:1] + row[1 + start:1 + start + width] for row in rows],
+            ["{0}"] + ["{0:.4f}" if is_real else "{0}"]*len(some)))
     scenes, titles = _find_scenes(project, item)
     if scenes:
         rows = int(np.ceil(len(scenes)/min(len(scenes), 4)))
