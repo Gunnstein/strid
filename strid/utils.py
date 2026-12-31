@@ -113,6 +113,8 @@ def modal_phase_collinearity(u):
         algorithm. NASA Report TM-107607
     """
     u = np.asarray(u)
+    if u.size == 1:  # One dof is always in phase with itself
+        return 1.
     S = np.cov(u.real, u.imag)
     l = np.linalg.eigvalsh(S)
     return (l[0]-l[1])**2/(l[0]+l[1])**2

@@ -158,6 +158,11 @@ recording. All the methods of strid are available:
   A few sensors which move in all of the modes are enough, and make the
   identification faster. All outputs are references when none is ticked.
 
+With the covariance and data driven SSI, a dead sensor gets the value 0 in
+the mode shapes when the mean is removed by a detrend. The other methods can not use a constant channel as input or
+reference, and pLSCF from PSD can not use two references which are equal. The
+message tells which channel to switch off.
+
 The methods which use the load need channels of the kind `input`. The
 identification runs in the background (*Identification > Run*, F5).
 Several identifications are kept in the project, e.g. with different
@@ -218,7 +223,7 @@ The table **Picked modes** shows the name, natural frequency f, damping
 ratio ξ, modal phase collinearity MPC, mean phase MP and mean phase
 deviation MPD of each picked mode. A real mode shape has MPC 100 % and MPD
 0°. Double click on a name to change it. The buttons above the table remove
-the selected modes and save the table as CSV.
+the selected modes and save the table as CSV or Excel.
 
 ## 5. Mode shapes
 
@@ -233,7 +238,7 @@ The panel **Mode shapes** shows one picked mode:
   figures: the largest component is 1, the length is 1, the length is 1
   and rotated to be as real as possible, or a chosen channel is 1.
 - The table has amplitude, phase, real and imaginary part of each
-  channel, and can be saved as CSV.
+  channel, and can be saved as CSV or Excel.
 - Hold the mouse over a point or a bar of the figure to see its channel.
   A click on it, or on a row of the table, marks the sensor of the channel
   in the 3D view.

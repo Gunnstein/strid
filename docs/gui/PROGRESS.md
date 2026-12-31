@@ -138,6 +138,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   continues on the next page has a line below it. The tables and the numbers
   of the figures can be saved as Excel files.
 
+- Every method was used with dead, equal, clipped and short recordings. The
+  messages name the channels and the number of samples which are needed,
+  instead of "Singular matrix", and MPC is 1 with one channel.
+
 ## Next
 
 What is found by using the program.

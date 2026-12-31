@@ -60,8 +60,10 @@
   same result apart from the last digits.
 - `DataDrivenStochasticSID` is faster and uses less memory, with the same
   result: a large matrix which was not used is no longer computed.
+- The modal phase collinearity of a mode shape with one component is 1, it
+  was `nan` with a warning.
 - The tests are faster.
 
-Nothing is removed or changed in the existing functions and classes.
+Nothing else is removed or changed in the existing functions and classes.
 `pip install strid` installs the same packages as before, and
 `import strid` does not load the user interface.

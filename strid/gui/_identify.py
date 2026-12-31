@@ -193,6 +193,61 @@ def make_estimator(method, y, fs, u=None, references=None, **parameters):
     return estimator, find_modes
 
 
+def _find_equal(x, names):
+    """Names of the first two channels which are equal except for a factor"""
+    x = x - x.mean(axis=1, keepdims=True)
+    norms = np.linalg.norm(x, axis=1)
+    x = x/np.where(norms > 0., norms, 1.)[:, None]
+    for i, j in zip(*np.nonzero(np.triu(np.abs(x @ x.T) > 1. - 1e-10, 1))):
+        return names[i], names[j]
+    return None
+
+
+def _check_channels(method, raw, data, names, references, inputs):
+    """Raise ValueError if the method can not use a constant channel
+
+    Arguments
+    ---------
+    method : str
+    raw, data : 2darray
+        The channels before and after the preprocessing. What is left of a
+        constant after a detrend is not exactly zero.
+    names : list[str]
+    references, inputs : list[int]
+        Rows of the reference outputs and the inputs
+    """
+    constant = {i for i in range(len(data))
+                if np.ptp(raw[i]) == 0. or np.ptp(data[i]) == 0.}
+    if constant.issuperset(references):
+        raise ValueError("There is nothing to identify: {0} constant".format(
+            "the reference channel is" if len(references) == 1
+            else "all of the reference channels are"))
+    if method in ("ssi-cov", "ssi-data"):  # They find a mode shape of zero
+        return
+    wrong = sorted(constant.intersection(
+        list(inputs) + ([] if method == "plscf-frf" else list(references))))
+    if wrong:
+        raise ValueError(
+            "{0} can not use a constant channel: {1}. Switch it off{2}."
+            .format(METHODS[method].title,
+                    ", ".join(names[i] for i in wrong[:5]),
+                    "" if wrong[0] in inputs
+                    else ", or choose references without it"))
+
+
+def _explain_failure(error, data, names):
+    """What the user can do when a matrix is singular"""
+    equal = _find_equal(data, names)
+    if equal is not None:
+        return ("The calculation failed since the channels {0} and {1} are "
+                "equal, or one is a multiple of the other. Switch off one of "
+                "them.".format(*equal))
+    return ("The calculation failed ({0}). This can happen when a channel is "
+            "constant or is given by the others, e.g. their sum, when the "
+            "recording is short or when the model order is high.".format(
+                str(error).rstrip(".")))
+
+
 def _lock(array):
     array = np.ascontiguousarray(array)
     array.flags.writeable = False
@@ -467,28 +522,59 @@ class Identification(object):
                     "{0} block rows need more than {1} samples, the "
                     "recording has {2} after the preprocessing".format(
                         int(rows), 2*int(rows), y.shape[1]))
-        _, find_modes = make_estimator(
-            self.method, y, fs, u, references, **self.parameters)
+            self._check_length(int(rows), y, u, references)
         num_references = len(outputs) if references is None else len(
             references)
+        inputs = recording.find_indices("input")
+        used = list(outputs) + (
+            list(inputs) if METHODS[self.method].uses_input else [])
+        names = [recording.channels[i].name for i in used]
+        if len(outputs):
+            _check_channels(
+                self.method, recording.data[used], data[used], names,
+                range(len(outputs)) if references is None else references,
+                range(len(outputs), len(used)))
         if "block_rows" in self.parameters:
             limit = int(self.parameters["block_rows"])*num_references
             if self.orders[-1] > limit:
                 raise ValueError(
                     "The highest model order is {0}, but it can not be "
                     "higher than the number of block rows times the number "
-                    "of references, {1}. Increase the number of block rows."
-                    .format(self.orders[-1], limit))
+                    "of references, {1}. Use at least {2} block rows, or "
+                    "lower orders.".format(
+                        self.orders[-1], limit,
+                        -(-self.orders[-1]//num_references)))
         modes = OrderedDict()
-        for number, order in enumerate(self.orders):
-            if is_cancelled is not None and is_cancelled():
-                raise Cancelled("The identification was cancelled")
-            modes[order] = find_modes(order, self.orders[-1])
-            if on_progress is not None:
-                on_progress((number + 1)/len(self.orders))
+        try:
+            _, find_modes = make_estimator(
+                self.method, y, fs, u, references, **self.parameters)
+            for number, order in enumerate(self.orders):
+                if is_cancelled is not None and is_cancelled():
+                    raise Cancelled("The identification was cancelled")
+                modes[order] = find_modes(order, self.orders[-1])
+                if on_progress is not None:
+                    on_progress((number + 1)/len(self.orders))
+        except np.linalg.LinAlgError as error:
+            raise ValueError(
+                _explain_failure(error, data[used], names)) from error
         return Result.from_modes(
             modes, [recording.channels[i].name for i in outputs], fs,
             signature=signature, elapsed=time.perf_counter() - start)
+
+    def _check_length(self, rows, y, u, references):
+        """Raise ValueError if there are too few samples for the block rows"""
+        if self.method == "ssi-cov":
+            return
+        r = len(y) if references is None else len(references)
+        # The block Hankel matrix needs as many columns as rows which are used
+        needed = r*rows + 2*rows - 1 + (
+            2*rows*len(u) if self.method == "csi" else len(y))
+        if y.shape[1] < needed:
+            raise ValueError(
+                "{0} block rows need at least {1} samples with these "
+                "channels, the recording has {2} after the preprocessing. "
+                "Use fewer block rows or fewer references.".format(
+                    rows, needed, y.shape[1]))
 
     # The stabilization diagram and the picked modes
 

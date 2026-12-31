@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 import zipfile
 
 import strid
@@ -1168,6 +1169,59 @@ class TestInputs(unittest.TestCase):
             "psd", "a", method="plscf-psd", orders=[4], nfft=1)
         with self.assertRaisesRegex(ValueError, "8 or more"):
             project.run("psd")
+
+    def run_method(self, y, method, references=None, inputs=0, **values):
+        project = Project()
+        project.add_recording("a", y, 30.)
+        for channel in range(inputs):
+            project.set_channel("a", channel, kind="input")
+        project.add_identification(
+            "x", "a", method=method, orders=[4, 20], references=references,
+            **values)
+        return project.run("x")
+
+    def test_bad_channels(self):
+        """Dead and equal channels are named in the message"""
+        y = np.random.default_rng(0).normal(size=(7, 1500))
+        dead = y.copy()
+        dead[3] = 9.81
+        for method, inputs in (("csi", 2), ("plscf-psd", 0)):
+            with self.assertRaisesRegex(ValueError, "constant channel: ch4"):
+                self.run_method(dead, method, inputs=inputs)
+            # As the message says
+            self.run_method(dead, method, ["ch5", "ch6"], inputs)
+        for method in ("ssi-cov", "ssi-data"):
+            zero = dead - dead.mean(axis=1, keepdims=True)
+            for vector in self.run_method(zero, method).eigenvectors:
+                self.assertLess(abs(vector[3]), 1e-6*abs(vector).max())
+            with self.assertRaisesRegex(ValueError, "nothing to identify"):
+                self.run_method(dead, method, ["ch4"])
+        equal = np.vstack([y[:3], -2*y[:1]])
+        with self.assertRaisesRegex(ValueError, "ch1 and ch4 are equal"):
+            self.run_method(equal, "plscf-psd")
+
+    def test_short_recording(self):
+        """The shortest recording is the one which the message says"""
+        y = np.random.default_rng(0).normal(size=(7, 1500))
+        for method, inputs in (("ssi-data", 0), ("csi", 2)):
+            for references in (None, ["ch3", "ch4"]):
+                values = dict(references=references, inputs=inputs,
+                              block_rows=10)
+                with self.assertRaisesRegex(
+                        ValueError, "need at least") as context:
+                    self.run_method(y[:, :40], method, **values)
+                size = int(str(context.exception).split("at least ")[1]
+                           .split()[0])
+                self.run_method(y[:, :size], method, **values)
+                with self.assertRaisesRegex(ValueError, "need at least"):
+                    self.run_method(y[:, :size-1], method, **values)
+
+    def test_one_channel(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = self.run_method(simulate()[0][:1], "ssi-cov")
+            for mode in result.modes[20]:
+                self.assertEqual(mode.mpc, 1.)
 
 
 class TestScriptNames(unittest.TestCase):
