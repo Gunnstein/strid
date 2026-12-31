@@ -273,20 +273,17 @@ class MainWindow(ConfigActions, QMainWindow):
         -------
         QAction
         """
-        bar = self.menuBar()
-        found = {action.text().replace("&", ""): action
-                 for action in bar.actions()}
-        if menu.replace("&", "") in found:
-            target = found[menu.replace("&", "")].menu()
-        else:
-            target = QMenu(menu, self)
-            bar.insertMenu(found["Help"], target)
+        title = menu.replace("&", "")
+        if title not in self.menus:
+            self.menus[title] = QMenu(menu, self)
+            self.menuBar().insertMenu(
+                self.menus["Help"].menuAction(), self.menus[title])
         action = QAction(text, self)
         if shortcut is not None:
             action.setShortcut(shortcut)
         action.setStatusTip(tip)
         action.triggered.connect(lambda checked=False: function())
-        target.addAction(action)
+        self.menus[title].addAction(action)
         return action
 
     def show_panel(self, title):

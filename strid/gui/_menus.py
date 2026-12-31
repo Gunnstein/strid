@@ -37,7 +37,15 @@ def make_menus(window):
         actions[name] = action
         return action
 
-    menu = window.menuBar().addMenu("F&ile")  # Alt+F is used by the console
+    def add_menu(title):
+        menu = window.menuBar().addMenu(title)
+        window.menus[title.replace("&", "")] = menu
+        return menu
+
+    # The menus by title. Old versions of PySide6 delete a menu which is
+    # found by QAction.menu, so they are kept.
+    window.menus = {}
+    menu = add_menu("F&ile")  # Alt+F is used by the console
     add(menu, "new", "&New project", "Start with an empty project",
         window.new_project, QKeySequence.StandardKey.New, "new")
     add(menu, "open", "&Open...", "Open a project file, or run a script",
@@ -77,7 +85,7 @@ def make_menus(window):
     add(menu, "exit", "E&xit", "Close the program", window.close,
         QKeySequence.StandardKey.Quit)
 
-    menu = window.menuBar().addMenu("&Edit")
+    menu = add_menu("&Edit")
     add(menu, "undo", "&Undo", "Take back the last change of the project",
         lambda: window.run_command("project.undo()"),
         QKeySequence.StandardKey.Undo, "undo")
@@ -85,7 +93,7 @@ def make_menus(window):
         lambda: window.run_command("project.redo()"),
         QKeySequence.StandardKey.Redo, "redo")
 
-    menu = window.menuBar().addMenu("&Data")
+    menu = add_menu("&Data")
     menu.addAction(actions["import"])
     steps = menu.addMenu("Add &preprocessing step")
     steps.setIcon(get_icon("preprocess", window.palette()))
@@ -104,7 +112,7 @@ def make_menus(window):
         "response after the loading has stopped",
         window.open_decay_dialog)
 
-    menu = window.menuBar().addMenu("I&dentification")
+    menu = add_menu("I&dentification")
     add(menu, "identify", "&New identification...",
         "Choose the method, the model orders and the parameters",
         window.open_identification_dialog, "Ctrl+Shift+N", "identify")
@@ -131,7 +139,7 @@ def make_menus(window):
     add(menu, "cancel", "Canc&el", "Stop the work in the background",
         lambda: window.jobs.cancel_all(wait=False))
 
-    menu = window.menuBar().addMenu("&Mode shapes")
+    menu = add_menu("&Mode shapes")
     add(menu, "load_model", "&Load spatial model...",
         "Read the geometry to show the mode shapes on, from a JSON file "
         "written by strid.spatial.SpatialModel.save",
@@ -161,7 +169,7 @@ def make_menus(window):
         "Save one period of the vibration as a GIF, or the view as a "
         "picture", window.modes.save_animation)
 
-    menu = window.menuBar().addMenu("&View")
+    menu = add_menu("&View")
     for dock in window.findChildren(QDockWidget):
         menu.addAction(dock.toggleViewAction())
     menu.addSeparator()
@@ -169,7 +177,7 @@ def make_menus(window):
         "Place the panels as they were the first time", window.reset_layout)
     window.panels_menu = menu
 
-    menu = window.menuBar().addMenu("&Help")
+    menu = add_menu("&Help")
     add(menu, "about", "&About strid", "The version of the program",
         lambda: QMessageBox.about(window, "About strid", _ABOUT.format(
             version=strid.__version__)))

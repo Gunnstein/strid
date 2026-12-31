@@ -102,6 +102,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   of the methods with inputs give the same modes in random sessions too.
   pLSCF from FRF says what is wrong with the inputs or the segments.
 
+- The tests pass with the oldest packages which are allowed (Python 3.11,
+  PySide6 6.6.0, qtconsole 5.5.0, ipykernel 6.4, with numpy 1.26, scipy 1.11
+  and matplotlib 3.8) and with Python 3.15. An entry of an extension in one
+  of the menus deleted the menu with PySide6 6.6.
+
 ## Next
 
 What is found by using the program.

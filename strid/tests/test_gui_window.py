@@ -872,6 +872,8 @@ class TestOutput(WindowTestCase):
         self.assertEqual(titles[-2:], ["Tools", "Help"])
         window.added.trigger()
         self.assertEqual(called, [0])
+        self.assertIn("Another entry", [
+            action.text() for action in window.menus["Data"].actions()])
         with self.assertRaises(ValueError):
             window.add_panel("Extra", QLabel())
         # None are installed
