@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import warnings
 import zipfile
 
@@ -1197,8 +1198,14 @@ class TestInputs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "nothing to identify"):
                 self.run_method(dead, method, ["ch4"])
         equal = np.vstack([y[:3], -2*y[:1]])
-        with self.assertRaisesRegex(ValueError, "ch1 and ch4 are equal"):
-            self.run_method(equal, "plscf-psd")
+        # The rounding decides if the matrix is singular, which is not the
+        # same on all processors
+        with mock.patch.object(strid.PolyReferenceLSCF, "perform",
+                               side_effect=np.linalg.LinAlgError("Singular")):
+            with self.assertRaisesRegex(ValueError, "ch1 and ch4 are equal"):
+                self.run_method(equal, "plscf-psd")
+            with self.assertRaisesRegex(ValueError, "failed .Singular"):
+                self.run_method(y, "plscf-psd")
 
     def test_short_recording(self):
         """The shortest recording is the one which the message says"""

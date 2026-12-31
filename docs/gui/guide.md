@@ -160,7 +160,7 @@ recording. All the methods of strid are available:
 
 With the covariance and data driven SSI, a dead sensor gets the value 0 in
 the mode shapes when the mean is removed by a detrend. The other methods can not use a constant channel as input or
-reference, and pLSCF from PSD can not use two references which are equal. The
+reference, and pLSCF from PSD can fail with two references which are equal. The
 message tells which channel to switch off.
 
 The methods which use the load need channels of the kind `input`. The
