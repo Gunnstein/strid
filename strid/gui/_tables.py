@@ -70,7 +70,9 @@ def _write_excel(path, headers, rows):
     names = [make_cell(str(header)) for header in headers]
     for cell in names:
         cell.font = Font(bold=True)
-    sheet.append(names)
-    for row in rows:
-        sheet.append([make_cell(value) for value in row])
-    book.save(path)
+    # The file is opened first, which fails if another program uses it
+    with open(path, "wb") as fp:
+        sheet.append(names)
+        for row in rows:
+            sheet.append([make_cell(value) for value in row])
+        book.save(fp)

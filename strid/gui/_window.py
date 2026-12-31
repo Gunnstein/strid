@@ -297,7 +297,7 @@ class MainWindow(ConfigActions, QMainWindow):
     def _connect(self):
         self.console.command_finished.connect(self._on_command_finished)
         self.console.command_started.connect(self._on_command_started)
-        self.console.command_failed.connect(self.set_notice)
+        self.console.command_failed.connect(self._on_command_failed)
         for panel in (self.tree, self.data, self.stabilization, self.modes,
                       self.compare, self.tracking):
             panel.command_requested.connect(self.run_command)
@@ -379,6 +379,12 @@ class MainWindow(ConfigActions, QMainWindow):
     def _on_command_started(self):
         # A notice is shown until the next command is finished
         self._is_old_notice = True
+
+    def _on_command_failed(self, text):
+        self.set_notice(text)
+        # What was typed or ticked in a table was not used
+        self.data.restore_tables()
+        self.stabilization.table.restore()
 
     def _on_command_finished(self):
         self.refresh()

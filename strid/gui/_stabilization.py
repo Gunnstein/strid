@@ -112,6 +112,10 @@ class ModeTable(Table):
         self.resizeColumnsToContents()
         self._filling = False
 
+    def restore(self):
+        """Show the modes as they are, after a change which was refused"""
+        self.update_content(self._identification)
+
     def _on_changed(self, item):
         if self._filling or item.column() != 0:
             return

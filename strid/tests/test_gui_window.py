@@ -10,7 +10,8 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_API", "pyside6")
 try:
-    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
         QApplication, QFileDialog, QInputDialog, QLineEdit, QMenu,
@@ -470,10 +471,9 @@ class TestTree(WindowTestCase):
 
         class Menu(QMenu):
             def exec(self, position):
-                for action in self.actions():
-                    inner = action.menu()
-                    for x in [action] if inner is None else inner.actions():
-                        actions[x.text()] = x
+                # Old versions of PySide6 delete a menu found by QAction.menu
+                for menu in [self] + self.findChildren(QMenu):
+                    actions.update((x.text(), x) for x in menu.actions())
         item = tree.find_item(*data)
         tree.scrollToItem(item)
         with mock.patch("strid.gui._tree.QMenu", Menu):
@@ -719,6 +719,239 @@ class TestFiles(WindowTestCase):
         self.assertTrue(console.suggest_command("x", "4"))
         self.assertEqual(console.input_buffer, "x = 4")
         console.input_buffer = ""
+
+
+class TestEverydayUse(WindowTestCase):
+    """What the user does with the mouse in the figures, tables and dialogs"""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.window.resize(1300, 850)
+        cls.window.shell.user_ns["project"] = project = Project()
+        project.add_recording("frame", cls.y, cls.fs)
+        project.add_identification("ssi", "frame", orders=range(4, 21, 2),
+                                   block_rows=20)
+        project.run("ssi")
+        for f in cls.f_true[:3]:
+            project.pick("ssi", 20, float(f))
+        cls.window.refresh()
+
+    def wheel(self, widget, point, steps):
+        event = QWheelEvent(
+            QPointF(point), QPointF(widget.mapToGlobal(point)), QPoint(),
+            QPoint(0, 120*steps), Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase,
+            False)
+        QApplication.sendEvent(widget, event)
+        self.process()
+
+    def drag(self, widget, start, stop, button=None):
+        button = button or Qt.MouseButton.LeftButton
+        QTest.mousePress(widget, button, pos=start)
+        for part in (.5, 1.):
+            point = start + (stop - start)*part
+            QApplication.sendEvent(widget, QMouseEvent(
+                QEvent.Type.MouseMove, QPointF(point),
+                QPointF(widget.mapToGlobal(point)), Qt.MouseButton.NoButton,
+                button, Qt.KeyboardModifier.NoModifier))
+        QTest.mouseRelease(widget, button, pos=stop)
+        self.process()
+
+    def test_zoom_and_move_a_figure(self):
+        window = self.window
+        window.show_item("ssi")
+        self.process()
+        panel = window.stabilization
+        axes = lambda: panel.plot.axes
+        home = axes().get_xlim()
+        self.wheel(panel.canvas, self.find_point(panel, 5., 10), 2)
+        low, high = axes().get_xlim()
+        self.assertAlmostEqual((high - low)/(home[1] - home[0]), .64, 2)
+        # The frequency under the mouse stays there
+        self.assertAlmostEqual((5. - low)/(high - low),
+                               (5. - home[0])/(home[1] - home[0]), 2)
+        self.drag(panel.canvas, self.find_point(panel, 5., 10),
+                  self.find_point(panel, 6., 10), Qt.MouseButton.RightButton)
+        self.assertAlmostEqual(axes().get_xlim()[0], low - 1., 1)
+        self.assertAlmostEqual(axes().get_xlim()[1], high - 1., 1)
+        self.wheel(panel.canvas, self.find_point(panel, 5., 10), -30)
+        np.testing.assert_allclose(axes().get_xlim(), home)
+        self.assertEqual(len(self.project.identifications["ssi"].picked), 3)
+
+    def test_turn_and_zoom_the_view(self):
+        window = self.window
+        window.show_mode("ssi", "Mode 1")
+        self.run_command("project.set_channels('frame', "
+                         "position=(0., 0., 0.), direction=(1, 0, 0))")
+        for i in range(5):
+            self.run_command("project.set_channel('frame', {0}, position="
+                             "(0., 0., {1}))".format(i, 3.*i))
+        view = window.modes.view
+        self.assertIsNotNone(view.scene)
+        middle = QPoint(view.width()//2, view.height()//2)
+        point = middle + QPoint(40, -30)
+        before = view._to_screen(view.scene.points)[0]
+        self.wheel(view, point, 1)
+        after = view._to_screen(view.scene.points)[0]
+        np.testing.assert_allclose(  # From the position of the mouse
+            after - [point.x(), point.y()],
+            1.2*(before - [point.x(), point.y()]), atol=1.)
+        azimuth, pan = view.azimuth, view.pan.copy()
+        self.drag(view, middle, point)
+        self.assertNotEqual(view.azimuth, azimuth)
+        np.testing.assert_allclose(view.pan, pan)
+        self.drag(view, middle, point, Qt.MouseButton.RightButton)
+        np.testing.assert_allclose(view.pan, pan + [40, -30])
+        QTest.mouseDClick(view, Qt.MouseButton.LeftButton, pos=middle)
+        self.assertEqual(view.zoom, 1.)
+        np.testing.assert_allclose(view.pan, 0.)
+
+    def test_rename_and_remove_in_table(self):
+        window = self.window
+        window.show_item("ssi")
+        self.process()
+        table = window.stabilization.table
+        table.item(1, 0).setText("Torsion")
+        self.process()
+        item = self.project.identifications["ssi"]
+        self.assertEqual([x.name for x in item.picked],
+                         ["Mode 1", "Torsion", "Mode 3"])
+        table.item(1, 0).setText("  ")  # Not a name
+        self.process()
+        self.assertEqual(table.item(1, 0).text(), "Torsion")
+        table.item(1, 0).setText("Mode 1")  # In use
+        self.process()
+        self.assertIn("another mode", window.notice.text())
+        self.assertEqual(table.item(1, 0).text(), "Torsion")
+        point = table.visualItemRect(table.item(1, 2)).center()
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                         pos=point)
+        self.process()
+        self.assertEqual(window.modes.mode, "Torsion")
+        for row, keys in ((1, Qt.KeyboardModifier.NoModifier),
+                          (2, Qt.KeyboardModifier.ControlModifier)):
+            point = table.visualItemRect(table.item(row, 2)).center()
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                             keys, point)
+        table.remove_selected()
+        self.process()
+        self.assertEqual([x.name for x in self.project.identifications[
+            "ssi"].picked], ["Mode 1"])
+        # The modes which are removed together come back together
+        self.run_command("project.undo()")
+        self.assertEqual([x.name for x in self.project.identifications[
+            "ssi"].picked], ["Mode 1", "Torsion", "Mode 3"])
+        self.run_command("project.undo()")
+        self.assertEqual([x.name for x in self.project.identifications[
+            "ssi"].picked], ["Mode 1", "Mode 2", "Mode 3"])
+
+    def test_refused_change_of_channel(self):
+        """The table shows the channels as they are"""
+        window, table = self.window, self.window.data.channels
+        table.item(0, 1).setText("ch2")  # In use
+        self.process()
+        self.assertIn("another channel", window.notice.text())
+        self.assertEqual(table.item(0, 1).text(), "ch1")
+        for column, text in ((1, " "), (5, "wide")):
+            before = table.item(0, column).text()
+            table.item(0, column).setText(text)
+            self.process()
+            self.assertEqual(table.item(0, column).text(), before)
+        self.assertEqual(self.project.recordings["frame"].names,
+                         ["ch1", "ch2", "ch3", "ch4", "ch5"])
+
+    def test_save_buttons(self):
+        """Each figure and table is saved, or there is a message"""
+        window, folder = self.window, self.folder.name
+        self.run_command("project.set_channel('frame', 0, position=(0, 0, 3)"
+                         ", direction=(1, 0, 0))")
+        window.show_mode("ssi", "Mode 1")
+        saves = {
+            "table.xlsx": window.stabilization.save_table,
+            "values.csv": window.stabilization.save_values,
+            "figure.svg": window.stabilization.save_figure,
+            "data.csv": window.data.save_values,
+            "shape.csv": window.modes.save_table,
+            "view.png": window.modes.save_animation,
+            "view.gif": window.modes.save_animation}
+        for name, save in saves.items():
+            path = os.path.join(folder, name)
+            wrong = os.path.join(folder, "no folder", name)
+            with mock.patch.object(QMessageBox, "warning") as warning:
+                with mock.patch.object(QFileDialog, "getSaveFileName",
+                                       lambda *args: (path, "")):
+                    save()
+                self.assertGreater(os.path.getsize(path), 50, name)
+                warning.assert_not_called()
+                with mock.patch.object(QFileDialog, "getSaveFileName",
+                                       lambda *args: (wrong, "")):
+                    save()
+                self.assertEqual(warning.call_count, 1, name)
+        # The menu saves the figure of the panel in front
+        window.show_panel("Data")
+        self.process()
+        with mock.patch.object(window.data, "save_figure") as save:
+            window.actions_by_name["save_figure"].trigger()
+            save.assert_called_once()
+        window.show_panel("Log")
+        self.process()
+        window.actions_by_name["save_figure"].trigger()
+        self.assertIn("Show the panel", window.notice.text())
+        window.stabilization.copy_figure()
+        self.assertFalse(QApplication.clipboard().pixmap().isNull())
+
+    def test_sensors_of_spatial_model(self):
+        from strid.gui._modes_panel import SensorDialog
+        from .test_gui_project import make_spatial_model
+        window = self.window
+        window.shell.user_ns["bridge"] = make_spatial_model()
+        with mock.patch.object(QInputDialog, "getItem",
+                               lambda *args: (args[3][0], True)):
+            window.actions_by_name["use_model"].trigger()
+        self.process()
+        self.assertEqual(window.notice.text(), "")
+        self.assertIsNotNone(self.project.spatial_model)
+        window.show_mode("ssi", "Mode 1")
+        channels = ["ch1", "ch2", "ch3", "ch4", "ch5"]
+        dialog = SensorDialog(self.project, channels)
+        self.assertEqual([x.currentText() for x in dialog._boxes], channels)
+        dialog.accept()
+        self.assertEqual(dialog.command, "project.set_sensor_channels()")
+        dialog = SensorDialog(self.project, channels)
+        dialog._boxes[0].setCurrentText("ch2")
+        dialog._boxes[1].setCurrentText("ch1")
+        dialog.accept()
+        self.run_command(dialog.command)
+        order = ["ch2", "ch1", "ch3", "ch4", "ch5"]
+        self.assertEqual(self.project.sensor_channels, order)
+        dialog = SensorDialog(self.project, channels)
+        self.assertEqual([x.currentText() for x in dialog._boxes], order)
+        self.run_command("project.remove_spatial_model()")
+        self.assertIsNone(self.project.spatial_model)
+
+    def test_close_with_changes(self):
+        window = self.window
+        path = os.path.join(self.folder.name, "closed.strid")
+        old = self.project.path
+        self.project.path = path
+        buttons = QMessageBox.StandardButton
+        self.assertTrue(self.project.is_changed)
+        with mock.patch.object(QMessageBox, "question",
+                               lambda *args: buttons.Cancel):
+            self.assertFalse(window.close())
+        self.assertTrue(window.isVisible())
+        # The window stays open when the project can not be saved
+        self.project.path = os.path.join(path, "no folder", "a.strid")
+        with mock.patch.object(QMessageBox, "question",
+                               lambda *args: buttons.Save), \
+                mock.patch.object(QMessageBox, "warning") as warning:
+            self.assertFalse(window.close())
+            warning.assert_called_once()
+            self.project.path = path
+            self.assertTrue(window._confirm("Close"))
+        self.assertEqual(list(Project.open(path).recordings), ["frame"])
+        self.assertFalse(self.project.is_changed)
+        self.project.path = old
 
 
 class TestBrokenStep(WindowTestCase):
@@ -1444,6 +1677,66 @@ class TestDialogs(WindowTestCase):
         recording = self.project.recordings["data-2"]
         np.testing.assert_allclose(recording.data, 2*self.y[:, :500])
         self.assertEqual(recording.names, list("abcde"))
+
+    def test_import_of_arrays_and_sheets(self):
+        """The dialog for files with several arrays, and with sheets"""
+        import scipy.io
+        from strid.gui._dialogs import ImportDialog
+        folder = self.folder.name
+        path = os.path.join(folder, "arrays.mat")
+        scipy.io.savemat(path, {"first": self.y[:2, :500].T,
+                                "second": self.y[:, :900].T})
+        dialog = ImportDialog(path)
+        texts = [dialog.variable.itemText(i)
+                 for i in range(dialog.variable.count())]
+        self.assertEqual(texts[0], "Detect")
+        self.assertRegex(texts[1], "first +500.2")
+        dialog.fs.setText("30")
+        for index, count in ((0, 5), (1, 2), (2, 5)):
+            dialog.variable.setCurrentIndex(index)
+            data = dialog.update_preview()
+            self.assertEqual(len(data.data), count)
+        dialog.accept()
+        self.run_command(dialog.command)
+        np.testing.assert_allclose(
+            self.project.recordings["arrays"].data, self.y[:, :900])
+
+        # The dialog stays when the file can not be read
+        path = os.path.join(folder, "nothing.csv")
+        with open(path, "w") as fp:
+            fp.write("only text\n")
+        dialog = ImportDialog(path)
+        dialog.accept()
+        self.assertEqual(dialog.command, "")
+        self.assertNotEqual(dialog.message.text(), "")
+        dialog = ImportDialog(os.path.join(folder, "missing.csv"))
+        dialog.accept()
+        self.assertIn("missing.csv", dialog.message.text())
+
+        try:
+            import openpyxl
+        except ImportError:
+            return
+        path = os.path.join(folder, "sheets.xlsx")
+        book = openpyxl.Workbook()
+        book.active.title = "Notes"
+        book.active.append(["Measured by me"])
+        sheet = book.create_sheet("Data")
+        sheet.append(["time", "a1", "a2"])
+        for i in range(50):
+            sheet.append([i/30, float(self.y[0, i]), float(self.y[1, i])])
+        book.save(path)
+        dialog = ImportDialog(path)
+        self.assertEqual([dialog.sheet.itemText(i) for i in range(2)],
+                         ["Notes", "Data"])
+        dialog.accept()  # The first sheet has no numbers
+        self.assertEqual(dialog.command, "")
+        dialog.sheet.setCurrentText("Data")
+        dialog.accept()
+        self.run_command(dialog.command)
+        recording = self.project.recordings["sheets"]
+        self.assertEqual(recording.names, ["a1", "a2"])
+        self.assertAlmostEqual(recording.fs, 30.)
 
     def test_identification_dialog(self):
         from strid.gui._dialogs import IdentificationDialog

@@ -466,6 +466,11 @@ class DataPanel(FigurePanel):
         self.nperseg = int(self.segment.currentText())
         self.redraw()
 
+    def restore_tables(self):
+        """Show the channels as they are, after a change which was refused"""
+        for table in (self.channels, self.steps):
+            table.update_content(table._recording)
+
     def _on_recording(self, name):
         self.recording = name
         self.limits = None

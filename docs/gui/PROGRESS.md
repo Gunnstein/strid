@@ -170,6 +170,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   Found by them: names with a dot got no extension, a message of failed work
   could vanish at once, and wrong values in `config.toml` were used.
 
+- Tests of everyday use: zoom and move with the mouse, change names in the
+  tables, all the save buttons, sensors of a spatial model, closing with
+  changes, and import of MATLAB and Excel files by the dialog. A name which
+  is refused no longer stays in the table, and there is a message when a
+  picture of the 3D view can not be saved.
+
 ## Next
 
 What is found by using the program.

@@ -131,7 +131,8 @@ class ModelView(QWidget):
                        duration=INTERVAL, loop=0)
 
     def save_picture(self, path):
-        self.grab().save(path)
+        if not self.grab().save(path):
+            raise OSError("{0} can not be written".format(path))
 
     # Drawing
 
