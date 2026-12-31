@@ -1575,6 +1575,38 @@ class TestMerge(unittest.TestCase):
         project.undo()
         self.assertEqual(len(project.references["Merged modes"].channels), 8)
 
+    def test_changed_parts(self):
+        """The parts are renamed, picked again and removed after the merge"""
+        from strid.gui._report import make_report
+        from strid.gui._script import make_script
+        project = self.project
+        name = project.merge_modes().name
+        with self.assertRaisesRegex(ProjectError, "a reference named"):
+            project.rename_identification("part 1 ssi", name)
+        project.rename_identification("part 1 ssi", "low")
+        self.assertEqual(project.references[name].parts,
+                         ["low", "part 2 ssi", "part 3 ssi"])
+        self.assertFalse(project.is_outdated(name))
+        self.assertIn("Merged from low, part 2", make_report(project))
+        self.assertIn("merged from low, part 2", make_script(project, "a"))
+        project.rename_mode("low", "Mode 3", "Other")
+        self.assertTrue(project.is_outdated(name))
+        self.assertIn("changed after they were merged", make_report(project))
+        self.assertIn("is left out", make_script(project, "a"))
+        project.merge_modes()
+        self.assertFalse(project.is_outdated(name))
+        f = project.identifications["low"].find_mode("Mode 1").mode.f
+        project.unpick("low", "Mode 1")
+        project.pick("low", 22, f, "Mode 1")
+        self.assertTrue(project.is_outdated(name))
+        self.assertIn("not the same as there", make_script(project, "a"))
+        project.merge_modes()
+        project.remove_identification("low")
+        self.assertTrue(project.is_outdated(name))
+        project.add_reference("fe", project.references[name].modes,
+                              project.references[name].channels)
+        self.assertFalse(project.is_outdated("fe"))
+
     def test_report_and_script(self):
         from strid.gui._report import make_report
         project = self.project

@@ -356,6 +356,9 @@ between the recordings. The mode shapes of the parts are merged into one:
 2. Identify each recording and pick the same modes with the same names, as
    above. *Pick the same modes* compares the mode shapes at the sensors
    which stayed.
+
+   ![Merge recordings](images/merge.png)
+
 3. *Mode shapes > Merge recordings with moved sensors* scales the parts such
    that they agree at the sensors they share, by least squares. The
    frequency and the damping ratio are the mean values.
@@ -363,9 +366,9 @@ between the recordings. The mode shapes of the parts are merged into one:
 The result is chosen in the panels *Mode shapes* and *Comparison* like the
 modes of an identification, and it is a part of the report and the script.
 Compare a part with the merged modes to see how well it fits: a MAC well
-below 1 means that the part does not agree at the references. Merge again
-when other modes are picked, since the merged modes are not changed by
-themselves.
+below 1 means that the part does not agree at the references. The merged
+modes are not changed when other modes are picked, but *Mode shapes* and the
+report tell when they are out of date. Merge again to update them.
 
 Use two or more references, in places where all of the modes move. A part
 can not be scaled when its references are at nodes of a mode, and modes

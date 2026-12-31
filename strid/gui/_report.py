@@ -379,6 +379,9 @@ def make_report(project, title=None, nperseg=2048,
                        _escape(reference.name),
                        _escape(", ".join(reference.parts)),
                        len(reference.channels)))
+        if project.is_outdated(reference.name):
+            out.append('<p class="warning">Warning: the picked modes were '
+                       'changed after they were merged.</p>')
         out += _describe_modes(project, reference.name)
     comparisons = _describe_comparisons(project)
     if comparisons:

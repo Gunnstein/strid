@@ -406,6 +406,11 @@ class TestMerge(WindowTestCase):
         panel.normalization.setCurrentIndex(3)  # The first channel is 1
         self.process()
         self.assertEqual(panel.table.item(0, 1).text(), "1.0000")
+        self.assertNotIn("Merge them again", panel.summary.text())
+        self.run_command('project.unpick("part 1 ssi", "Mode 3")')
+        self.assertIn("Merge them again", panel.summary.text())
+        self.run_command('project.undo()')
+        self.assertNotIn("Merge them again", panel.summary.text())
         self.run_command('project.undo()')
         self.run_command('project.undo()')
         self.assertEqual(len(self.project.references), 0)

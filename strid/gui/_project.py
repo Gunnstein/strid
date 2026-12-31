@@ -457,6 +457,13 @@ class Project(object):
             raise ProjectError(
                 "There is another identification named {0!r}".format(
                     new_name))
+        if new_name in self.references:
+            raise ProjectError(
+                "There is a reference named {0!r}".format(new_name))
+        for reference in self.references.values():
+            if reference.parts:
+                reference.parts = [new_name if x == item.name else x
+                                   for x in reference.parts]
         self.identifications = OrderedDict(
             (new_name if key == item.name else key, value)
             for key, value in self.identifications.items())
@@ -676,7 +683,13 @@ class Project(object):
         return result
 
     def is_outdated(self, name):
-        """True if the data or settings were changed after the run"""
+        """True if the data or settings were changed after the run
+
+        Merged modes are outdated when the modes which they were merged
+        from have been changed, see `merge_modes`.
+        """
+        if name in self.references and name not in self.identifications:
+            return self._is_merge_outdated(self.references[name])
         item = self._get_identification(name)
         return item.is_outdated(self._get_recording(item.recording))
 
@@ -808,7 +821,8 @@ class Project(object):
         `strid.merge_modes`, from the channels which the identifications
         share: the reference sensors, which stay in the same place. The
         result is a reference, which is not changed when other modes are
-        picked. Call this again to replace it.
+        picked. Then `is_outdated` is True, and this can be called again to
+        replace it.
 
         Arguments
         ---------
@@ -891,6 +905,19 @@ class Project(object):
             modes.append(mode)
         return Reference(name, modes, channels, found,
                          parts=[item.name for item in items])
+
+    def _is_merge_outdated(self, reference):
+        if not reference.parts:
+            return False
+        try:
+            new = self.find_merged(reference.name, reference.parts)
+        except ProjectError:
+            return True
+        return (new.names != reference.names
+                or new.channels != reference.channels
+                or not all(np.isclose(a.eigenvalue, b.eigenvalue)
+                           and np.allclose(a.eigenvector, b.eigenvector)
+                           for a, b in zip(new.modes, reference.modes)))
 
     def find_channels(self, names, recording=None):
         """The channels with these names, or None for those not found

@@ -150,6 +150,8 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   `project.merge_modes` merge the parts of the mode shapes, which is tested
   with a frame of 8 storeys measured by 4 sensors three times. The panel
   *Mode shapes* also shows merged modes and modes from files.
+- Merged modes follow when a part is renamed, and tell when they are out of
+  date. Found by random use of the window with merged modes.
 
 ## Next
 

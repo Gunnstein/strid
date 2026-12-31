@@ -356,12 +356,17 @@ class ModesPanel(FigurePanel):
                                  project.sensor_channels]),
                      None if picked is None else json.dumps(
                          [self.identification, picked.to_dict(), channels]),
-                     self._describe_sensors(sensors))
+                     self._describe_sensors(sensors), self._is_outdated())
         if state == self._shown:
             return
         self._shown = state
         self._update_view(picked, channels, sensors)
         self.redraw()
+
+    def _is_outdated(self):
+        """True for merged modes, when the parts have been changed"""
+        return (self.identification in self.project.references
+                and self.project.is_outdated(self.identification))
 
     def _describe_sensors(self, sensors):
         """Positions of the sensors, which are shown without a model"""
@@ -443,6 +448,10 @@ class ModesPanel(FigurePanel):
                 "MP {4:.1f}°, MPD {5:.1f}°".format(
                     picked.name, mode.f, 100*mode.xi, 100*mode.mpc,
                     np.degrees(mode.mp), np.degrees(mode.mpd)))
+        if self._is_outdated():
+            self.summary.setText(
+                self.summary.text() + "<br>The picked modes were changed "
+                "after they were merged. Merge them again to update.")
         plot = _figures.draw_complexity(
             self.figure, shape, channels, "{0}, {1:.3f} Hz".format(
                 picked.name, mode.f))

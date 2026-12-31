@@ -24,6 +24,7 @@ from strid.gui._dialogs import (  # noqa: E402
     IdentificationDialog, ImportDialog)
 from strid.gui._decay_dialog import DecayDialog  # noqa: E402
 from strid.gui._stabilization import SuggestDialog  # noqa: E402
+from strid.gui._tracking_panel import MergeDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
 
 FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
@@ -229,6 +230,35 @@ def main():
     process()
     window.tracking.canvas.draw()
     save(window, "tracking")
+
+    # A frame of eight storeys, where two of four sensors are moved
+    run("project = Project()")
+    frame = strid.utils.ShearFrame(8, 1e3, 1e6)
+    w = [frame.get_natural_frequency(i) for i in range(1, 9)]
+    frame.set_rayleigh_damping_matrix([w[0], w[4]], [.01, .01])
+    time = np.arange(0., 300., 1/25.)
+    for part, storeys in enumerate(([4, 8, 1, 2], [4, 8, 3, 5],
+                                    [4, 8, 6, 7]), 1):
+        rng = np.random.default_rng(part)
+        window.shell.user_ns["y"] = frame.simulate(
+            time, rng.normal(size=(8, time.size)))[0][
+                [i - 1 for i in storeys]]
+        run('project.add_recording("part {0}", y, 25., {1})'.format(
+            part, ["storey {0}".format(i) for i in storeys]))
+    run('project.add_identification("ssi", "part 1", orders=range(20, 31, 2),'
+        ' block_rows=20)')
+    run('project.run("ssi")')
+    for f in strid.w2f(np.array(w[:3])):
+        run('project.pick("ssi", 30, {0:.3f})'.format(f))
+    run('project.copy_identification("ssi")')
+    run("gui.run(); gui.wait()")
+    run('project.pick_same("ssi")')
+    dialog = MergeDialog(window.project)
+    dialog.show()
+    process(20)
+    save(dialog, "merge")
+    dialog.accept()
+    run(dialog.command)
 
     window._confirm = lambda action: True
     window.close()

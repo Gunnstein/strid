@@ -238,10 +238,19 @@ def _format_merged(project, keys):
                 item is None or item.result is None
                 or not set(reference.names) <= {x.name for x in item.picked}
                 for item in items):
+            if reference.parts:
+                lines += ["", "", "# {0} is left out, since the modes which "
+                          "it was merged from".format(
+                              _to_line(reference.name)),
+                          "# are not in the project any more"]
             continue
         lines += ["", "", "# {0}, merged from {1}".format(
-            _to_line(reference.name), _to_line(", ".join(reference.parts))),
-            "parts = ["]
+            _to_line(reference.name), _to_line(", ".join(reference.parts)))]
+        if project.is_outdated(reference.name):
+            lines += ["# The picked modes were changed after they were merged "
+                      "in the project, so the",
+                      "# numbers are not the same as there"]
+        lines += ["parts = ["]
         for item in items:
             lines += ["    ({0}_names, {0}_modes, {1!r}),".format(
                 keys[item.name], list(item.result.channels))]
