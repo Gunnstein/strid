@@ -594,3 +594,48 @@ def draw_mac(figure, comparison, title=""):
     plot.table = (["Mode"] + list(comparison.reference_names),
                   [(name, *row) for name, row in zip(comparison.names, mac)])
     return plot
+
+
+def draw_scenes(figure, scenes, titles, azimuth=-60., elevation=25.):
+    """Draw mode shapes on the spatial model, one small picture for each
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    scenes : list[Scene]
+        Each with a mode shape, see `Scene.set_shape`
+    titles : list[str]
+    azimuth, elevation : float
+        Direction to the viewer, see `project_points`
+    """
+    from matplotlib.collections import LineCollection
+    from ._scene import project_points
+    figure.clear()
+    columns = min(len(scenes), 4)
+    rows = int(np.ceil(len(scenes)/columns))
+    for number, (scene, title) in enumerate(zip(scenes, titles)):
+        axes = figure.add_subplot(rows, columns, number + 1)
+        axes.set_aspect("equal")
+        axes.axis("off")
+        axes.set_title(title, fontsize=8, color=INK)
+        still, _ = project_points(scene.points, azimuth, elevation)
+        moved, _ = project_points(scene.find_points(), azimuth, elevation)
+        if len(scene.lines):
+            axes.add_collection(LineCollection(
+                still[scene.lines], colors="#bbbbbb", linewidths=.6))
+            axes.add_collection(LineCollection(
+                moved[scene.lines], colors=INK, linewidths=1.1))
+        else:
+            axes.plot(still[:, 0], still[:, 1], "o", color="#bbbbbb", ms=3)
+        for index, direction, _ in scene.sensors:
+            axes.annotate(
+                "", moved[index], still[index], arrowprops=dict(
+                    arrowstyle="-", color=ACCENT, lw=1.))
+        indices = sorted({index for index, _, _ in scene.sensors})
+        axes.plot(moved[indices, 0], moved[indices, 1], "o", color=ACCENT,
+                  ms=3)
+        both = np.vstack([still, moved])
+        margin = .05*max(np.ptp(both, axis=0).max(), 1e-12)
+        axes.set_xlim(both[:, 0].min() - margin, both[:, 0].max() + margin)
+        axes.set_ylim(both[:, 1].min() - margin, both[:, 1].max() + margin)
+    return Plot()

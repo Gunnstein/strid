@@ -17,10 +17,12 @@ from ._panels import FigurePanel
 from ._program_log import ProgramLog
 from ._project import Project, ProjectError
 from ._readers import FILTERS
+from ._recovery import Recovery
+from ._settings_dialog import SettingsDialog
 from ._stabilization import StabilizationPanel
 from ._tree import ProjectTree
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QTimer, QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
     QMessageBox, QTabWidget, QWidget)
@@ -59,22 +61,22 @@ class MainWindow(ConfigActions, QMainWindow):
         self.setWindowIcon(make_icon())
         self.resize(1400, 880)
         self._closed = self._shown = self._restored = False
-        self._error = None  # Shown in the status bar, from the last command
+        self._error = False  # True if the command which runs has failed
         self._project_path = None  # The last one in the recent files
         self._last_project = None
 
-        settings = self.config.settings
         self.log_panel = LogPanel()
         self.tree = ProjectTree()
         self.data = DataPanel()
         self.stabilization = StabilizationPanel()
         self.modes = ModesPanel()
         self.compare = ComparePanel()
-        self.data.nperseg = self.stabilization.nperseg = (
-            settings["spectra"]["nperseg"])
-        self.data.segment.setCurrentText(str(self.data.nperseg))
-        self.stabilization.background.setCurrentText(
-            settings["spectra"]["background"])
+        self.recovery = Recovery(
+            None if self.config.directory is None else os.path.join(
+                self.config.directory, "recovery"))
+        self._recovery_timer = QTimer(self)
+        self._recovery_timer.timeout.connect(self.save_recovery)
+        self._apply_settings()
         self.jobs = JobList()
         self.console = Console({
             "project": Project(), "Project": Project, "gui": Commands(self),
@@ -100,6 +102,72 @@ class MainWindow(ConfigActions, QMainWindow):
         """The variable `project` of the console, None if it is not one"""
         project = self.shell.user_ns.get("project")
         return project if isinstance(project, Project) else None
+
+    # Settings and recovery
+
+    def _apply_settings(self):
+        settings = self.config.settings
+        self.data.nperseg = self.stabilization.nperseg = (
+            settings["spectra"]["nperseg"])
+        self.data.segment.setCurrentText(str(self.data.nperseg))
+        self.stabilization.background.setCurrentText(
+            settings["spectra"]["background"])
+        logging.getLogger("strid").setLevel(settings["log"]["level"])
+        self._recovery_timer.stop()
+        if settings["recovery"]["enabled"]:
+            self._recovery_timer.start(
+                1000*max(settings["recovery"]["interval"], 10))
+        else:
+            self.recovery.clear()
+
+    def open_settings(self):
+        if SettingsDialog(self.config, self).exec():
+            self._apply_settings()
+            for panel in (self.data, self.stabilization):
+                panel.redraw()
+
+    def save_recovery(self):
+        """Save a copy of a project with changes, for `check_recovery`"""
+        if self.config.settings["recovery"]["enabled"] and (
+                not self.jobs.running):
+            self.recovery.save(self.project)
+
+    def check_recovery(self):
+        """Offer the projects which were not saved when the program stopped"""
+        buttons = QMessageBox.StandardButton
+        for path, info in self.recovery.find_lost():
+            name = "a project which was never saved"
+            if info["path"]:
+                name = "the project {0}".format(os.path.basename(info["path"]))
+            answer = QMessageBox.question(
+                self, "Recover project",
+                "The program stopped with changes which were not saved in "
+                "{0}{1}. Open the recovered project?\n\nDiscard removes the "
+                "recovered project.".format(name, " ({0})".format(
+                    info["time"]) if info["time"] else ""),
+                buttons.Open | buttons.Discard | buttons.Ignore,
+                buttons.Open)
+            if answer == buttons.Open and self._confirm("Recover project"):
+                self.recover(path, info["path"])
+                break
+            if answer == buttons.Discard:
+                self.recovery.discard(path)
+
+    def recover(self, path, original=None):
+        """Open a recovery file as the project of its original file"""
+        try:
+            project = Project.open(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Recover project", "The recovered "
+                                "project can not be read: {0}".format(error))
+            return
+        # Not saved yet, and under the name of the original file
+        project.path, project._saved = original, Project()._saved
+        self.shell.user_ns["project"] = project
+        self.recovery.discard(path)
+        logger.info("Recovered the project %s", original or "without a file")
+        self.refresh()
+        self.set_notice("The project is recovered, save it to keep it")
 
     # Panels
 
@@ -236,15 +304,15 @@ class MainWindow(ConfigActions, QMainWindow):
 
     def _on_command_failed(self, text):
         self.set_notice(text)
-        self._error = self.notice.text(), False
+        self._error = True
 
     def _on_command_finished(self):
+        # A notice is shown until the next command is finished
+        before = self.notice.text()
         self.refresh()
-        if self._error is not None:
-            text, is_old = self._error
-            if is_old and self.notice.text() == text:
-                self.set_notice("")
-            self._error = None if is_old else (text, True)
+        if before and not self._error and self.notice.text() == before:
+            self.set_notice("")
+        self._error = False
 
     def refresh(self):
         """Show the project as it is now, and add the change to its history"""
@@ -386,9 +454,12 @@ class MainWindow(ConfigActions, QMainWindow):
                 name or self.stabilization.identification)
             if old is None:
                 return
+        stability = self.config.settings["stability"]
         dialog = IdentificationDialog(
             project, recording or self.data.recording, old,
-            self.config.settings["identification"], self)
+            dict(self.config.settings["identification"], stability={
+                "f": stability["frequency"], "xi": stability["damping"],
+                "mac": stability["mac"]}), self)
         if dialog.exec() and dialog.command:
             self.run_command(dialog.command)
 
@@ -409,6 +480,42 @@ class MainWindow(ConfigActions, QMainWindow):
         if path:
             self.run_command(format_call(
                 "project.save_modes", name, Code(format_path(path))))
+
+    def _ask_path(self, title, filters, suffix):
+        folder = self.config.state["files"]["folder"]
+        project = self.project
+        if getattr(project, "path", None):
+            folder = os.path.splitext(project.path)[0] + suffix
+        path, _ = QFileDialog.getSaveFileName(self, title, folder, filters)
+        return path
+
+    def save_report(self, path=None):
+        """Save the report, and show it"""
+        show = path is None
+        if path is None:
+            path = self._ask_path(
+                "Save report", "Report as HTML (*.html);;Report as PDF "
+                "(*.pdf)", ".html")
+        if not path:
+            return
+        options = {}
+        if self.stabilization.nperseg != 2048:
+            options["nperseg"] = self.stabilization.nperseg
+        background = self.stabilization.background.currentText()
+        if background != "Singular values":
+            options["background"] = background
+        self.run_command(format_call(
+            "project.save_report", Code(format_path(path)), **options))
+        if show and os.path.exists(path):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def save_script(self, path=None):
+        if path is None:
+            path = self._ask_path(
+                "Save session as script", "Python script (*.py)", ".py")
+        if path:
+            self.run_command(format_call(
+                "project.save_script", Code(format_path(path))))
 
     def save_figure(self):
         for panel in (self.stabilization, self.modes, self.compare,
@@ -499,6 +606,8 @@ class MainWindow(ConfigActions, QMainWindow):
             self.jobs.cancel_all()
             self.modes.view.pause()
             self.compare.view.pause()
+            self._recovery_timer.stop()
+            self.recovery.close()
             self.log_panel.stop()
             self.console.stop()
         super().closeEvent(event)

@@ -59,7 +59,18 @@ def make_menus(window):
     add(menu, "save_modes", "Save table of &modes...",
         "Save the picked modes of the identification as CSV",
         window.stabilization.save_table)
+    add(menu, "report", "Save &report...",
+        "Save a report with the data, the preprocessing, the stabilization "
+        "diagrams, the modes and the comparisons as HTML or PDF",
+        window.save_report, icon="report")
+    add(menu, "script", "Save session as s&cript...",
+        "Save a Python script which repeats the session with plain strid "
+        "and gives the same modes, with the raw data beside it",
+        window.save_script, icon="script")
     menu.addSeparator()
+    add(menu, "settings", "Se&ttings...",
+        "Default values and other choices which are kept between the "
+        "sessions", window.open_settings, icon="settings")
     add(menu, "log", "Show &log file", "What was run in this and earlier "
         "sessions, with parameters, time and errors", window.show_log,
         icon="log")

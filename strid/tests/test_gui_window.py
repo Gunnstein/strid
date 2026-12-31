@@ -16,6 +16,7 @@ try:
 except ImportError:
     QApplication = None
 
+from strid.gui import Project
 from .test_gui_project import simulate
 
 
@@ -401,6 +402,117 @@ class TestComparison(WindowTestCase):
         self.process()
         self.assertIsNone(panel.comparison)
         self.assertEqual(self.project.references, {})
+
+
+class TestOutput(WindowTestCase):
+    """Report, script, settings and recovery"""
+    def setUp(self):
+        super().setUp()
+        self.window.shell.user_ns["project"] = Project()
+        self.window.refresh()
+        self.window.set_notice("")
+
+    def test_report_and_script(self):
+        window = self.window
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_step("frame", "detrend")')
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(20, 31, 2))')
+        self.run_command('project.run("ssi")')
+        for f in self.f_true[:3]:
+            self.run_command('project.pick("ssi", order=30, f={0})'.format(f))
+        for name in ("report.html", "report.pdf"):
+            path = os.path.join(self.folder.name, name)
+            window.save_report(path)
+            self.assertEqual(window.notice.text(), "")
+            self.assertGreater(os.path.getsize(path), 20000)
+        with open(os.path.join(self.folder.name, "report.html"),
+                  encoding="utf-8") as fp:
+            text = fp.read()
+        import strid
+        for part in ("<h3>ssi</h3>", "Detrend (linear)", "Mode 3",
+                     "strid " + strid.__version__, "Covariance driven SSI",
+                     "{0:.4f}".format(
+                         self.project.identifications["ssi"].picked[1].f)):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("<img "), 3)
+        with open(path, "rb") as fp:
+            self.assertEqual(fp.read(5), b"%PDF-")
+        path = os.path.join(self.folder.name, "session.py")
+        window.save_script(path)
+        self.assertEqual(window.notice.text(), "")
+        with open(path, encoding="utf-8") as fp:
+            self.assertIn("CovarianceDrivenStochasticSID", fp.read())
+        self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
+
+    def test_settings(self):
+        from strid.gui._settings_dialog import SettingsDialog
+        window = self.window
+        old = {key: dict(value)
+               for key, value in window.config.settings.items()}
+        self.addCleanup(lambda: (window.config.settings.update(old),
+                                 window._apply_settings()))
+        dialog = SettingsDialog(window.config)
+        dialog._forms["spectra"].field("nperseg").setCurrentText("512")
+        dialog._forms["stability"].field("frequency").setText("2")
+        dialog._forms["recovery"].field("interval").setText("5")
+        dialog.accept()
+        self.assertIn("at least 10 s", dialog.message.text())
+        self.assertEqual(window.config.settings["spectra"]["nperseg"], 2048)
+        dialog._forms["recovery"].field("interval").setText("30")
+        dialog.accept()
+        self.assertEqual(dialog.result(), 1)
+        self.assertEqual(window.config.settings["spectra"]["nperseg"], 512)
+        window._apply_settings()
+        self.assertEqual(window.data.nperseg, 512)
+        self.assertEqual(window._recovery_timer.interval(), 30000)
+        # The limits of the stability are used by a new identification
+        from strid.gui._dialogs import IdentificationDialog
+        self.run_command('project.add_recording("frame", y, fs)')
+        dialog = IdentificationDialog(
+            self.project, "frame", None, {"stability": {
+                "f": 2., "xi": 5., "mac": 2.}})
+        dialog.accept()
+        self.assertIn("project.set_tolerances(", dialog.command)
+        self.assertIn("f=0.02)", dialog.command)
+
+    def test_recovery(self):
+        from strid.gui._recovery import Recovery
+        window = self.window
+        folder = os.path.join(self.folder.name, "recovery")
+        self.run_command("project = Project()")
+        first = Recovery(folder)
+        self.assertFalse(first.save(self.project))  # Nothing to save
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_step("frame", "detrend")')
+        self.assertTrue(first.save(self.project))
+        self.assertFalse(first.save(self.project))  # The same again
+        self.assertTrue(os.path.exists(first.path))
+        # Another window does not take the file while the first one runs
+        second = Recovery(folder)
+        self.assertEqual(second.find_lost(), [])
+        # The first window stops without warning
+        first._lock.unlock()
+        (path, info), = second.find_lost()
+        self.assertEqual(path, first.path)
+        self.assertIsNone(info["path"])
+        self.run_command("project = Project()")
+        old, window.recovery = window.recovery, second
+        self.addCleanup(lambda: setattr(window, "recovery", old))
+        window.recover(path, os.path.join(self.folder.name, "bridge.strid"))
+        project = self.project
+        self.assertEqual(list(project.recordings), ["frame"])
+        self.assertEqual(len(project.recordings["frame"].steps), 1)
+        self.assertTrue(project.is_changed)
+        self.assertTrue(project.path.endswith("bridge.strid"))
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(second.find_lost(), [])
+        # Saved projects leave no file
+        self.assertTrue(second.save(project))
+        self.run_command("project.save()")
+        self.assertFalse(second.save(self.project))
+        self.assertFalse(os.path.exists(second.path))
+        second.close()
 
 
 class TestDialogs(WindowTestCase):

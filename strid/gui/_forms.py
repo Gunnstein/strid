@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """Forms for the parameters of preprocessing steps and methods"""
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QSize, QTimer, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
-    QLineEdit, QVBoxLayout, QWidget)
+    QLayout, QLineEdit, QSizePolicy, QVBoxLayout, QWidget)
 
 _HINT = "color: #666666; font-size: 11px;"
 
@@ -11,22 +11,37 @@ _HINT = "color: #666666; font-size: 11px;"
 class Hint(QLabel):
     """A small grey text which explains a field
 
-    The lines are wrapped. The label asks for the height of its lines, since
-    the layouts of forms do not find it by themselves.
+    The lines are wrapped. The label tells the layouts the height of its
+    lines at the width it has, since the layouts of forms do not handle
+    widgets where the height depends on the width.
     """
     def __init__(self, text=""):
         super().__init__(text)
+        self._height = 0
         self.setWordWrap(True)
         self.setStyleSheet(_HINT)
         self.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored,
+                           QSizePolicy.Policy.Fixed)
 
     def _fit(self):
-        if self.isVisible():
-            height = self.heightForWidth(self.width())
-            if height > 0 and height != self.minimumHeight():
-                self.setMinimumHeight(height)
+        height = max(super().heightForWidth(max(self.width(), 120)), 0)
+        if not self.text():
+            height = 0
+        if height != self._height:
+            self._height = height
+            self.updateGeometry()
+
+    def hasHeightForWidth(self):
+        return False
+
+    def sizeHint(self):
+        return QSize(240, self._height)
+
+    def minimumSizeHint(self):
+        return QSize(120, self._height)
 
     def setText(self, text):
         super().setText(text)
@@ -187,6 +202,9 @@ class FormDialog(QDialog):
 
     def _fit(self):
         """Make room for the wrapped lines of the hints"""
+        # The forms do not notice that the hints have got new heights
+        for layout in self.findChildren(QLayout):
+            layout.invalidate()
         self.layout().activate()
         height = self.minimumSizeHint().height()
         if height > self.height() or self.fits_content:

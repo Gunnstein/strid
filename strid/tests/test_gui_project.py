@@ -2,6 +2,8 @@
 """The project of the user interface, which does not need Qt"""
 import json
 import numpy as np
+import contextlib
+import io
 import os
 import scipy.signal
 import subprocess
@@ -698,6 +700,120 @@ class TestCompare(unittest.TestCase):
             project.compare("ssi", "none")
         with self.assertRaises(ProjectError):
             project.add_reference("other", self.exact, self.channels)
+
+
+class TestScript(unittest.TestCase):
+    def test_script(self):
+        """The exported script gives the same modes as the project"""
+        rng = np.random.default_rng(3)
+        frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+        w = np.array([frame.get_natural_frequency(i) for i in range(1, 6)])
+        frame.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
+        fs, f_true = 30., strid.w2f(w)
+        t = np.arange(0., 300., 1/fs)
+        u = rng.normal(size=(frame.n, t.size))
+        y, _, _ = frame.simulate(t, u)
+        y += .05*y.std()*rng.normal(size=y.shape)
+        project = Project()
+        project.add_recording("Frame 1", np.vstack([y, u]), fs)
+        project.set_channels(
+            "Frame 1", ["ch{0}".format(i) for i in range(6, 11)],
+            kind="input")
+        project.set_channel("Frame 1", "ch2", enabled=False)
+        project.add_step("Frame 1", "detrend")
+        project.add_step("Frame 1", "filter", type="bandpass", low=.3,
+                         high=12.)
+        project.add_step("Frame 1", "filter", type="lowpass", high=13.,
+                         zero_phase=False)
+        project.add_step("Frame 1", "cut", start=2., stop=280.)
+        project.add_step("Frame 1", "scale", factor=2., channels=[0, 3])
+        project.add_step("Frame 1", "scale", factor=.5)
+        project.add_step("Frame 1", "resample", new_fs=27.)
+        project.add_step("Frame 1", "detrend", type="constant")
+        project.add_step("Frame 1", "decimate", factor=3)
+        project.set_step("Frame 1", 8, enabled=False)
+        project.add_step("Frame 1", "integrate")
+        project.add_step("Frame 1", "differentiate")
+        project.add_identification(
+            "ssi", "Frame 1", orders=range(10, 31, 2), block_rows=25,
+            references=["ch1", "ch5"])
+        project.add_identification(
+            "data 2", "Frame 1", method="ssi-data", orders=[20, 30])
+        project.add_identification(
+            "psd", "Frame 1", method="plscf-psd", orders=range(5, 16),
+            nfft=1024)
+        project.add_identification(
+            "csi", "Frame 1", method="csi", orders=[20, 24])
+        project.add_identification(
+            "frf", "Frame 1", method="plscf-frf", orders=range(6, 11),
+            nperseg=1024)
+        for name, order in (("ssi", 30), ("data 2", 30), ("psd", 15),
+                            ("csi", 24), ("frf", 10)):
+            project.run(name)
+            for f in f_true[1:4]:
+                project.pick(name, order=order, f=f)
+        project.set_normalization("dof", "ch3")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "session.py")
+            project.save_script(path)
+            self.assertTrue(os.path.exists(
+                os.path.join(folder, "session_data.npz")))
+            with open(path, encoding="utf-8") as fp:
+                text = fp.read()
+            self.assertNotIn("strid.gui", text)
+            self.assertNotIn("project", text)
+            values = {"__file__": path}
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), np.errstate(all="ignore"):
+                exec(compile(text, path, "exec"), values)
+        self.assertIn("Mode 2", output.getvalue())
+        for name, key in (("ssi", "ssi"), ("data 2", "data_2"),
+                          ("psd", "psd"), ("csi", "csi"), ("frf", "frf")):
+            item = project.identifications[name]
+            modes = values[key + "_modes"]
+            self.assertEqual(len(modes), 3)
+            self.assertEqual(values[key + "_names"],
+                             [x.name for x in item.picked])
+            for mode, picked in zip(modes, item.picked):
+                self.assertEqual(mode.eigenvalue, picked.eigenvalue)
+                np.testing.assert_array_equal(
+                    mode.eigenvector,
+                    project.find_shape(name, picked.name)[0])
+
+
+class TestReport(unittest.TestCase):
+    def test_report(self):
+        y, fs, f_true = simulate(100.)
+        project = Project()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "empty.html")
+            project.save_report(path)
+            with open(path, encoding="utf-8") as fp:
+                self.assertIn("There are no recordings", fp.read())
+            project.add_recording("frame <1>", y, fs)
+            project.add_step("frame <1>", "decimate", factor=2)
+            project.add_identification("not run", "frame <1>")
+            project.add_identification("ssi", "frame <1>",
+                                       orders=range(20, 31, 2))
+            project.run("ssi")
+            for f in f_true[:3]:
+                project.pick("ssi", order=30, f=f)
+            project.set_spatial_model(make_spatial_model())
+            project.add_reference(
+                "other", [x.mode for x in
+                          project.identifications["ssi"].picked],
+                ["ch{0}".format(i) for i in range(1, 6)])
+            path = os.path.join(folder, "report.html")
+            project.save_report(path, title="Frame & more")
+            with open(path, encoding="utf-8") as fp:
+                text = fp.read()
+        for part in ("<h1>Frame &amp; more</h1>", "frame &lt;1&gt;",
+                     "Decimate by 2", "The identification is not run",
+                     "<h2>Comparison</h2>", "ssi and other", "MPC [%]",
+                     "strid " + strid.__version__):
+            self.assertIn(part, text)
+        # Time series, singular values, stabilization, shapes and MAC
+        self.assertEqual(text.count("<img "), 5)
 
 
 class TestMethods(unittest.TestCase):

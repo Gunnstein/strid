@@ -14,6 +14,7 @@ def run(argv=None):
         matplotlib.use("QtAgg")
     except ImportError:  # Without a screen
         pass
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     from ._config import Config, find_directory
     from ._icon import set_application_icon
@@ -35,6 +36,8 @@ def run(argv=None):
         window.showMaximized()
     if argv:
         window.open_file(argv[0])
+    else:
+        QTimer.singleShot(200, window.check_recovery)
     code = app.exec()
     log.close()
     return code

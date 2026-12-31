@@ -12,7 +12,7 @@ from . import _readers
 from ._code import Code, format_call, format_path
 from ._forms import (
     FormDialog, ParameterForm, make_hint, parse_number)
-from ._identify import Identification, METHODS
+from ._identify import Identification, METHODS, TOLERANCES
 from ._recording import check_data
 
 _DELIMITERS = (("Detect", None), ("Comma  ,", ","), ("Semicolon  ;", ";"),
@@ -295,6 +295,11 @@ class IdentificationDialog(FormDialog):
             else "Change identification", parent)
         self._project, self._old = project, identification
         defaults = defaults or {}
+        # Limits of the stability which differ from those of strid, in %
+        self._tolerances = {
+            key: value/100 for key, value in (
+                defaults.get("stability") or {}).items()
+            if abs(value/100 - TOLERANCES[key]) > 1e-12}
         self.setMinimumWidth(560)
         old = identification
         top = QWidget()  # A widget, for the height of the wrapped hints
@@ -521,6 +526,9 @@ class IdentificationDialog(FormDialog):
             "project.add_identification", name, item.recording,
             method=method, orders=Code(orders), references=references,
             **changed))
+        if self._old is None and self._tolerances:
+            commands.append(format_call(
+                "project.set_tolerances", name, **self._tolerances))
         if self.run.isChecked():
             commands.append(format_call("gui.run", name))
         return "\n".join(commands)

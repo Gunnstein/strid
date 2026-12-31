@@ -26,8 +26,13 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   with differences in frequency and damping, both shapes on the spatial
   model. The format of the files is described in `modes-format.md`.
 
+- Report as HTML or PDF (`project.save_report`), with the figures inside.
+- The session as a plain Python script (`project.save_script`), which gives
+  exactly the same modes without the user interface.
+- Settings dialog, and recovery of projects which were not saved when the
+  program stopped.
+
 ## Next
 
-5. Recovery, settings, report, exports (CSV, figures, GIF, session script).
 6. Verification against the shear frame and the Hell bridge data.
 7. Guide with pictures, README, changelog. Extras if there is time.

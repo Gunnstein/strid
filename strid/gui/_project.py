@@ -665,6 +665,52 @@ class Project(object):
         except ValueError as error:
             raise ProjectError(str(error)) from None
 
+    def save_script(self, path):
+        """Save the session as a plain Python script
+
+        The script repeats the preprocessing, the identifications and the
+        picking of the modes with numpy, scipy and strid only, and gives
+        the same modes as the project. The raw data of the recordings is
+        saved beside it, as `<name>_data.npz`.
+
+        Arguments
+        ---------
+        path : str
+            Name of the script, e.g. "bridge.py"
+        """
+        from ._script import save_script
+        save_script(self, path)
+        logger.info("Saved the session as the script %s", path)
+
+    def save_report(self, path, title=None, nperseg=2048,
+                    background="Singular values"):
+        """Save a report of the project as one HTML or PDF file
+
+        The report has the data and the preprocessing, each identification
+        with its stabilization diagram, the picked modes with their mode
+        shapes, and the comparisons. The figures are inside the file.
+
+        Arguments
+        ---------
+        path : str
+            The report is written as PDF if it ends with ".pdf", which
+            needs the packages of the user interface, and else as HTML.
+        title : Optional[str]
+            By default the name of the project file
+        nperseg : int
+            Length of the segments of the spectra
+        background : str
+            Behind the stabilization diagrams: "Singular values",
+            "PSD (trace)" or "None"
+        """
+        from ._report import save_report
+        try:
+            save_report(self, path, title=title, nperseg=nperseg,
+                        background=background)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+        logger.info("Saved the report %s", path)
+
     # Mode shapes and the spatial model
 
     def set_normalization(self, method="max", channel=None):
