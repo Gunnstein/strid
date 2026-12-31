@@ -21,9 +21,13 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   file, a pickle (after a warning) or a console variable, animation in 3D
   with the sensors, GIF.
 
+- Comparison: modes from a JSON or CSV file or from another identification,
+  channels matched by name with sign and scale, MAC matrix, paired modes
+  with differences in frequency and damping, both shapes on the spatial
+  model. The format of the files is described in `modes-format.md`.
+
 ## Next
 
-4. Comparison with modes from another source, modes file format.
 5. Recovery, settings, report, exports (CSV, figures, GIF, session script).
 6. Verification against the shear frame and the Hell bridge data.
 7. Guide with pictures, README, changelog. Extras if there is time.

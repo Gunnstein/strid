@@ -121,6 +121,14 @@ def make_menus(window):
     add(menu, "save_shape", "Save &table of the mode shape...",
         "Save the components of the mode shape as CSV",
         window.modes.save_table)
+    add(menu, "load_reference", "Load modes to &compare with...",
+        "Read modes from a JSON or CSV file, e.g. from a finite element "
+        "model, and compare them with the picked modes",
+        window.load_reference, icon="compare")
+    add(menu, "save_picked", "Save &picked modes...",
+        "Save the picked modes of the identification as a JSON or CSV "
+        "file, which other programs and strid.load_modes can read",
+        window.save_modes)
     add(menu, "save_animation", "Save &animation...",
         "Save one period of the vibration as a GIF, or the view as a "
         "picture", window.modes.save_animation)

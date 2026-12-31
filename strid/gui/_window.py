@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """The main window"""
 from ._commands import Commands
+from ._compare_panel import ComparePanel
 from ._config import Config
 from ._config_actions import ConfigActions, LAYOUT_VERSION
 from ._code import Code, format_call, format_path
@@ -68,6 +69,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.data = DataPanel()
         self.stabilization = StabilizationPanel()
         self.modes = ModesPanel()
+        self.compare = ComparePanel()
         self.data.nperseg = self.stabilization.nperseg = (
             settings["spectra"]["nperseg"])
         self.data.segment.setCurrentText(str(self.data.nperseg))
@@ -117,12 +119,15 @@ class MainWindow(ConfigActions, QMainWindow):
                        "Alt+S", self.stabilization.setFocus)
         self._add_dock("Mode shapes", self.modes, right, 1100, "Alt+M",
                        self.modes.setFocus)
+        self._add_dock("Comparison", self.compare, right, 1100, "Alt+C",
+                       self.compare.setFocus)
         self._add_dock("Console", self.console, right, 1100, "Alt+X",
                        self.console.focus)
         self._add_dock("Log", self.log_panel, right, 1100, "Alt+L",
                        self.log_panel.setFocus)
         first, *others = (self.findChild(QDockWidget, name) for name in (
-            "Data", "Stabilization", "Mode shapes", "Console", "Log"))
+            "Data", "Stabilization", "Mode shapes", "Comparison", "Console",
+            "Log"))
         for dock in others:
             self.tabifyDockWidget(first, dock)
         first.raise_()
@@ -154,9 +159,11 @@ class MainWindow(ConfigActions, QMainWindow):
     def _connect(self):
         self.console.command_finished.connect(self._on_command_finished)
         self.console.command_failed.connect(self._on_command_failed)
-        for panel in (self.tree, self.data, self.stabilization, self.modes):
+        for panel in (self.tree, self.data, self.stabilization, self.modes,
+                      self.compare):
             panel.command_requested.connect(self.run_command)
-        for panel in (self.data, self.stabilization, self.modes):
+        for panel in (self.data, self.stabilization, self.modes,
+                      self.compare):
             panel.failed.connect(self.set_notice)
         self.modes.variable_requested.connect(self.choose_spatial_model)
         self.stabilization.mode_selected.connect(
@@ -260,6 +267,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.data.update_content(project)
         self.stabilization.update_content(project)
         self.modes.update_content(project)
+        self.compare.update_content(project)
         self._update_actions()
         self._update_title()
         self._remember_project()
@@ -384,8 +392,27 @@ class MainWindow(ConfigActions, QMainWindow):
         if dialog.exec() and dialog.command:
             self.run_command(dialog.command)
 
+    def load_reference(self):
+        self.show_panel("Comparison")
+        self.compare.load_reference()
+
+    def save_modes(self):
+        """Save the picked modes of the identification which is shown"""
+        name = self.stabilization.identification
+        project = self.project
+        if project is None or name not in project.identifications:
+            self.set_notice("There is no identification with picked modes")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save picked modes", self.config.state["files"]["folder"],
+            "Modes as JSON (*.json);;Modes as CSV (*.csv)")
+        if path:
+            self.run_command(format_call(
+                "project.save_modes", name, Code(format_path(path))))
+
     def save_figure(self):
-        for panel in (self.stabilization, self.modes, self.data):
+        for panel in (self.stabilization, self.modes, self.compare,
+                      self.data):
             if isinstance(panel, FigurePanel) and panel.is_shown:
                 panel.save_figure()
                 return
@@ -471,6 +498,7 @@ class MainWindow(ConfigActions, QMainWindow):
             self._save_layout()
             self.jobs.cancel_all()
             self.modes.view.pause()
+            self.compare.view.pause()
             self.log_panel.stop()
             self.console.stop()
         super().closeEvent(event)

@@ -543,3 +543,54 @@ def draw_complexity(figure, shape, channels, title=""):
                     value.real, value.imag)
                    for name, value in zip(channels, shape)])
     return plot
+
+
+def draw_mac(figure, comparison, title=""):
+    """The MAC matrix between the identified modes and a reference
+
+    The pairs of modes which fit best are marked by frames.
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    comparison : strid.gui.Comparison
+    title : str
+    """
+    from matplotlib.colors import LinearSegmentedColormap
+    from matplotlib.patches import Rectangle
+    figure.clear()
+    mac = comparison.mac
+    if mac.size == 0:
+        return draw_message(figure, "There are no modes to compare")
+    axes = figure.add_subplot()
+    colors = LinearSegmentedColormap.from_list("mac", ["white", "#257de0"])
+    image = axes.imshow(mac, vmin=0., vmax=1., cmap=colors, aspect="auto")
+    rows, columns = mac.shape
+    axes.set_yticks(range(rows))
+    axes.set_yticklabels(comparison.names)
+    axes.set_xticks(range(columns))
+    axes.set_xticklabels(comparison.reference_names,
+                         rotation=90 if columns > 6 else 0)
+    axes.tick_params(colors=TEXT, labelsize=8, length=0)
+    axes.xaxis.tick_top()
+    for spine in axes.spines.values():
+        spine.set_color("#888888")
+    if rows*columns <= 400:
+        for i in range(rows):
+            for j in range(columns):
+                axes.text(j, i, "{0:.2f}".format(mac[i, j]), ha="center",
+                          va="center", fontsize=7 if columns > 10 else 8,
+                          color="white" if mac[i, j] > .6 else TEXT)
+    for i, j in comparison.pairs:
+        axes.add_patch(Rectangle((j - .5, i - .5), 1, 1, fill=False,
+                                 ec=INK, lw=1.6))
+    bar = figure.colorbar(image, ax=axes, fraction=.04, pad=.02)
+    bar.set_label("MAC", color=INK, fontsize=9)
+    bar.ax.tick_params(colors=TEXT, labelsize=8)
+    bar.outline.set_edgecolor("#888888")
+    if title:
+        axes.set_xlabel(title, color=INK, fontsize=9)
+    plot = Plot()
+    plot.table = (["Mode"] + list(comparison.reference_names),
+                  [(name, *row) for name, row in zip(comparison.names, mac)])
+    return plot

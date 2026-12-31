@@ -48,7 +48,7 @@ class Scene(object):
 
     Attributes
     ----------
-    deformation : 2darray or None
+    deformation, overlay : 2darray or None
         Complex displacement of the nodes (n x 3), see `set_shape`
     """
     def __init__(self, points, lines=(), faces=(), sensors=()):
@@ -57,7 +57,7 @@ class Scene(object):
         self.faces = [tuple(int(i) for i in face) for face in faces]
         self.sensors = [(int(i), np.asarray(d, dtype=float), str(name))
                         for i, d, name in sensors]
-        self.deformation = None
+        self.deformation = self.overlay = None
         self._model = None
 
     @classmethod
@@ -138,7 +138,17 @@ class Scene(object):
             return np.zeros(3)
         return (self.points.max(axis=0) + self.points.min(axis=0))/2
 
-    def set_shape(self, shape=None):
+    def _find_deformation(self, shape):
+        shape = np.asarray(shape)
+        if self._model is not None:
+            return np.asarray(self._model.U(shape.astype(complex)))
+        deformation = np.zeros((len(self.points), 3), dtype=complex)
+        for (index, direction, _), i in zip(self.sensors, self._indices):
+            norm = np.linalg.norm(direction)
+            deformation[index] = shape[i]*direction/(norm or 1.)
+        return deformation
+
+    def set_shape(self, shape=None, overlay=None):
         """Deform the scene by a mode shape
 
         Arguments
@@ -147,25 +157,21 @@ class Scene(object):
             Mode shape at the sensors of the spatial model, or for a scene
             from `from_channels` at all the channels. None for no
             deformation.
+        overlay : Optional[1darray]
+            Another mode shape to show together with it, in the same scale
         """
+        self.deformation = self.overlay = None
         if shape is None:
-            self.deformation = None
             return
-        shape = np.asarray(shape)
-        if self._model is not None:
-            deformation = np.asarray(self._model.U(shape.astype(complex)))
-        else:
-            deformation = np.zeros((len(self.points), 3), dtype=complex)
-            for (index, direction, _), i in zip(self.sensors, self._indices):
-                norm = np.linalg.norm(direction)
-                deformation[index] = shape[i]*direction/(norm or 1.)
+        deformation = self._find_deformation(shape)
         largest = np.abs(deformation).max() if deformation.size else 0.
-        if largest > 0:
-            # The largest displacement is a tenth of the size of the model
-            deformation = deformation * (.1*self.size/largest)
-        self.deformation = deformation
+        # The largest displacement is a tenth of the size of the model
+        factor = .1*self.size/largest if largest > 0 else 1.
+        self.deformation = deformation*factor
+        if overlay is not None:
+            self.overlay = self._find_deformation(overlay)*factor
 
-    def find_points(self, phase=0., amplitude=1.):
+    def find_points(self, phase=0., amplitude=1., overlay=False):
         """Coordinates of the nodes at a phase of the vibration
 
         Arguments
@@ -176,8 +182,10 @@ class Scene(object):
         amplitude : float
             Factor on the displacements, where the largest displacement is
             a tenth of the size of the model for 1.
+        overlay : bool
+            Use the other mode shape, see `set_shape`
         """
-        if self.deformation is None:
+        deformation = self.overlay if overlay else self.deformation
+        if deformation is None:
             return self.points
-        return self.points + amplitude*(
-            self.deformation*np.exp(1j*phase)).real
+        return self.points + amplitude*(deformation*np.exp(1j*phase)).real

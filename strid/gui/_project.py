@@ -26,6 +26,7 @@ import time
 import zipfile
 import numpy as np
 import strid
+from ._compare import Reference, compare
 from ._identify import Identification
 from ._preprocess import Step
 from ._readers import read_file
@@ -61,6 +62,8 @@ class Project(object):
     ----------
     recordings : dict[str, Recording]
     identifications : dict[str, Identification]
+    references : dict[str, Reference]
+        Modes from other sources, to compare with
     spatial_model : strid.spatial.SpatialModel or None
         Geometry to show the mode shapes on, see `set_spatial_model`
     sensor_channels : list[str] or None
@@ -76,6 +79,7 @@ class Project(object):
     def __init__(self):
         self.recordings = OrderedDict()
         self.identifications = OrderedDict()
+        self.references = OrderedDict()
         self.spatial_model = None
         self.sensor_channels = None
         self.normalization = {"method": "max", "channel": None}
@@ -506,6 +510,161 @@ class Project(object):
         picked.name = str(new_name)
         self._labels.append("Rename {0} to {1}".format(mode_name, new_name))
 
+    # Modes from other sources, and files with modes
+
+    def save_modes(self, name, path):
+        """Save the picked modes of an identification as JSON or CSV
+
+        The mode shapes are scaled as chosen by `set_normalization`. The
+        file is read by `strid.load_modes`, and by `load_reference`.
+
+        Arguments
+        ---------
+        name : str
+            Name of the identification
+        path : str
+            Name of the file, CSV if it ends with ".csv" and JSON otherwise
+        """
+        item = self._get_identification(name)
+        modes, channels = [], []
+        for picked in item.picked:
+            shape, channels = self.find_shape(item.name, picked.name)
+            modes.append(strid.Mode(picked.eigenvalue, shape))
+        strid.save_modes(path, modes, channels or None,
+                         [picked.name for picked in item.picked])
+        logger.info("Saved %d modes of %s to %s", len(modes), item.name,
+                    path)
+
+    def add_reference(self, name, modes, channels, names=None, source=None):
+        """Add modes from another source, to compare with
+
+        Arguments
+        ---------
+        name : str
+            Name of the reference
+        modes : list[strid.Mode]
+        channels : list[str]
+            Name of each component of the mode shapes. The channels with
+            the same names as in the project are compared, see
+            `set_reference_channel`.
+        names : Optional[list[str]]
+            Name of each mode
+
+        Returns
+        -------
+        Reference
+        """
+        name = str(name)
+        if name in self.references or name in self.identifications:
+            raise ProjectError("There is another reference or "
+                               "identification named {0!r}".format(name))
+        try:
+            reference = Reference(name, modes, channels, names, source)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+        self.references[name] = reference
+        self._labels.append("Add reference {0}".format(name))
+        logger.info("Added reference %s: %d modes, %d channels", name,
+                    len(reference.modes), len(reference.channels))
+        return reference
+
+    def load_reference(self, path, name=None):
+        """Read modes to compare with from a JSON or CSV file
+
+        The formats are described in `strid.save_modes`, and in
+        docs/gui/modes-format.md.
+
+        Arguments
+        ---------
+        path : str
+        name : Optional[str]
+            Name of the reference, by default the name of the file
+        """
+        try:
+            modes, channels, names = strid.load_modes(path)
+        except (OSError, ValueError) as error:
+            raise ProjectError("{0} can not be read as modes: {1}".format(
+                os.path.basename(path), error)) from None
+        if name is None:
+            name = _find_free_name(
+                os.path.splitext(os.path.basename(path))[0],
+                list(self.references) + list(self.identifications))
+        return self.add_reference(name, modes, channels, names,
+                                  os.path.abspath(path))
+
+    def _get_reference(self, name):
+        try:
+            return self.references[name]
+        except KeyError:
+            raise ProjectError(
+                "There is no reference named {0!r}, the references are: "
+                "{1}".format(name, ", ".join(self.references) or "none")
+            ) from None
+
+    def remove_reference(self, name):
+        del self.references[self._get_reference(name).name]
+        self._labels.append("Remove reference {0}".format(name))
+
+    def set_reference_channel(self, name, channel, target=None, sign=None,
+                              scale=None):
+        """Choose how a channel of a reference is compared
+
+        Arguments
+        ---------
+        name : str
+            Name of the reference
+        channel : str
+            Name of the channel in the reference
+        target : Optional[str]
+            Name of the channel of the project it belongs to, "" to leave
+            it out of the comparison
+        sign : Optional[int]
+            -1 if the sensor points the other way, else 1
+        scale : Optional[float]
+            Factor on the components of the reference
+        """
+        try:
+            self._get_reference(name).set_channel(
+                channel, target, sign, scale)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+        self._labels.append("Change the channels of {0}".format(name))
+
+    def compare(self, name, reference, min_mac=0.):
+        """Compare the picked modes of an identification with other modes
+
+        Arguments
+        ---------
+        name : str
+            Name of the identification
+        reference : str
+            Name of a reference, or of another identification
+        min_mac : float
+            Modes are not paired below this MAC
+
+        Returns
+        -------
+        Comparison
+            With the MAC matrix `mac`, the paired modes `pairs` and the
+            table `rows` with the differences in frequency and damping
+        """
+        item = self._get_identification(name)
+        if reference in self.identifications:
+            other = self.identifications[reference]
+            channels = list(other.result.channels) if other.result else []
+            other = Reference(
+                other.name, [x.mode for x in other.picked], channels,
+                [x.name for x in other.picked])
+        else:
+            other = self._get_reference(reference)
+        channels = list(item.result.channels) if item.result else []
+        try:
+            return compare([x.mode for x in item.picked],
+                           [x.name for x in item.picked], channels, other,
+                           min_mac)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+
     # Mode shapes and the spatial model
 
     def set_normalization(self, method="max", channel=None):
@@ -664,23 +823,41 @@ class Project(object):
             The scaled mode shape, in the order of the sensors of the
             spatial model. It is given to `spatial_model.U`.
         """
+        shape, channels = self.find_shape(name, mode_name)
+        return self.to_sensors(shape, channels)
+
+    def to_sensors(self, shape, channels):
+        """A mode shape at the sensors of the spatial model
+
+        Arguments
+        ---------
+        shape : 1darray
+            Mode shape
+        channels : list[str]
+            Name of the channel of each component
+
+        Returns
+        -------
+        1darray
+            The components in the order of the sensors of the model
+        """
         if self.spatial_model is None:
             raise ProjectError("There is no spatial model")
-        shape, channels = self.find_shape(name, mode_name)
         count = len(self.spatial_model.sensors)
         if self.sensor_channels is None:
             if len(channels) != count:
                 raise ProjectError(
-                    "The spatial model has {0} sensors, but the modes of "
-                    "{1} have {2} channels. Choose the channel of each "
-                    "sensor.".format(count, name, len(channels)))
-            return shape
+                    "The spatial model has {0} sensors, but the modes have "
+                    "{1} channels. Choose the channel of each sensor."
+                    .format(count, len(channels)))
+            return np.asarray(shape)
         missing = [x for x in self.sensor_channels if x not in channels]
         if missing:
             raise ProjectError(
                 "The channels {0} of the sensors are not among the "
-                "channels of {1}".format(", ".join(missing), name))
-        return shape[[channels.index(x) for x in self.sensor_channels]]
+                "channels of the modes".format(", ".join(missing)))
+        return np.asarray(shape)[
+            [channels.index(x) for x in self.sensor_channels]]
 
     # The description of the project, for the file and the history
 
@@ -695,6 +872,7 @@ class Project(object):
             ("identifications", [
                 item.to_dict(arrays, "identifications/{0}/".format(i))
                 for i, item in enumerate(self.identifications.values())]),
+            ("references", [x.to_dict() for x in self.references.values()]),
             ("normalization", self.normalization),
             ("spatial_model", self._describe_spatial_model()),
             ("sensor_channels", self.sensor_channels),
@@ -718,6 +896,9 @@ class Project(object):
         self.identifications = OrderedDict(
             (x["name"], Identification.from_dict(x, arrays))
             for x in content["identifications"])
+        self.references = OrderedDict(
+            (x["name"], Reference.from_dict(x))
+            for x in content.get("references", []))
         self.normalization = dict(content.get(
             "normalization", {"method": "max", "channel": None}))
         self.sensor_channels = content.get("sensor_channels")

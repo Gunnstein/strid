@@ -10,6 +10,7 @@ from ._scene import project_points
 
 VIEWS = {"Isometric": (-60., 25.), "From the front (xz)": (-90., 0.),
          "From the side (yz)": (0., 0.), "From above (xy)": (-90., 90.)}
+OVERLAY = "#257de0"  # Color of the second mode shape
 FRAMES = 40  # Of one period of the animation
 INTERVAL = 40  # Milliseconds between the frames
 
@@ -44,6 +45,7 @@ class ModelView(QWidget):
         self.phase, self.amplitude = 0., 1.
         self.show_sensors = self.show_undeformed = True
         self.show_names = True
+        self.labels = "Identified", "Reference"  # With two mode shapes
         self.azimuth, self.elevation = VIEWS["Isometric"]
         self.zoom, self.pan = 1., np.zeros(2)
         self._press = None
@@ -166,6 +168,18 @@ class ModelView(QWidget):
             painter.drawPolygon(QPolygonF(
                 [QPointF(*moved[i]) for i in face]))
         painter.setBrush(Qt.BrushStyle.NoBrush)
+        if scene.overlay is not None:
+            other, _ = self._to_screen(
+                scene.find_points(self.phase, self.amplitude, True))
+            pen = QPen(QColor(OVERLAY), 1.6)
+            self._draw_lines(painter, other, pen)
+            if len(scene.lines) == 0 or len(scene.points) <= 400:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(OVERLAY))
+                for x, y in other:
+                    painter.drawEllipse(QPointF(x, y), 2.5, 2.5)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+            self._draw_legend(painter)
         self._draw_lines(painter, moved, QPen(QColor(INK), 1.6))
         if len(scene.lines) == 0 or len(scene.points) <= 400:
             painter.setPen(Qt.PenStyle.NoPen)
@@ -177,6 +191,16 @@ class ModelView(QWidget):
             self._draw_sensors(painter, moved)
         self._draw_axes(painter)
         painter.end()
+
+    def _draw_legend(self, painter):
+        painter.setFont(self.font())
+        for row, (color, text) in enumerate((
+                (INK, self.labels[0]), (OVERLAY, self.labels[1]))):
+            y = 18. + 18*row
+            painter.setPen(QPen(QColor(color), 2.))
+            painter.drawLine(QPointF(12., y), QPointF(36., y))
+            painter.setPen(QColor(TEXT))
+            painter.drawText(QPointF(42., y + 4), text)
 
     def _draw_lines(self, painter, xy, pen):
         painter.setPen(pen)

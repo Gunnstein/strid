@@ -556,6 +556,150 @@ class TestShapes(unittest.TestCase):
             moved, np.array([[.5, 0., 0.], [-1., 0., 0.]])*.1*scene.size)
 
 
+class TestCompare(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.y, cls.fs, cls.f_true = simulate(200.)
+        frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+        cls.shapes = [frame.get_mode_shape(i) for i in range(1, 6)]
+
+    def setUp(self):
+        project = self.project = Project()
+        project.add_recording("frame", self.y, self.fs)
+        project.add_identification("ssi", "frame", orders=range(20, 31, 2))
+        project.run("ssi")
+        for f in self.f_true[:4]:
+            project.pick("ssi", order=30, f=f)
+        project.record()
+        # The exact modes, without damping and in another order
+        self.exact = [strid.Mode(2j*np.pi*f, shape) for f, shape in zip(
+            self.f_true[::-1], self.shapes[::-1])]
+        self.channels = ["ch{0}".format(i) for i in range(1, 6)]
+
+    def test_compare(self):
+        project = self.project
+        project.add_reference("exact", self.exact, self.channels,
+                              ["E5", "E4", "E3", "E2", "E1"])
+        result = project.compare("ssi", "exact")
+        self.assertEqual(result.mac.shape, (4, 5))
+        self.assertEqual(result.pairs, [(0, 4), (1, 3), (2, 2), (3, 1)])
+        picked = project.identifications["ssi"].picked
+        for i, j in result.pairs:
+            self.assertAlmostEqual(result.mac[i, j], strid.
+                                   modal_assurance_criterion(
+                picked[i].eigenvector, self.exact[j].eigenvector))
+            self.assertGreater(result.mac[i, j], .98)
+        row = result.rows[0]
+        self.assertEqual(row[0], "Mode 1")
+        self.assertEqual(row[2], "E1")
+        self.assertAlmostEqual(row[1], picked[0].f)
+        self.assertAlmostEqual(row[3], self.f_true[0])
+        self.assertAlmostEqual(
+            row[4], 100*(picked[0].f - self.f_true[0])/self.f_true[0])
+        self.assertLess(abs(row[4]), 2.)
+        self.assertAlmostEqual(row[5], 100*picked[0].xi)
+        self.assertIsNone(row[6])
+        self.assertIsNone(row[7])
+        # The reference scaled to the identified mode
+        scaled = result.find_scaled_reference(0, 4)
+        np.testing.assert_allclose(scaled, result.shapes[0], atol=.1*np.abs(
+            result.shapes[0]).max())
+        self.assertEqual(project.compare("ssi", "exact", 2.).pairs, [])
+
+    def test_channels(self):
+        project = self.project
+        # Other names, one sensor the other way and in another unit
+        names = ["a", "b", "c", "d", "e"]
+        modes = [strid.Mode(m.eigenvalue, m.eigenvector*[1, -1, 1, 1, 1000.])
+                 for m in self.exact]
+        project.add_reference("exact", modes, names)
+        with self.assertRaises(ProjectError):
+            project.compare("ssi", "exact")
+        for name, target in zip(names, self.channels):
+            project.set_reference_channel("exact", name, target)
+        self.assertLess(project.compare("ssi", "exact").mac.max(), .9)
+        project.set_reference_channel("exact", "b", sign=-1)
+        project.set_reference_channel("exact", "e", scale=.001)
+        result = project.compare("ssi", "exact")
+        self.assertEqual(result.pairs, [(0, 4), (1, 3), (2, 2), (3, 1)])
+        self.assertGreater(min(result.mac[i, j] for i, j in result.pairs),
+                           .98)
+        # Without one of the channels
+        project.set_reference_channel("exact", "c", "")
+        result = project.compare("ssi", "exact")
+        self.assertEqual(result.channels, [
+            ("ch1", "a"), ("ch2", "b"), ("ch4", "d"), ("ch5", "e")])
+        self.assertEqual(result.shapes.shape, (4, 4))
+        with self.assertRaises(ProjectError):
+            project.set_reference_channel("exact", "x", "ch1")
+        with self.assertRaises(ProjectError):
+            project.set_reference_channel("exact", "a", sign=2)
+        project.set_reference_channel("exact", "a", "ch2")
+        with self.assertRaises(ProjectError):
+            project.compare("ssi", "exact")
+
+    def test_files_and_history(self):
+        project = self.project
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("exact.json", "exact.csv"):
+                path = os.path.join(folder, name)
+                strid.save_modes(path, self.exact, self.channels)
+                reference = project.load_reference(path)
+                self.assertEqual(reference.name, name.split(".")[0] + (
+                    "-2" if name.endswith("csv") else ""))
+                np.testing.assert_allclose(
+                    [m.f for m in reference.modes], self.f_true[::-1])
+            project.record()
+            self.assertEqual(project.undo_label,
+                             "Add reference exact and 1 more")
+            project.set_reference_channel("exact", "ch1", sign=-1)
+            path = os.path.join(folder, "a.strid")
+            project.save(path)
+            other = Project.open(path)
+            self.assertEqual(list(other.references), ["exact", "exact-2"])
+            self.assertEqual(other.references["exact"].mapping["ch1"]["sign"],
+                             -1)
+            np.testing.assert_allclose(
+                other.compare("ssi", "exact").mac,
+                project.compare("ssi", "exact").mac)
+            project.undo()
+            self.assertEqual(
+                project.references["exact"].mapping["ch1"]["sign"], 1)
+            project.remove_reference("exact-2")
+            self.assertEqual(list(project.references), ["exact"])
+            with self.assertRaises(ProjectError):
+                project.load_reference(path)
+            # The picked modes are saved with their scaled shapes
+            path = os.path.join(folder, "picked.csv")
+            project.save_modes("ssi", path)
+            modes, channels, names = strid.load_modes(path)
+            self.assertEqual(channels, self.channels)
+            self.assertEqual(names, ["Mode 1", "Mode 2", "Mode 3", "Mode 4"])
+            picked = project.identifications["ssi"].picked
+            np.testing.assert_allclose([m.f for m in modes],
+                                       [m.f for m in picked])
+            np.testing.assert_allclose([m.xi for m in modes],
+                                       [m.xi for m in picked])
+            np.testing.assert_allclose(
+                modes[1].eigenvector, project.find_shape("ssi", "Mode 2")[0])
+
+    def test_two_identifications(self):
+        project = self.project
+        project.add_identification("other", "frame", method="ssi-data",
+                                   orders=range(20, 31, 2), block_rows=15)
+        project.run("other")
+        for f in self.f_true[:3]:
+            project.pick("other", order=30, f=f)
+        result = project.compare("ssi", "other")
+        self.assertEqual(result.pairs, [(0, 0), (1, 1), (2, 2)])
+        self.assertGreater(min(result.mac[i, i] for i in range(3)), .99)
+        self.assertIsNotNone(result.rows[0][7])
+        with self.assertRaises(ProjectError):
+            project.compare("ssi", "none")
+        with self.assertRaises(ProjectError):
+            project.add_reference("other", self.exact, self.channels)
+
+
 class TestMethods(unittest.TestCase):
     """Each method gives the same modes as strid in a plain script"""
     @classmethod

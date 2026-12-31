@@ -333,6 +333,76 @@ class TestModeShapes(WindowTestCase):
         window.set_notice("")
 
 
+class TestComparison(WindowTestCase):
+    def test_comparison(self):
+        import strid
+        from strid.gui._compare_panel import ReferenceChannelDialog
+        from .test_gui_project import make_spatial_model
+        window, panel = self.window, self.window.compare
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(20, 31, 2))')
+        self.run_command('project.run("ssi")')
+        for f in self.f_true[:3]:
+            self.run_command('project.pick("ssi", order=30, f={0})'.format(f))
+        window.show_panel("Comparison")
+        self.process()
+        self.assertIsNone(panel.comparison)
+        # Modes of a model, with other names of the channels
+        frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+        modes = [strid.Mode(2j*np.pi*f, frame.get_mode_shape(i+1))
+                 for i, f in enumerate(self.f_true)]
+        path = os.path.join(self.folder.name, "model.csv")
+        strid.save_modes(path, modes, ["ch1", "ch2", "ch3", "x4", "x5"])
+        panel.load_reference(path)
+        self.process()
+        self.assertEqual(panel.reference, "model")
+        self.assertEqual(panel.comparison.mac.shape, (3, 5))
+        self.assertEqual(len(panel.comparison.channels), 3)
+        self.assertEqual(panel.table.rowCount(), 3)
+        dialog = ReferenceChannelDialog(
+            self.project.references["model"],
+            ["ch{0}".format(i) for i in range(1, 6)])
+        self.assertEqual(dialog._rows[3][1].currentText(), "(not compared)")
+        dialog._rows[3][1].setCurrentText("ch4")
+        dialog._rows[4][1].setCurrentText("ch5")
+        dialog._rows[4][2].setCurrentIndex(1)
+        dialog.accept()
+        self.assertEqual(dialog.command, "\n".join([
+            "project.set_reference_channel('model', 'x4', target='ch4')",
+            "project.set_reference_channel('model', 'x5', sign=-1, "
+            "target='ch5')"]))
+        self.run_command(dialog.command)
+        self.assertEqual(len(panel.comparison.channels), 5)
+        self.assertLess(panel.comparison.mac[0, 0], .9)
+        self.run_command(
+            "project.set_reference_channel('model', 'x5', sign=1)")
+        comparison = panel.comparison
+        self.assertEqual(comparison.pairs, [(0, 0), (1, 1), (2, 2)])
+        self.assertGreater(comparison.mac[2, 2], .95)
+        self.assertEqual(panel.table.item(1, 2).text(), "Mode 2")
+        self.assertAlmostEqual(float(panel.table.item(1, 8).text()),
+                               comparison.mac[1, 1], 3)
+        self.assertEqual(panel.table.item(1, 6).text(), "")
+        # The pair of modes on the spatial model
+        self.assertIsNone(panel.view.scene)
+        window.shell.user_ns["model"] = make_spatial_model()
+        self.run_command("project.set_spatial_model(model)")
+        panel.table.selectRow(1)
+        self.process()
+        scene = panel.view.scene
+        self.assertIsNotNone(scene.overlay)
+        np.testing.assert_allclose(
+            scene.overlay, scene.deformation,
+            atol=.25*np.abs(scene.deformation).max())
+        self.assertEqual(panel.view.labels,
+                         ("ssi: Mode 2", "model: Mode 2"))
+        panel.remove_reference()
+        self.process()
+        self.assertIsNone(panel.comparison)
+        self.assertEqual(self.project.references, {})
+
+
 class TestDialogs(WindowTestCase):
     def test_import_dialog(self):
         from strid.gui._dialogs import ImportDialog
