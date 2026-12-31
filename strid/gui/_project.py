@@ -681,7 +681,7 @@ class Project(object):
         item = self._get_identification(name)
         for key, value in (("f", f), ("xi", xi), ("mac", mac)):
             if value is not None:
-                if not value > 0:
+                if not 0 < value < float("inf"):
                     raise ProjectError("The tolerances must be positive")
                 item.tolerances[key] = float(value)
         self._labels.append("Change the stability criteria of {0}".format(

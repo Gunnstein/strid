@@ -250,6 +250,60 @@ class TestProject(unittest.TestCase):
         self.base.save_copy(path)
         self.project = Project.open(path)
 
+    def test_wrong_values(self):
+        """Values which can not be used give a message, not a result"""
+        project = self.project
+        nan, inf = float("nan"), float("inf")
+        for function, arguments, values, text in (
+                (project.add_recording, ("a", self.y, inf), {}, "positive"),
+                (project.add_recording, ("a", self.y, nan), {}, "positive"),
+                (project.set_channel, ("frame", 0), dict(
+                    position=[nan, 0, 0]), "three values"),
+                (project.set_channel, ("frame", 0), dict(
+                    direction=[0, 0, 0]), "can not be zero"),
+                (project.set_channel, ("frame", 0), dict(name=" "),
+                 "needs a name"),
+                (project.add_identification, ("b", "frame"), dict(
+                    orders=[2.5]), "whole numbers"),
+                (project.add_identification, ("b", "frame"), dict(
+                    orders=[nan]), "whole numbers"),
+                (project.set_tolerances, ("ssi",), dict(mac=inf),
+                 "positive"),
+                (project.pick, ("ssi",), dict(order=6, f=nan),
+                 "must be a number")):
+            with self.assertRaises(ValueError, msg=text) as raised:
+                function(*arguments, **values)
+            self.assertIn(text, str(raised.exception))
+        self.assertEqual(self.project.identifications["ssi"].picked, [])
+        # A step is checked when the data is processed
+        recording = project.recordings["frame"]
+        for kind, values, text in (
+                ("filter", dict(type="lowpass", high=nan), "cut-off"),
+                ("filter", dict(type="lowpass", high=3., order=0),
+                 "1 or larger"),
+                ("filter", dict(type="lowpass", high=3., order=2.5),
+                 "whole number"),
+                ("decimate", dict(factor=2.5), "whole number"),
+                ("resample", dict(new_fs=inf), "positive"),
+                ("cut", dict(start=nan), "must be numbers"),
+                ("scale", dict(factor=nan), "must be a number"),
+                ("scale", dict(factor=2., channels=[99]), "from 0 to 4")):
+            project.add_step("frame", kind, **values)
+            with self.assertRaises(ValueError, msg=kind) as raised:
+                recording.process()
+            self.assertIn(text, str(raised.exception))
+            project.remove_step("frame", len(recording.steps) - 1)
+        recording.process()
+        # The block rows of a subspace method
+        for rows, text in ((0, "1 or larger"), (2.5, "whole number"),
+                           (10**6, "need more than 2000000 samples")):
+            project.add_identification(
+                "b", "frame", orders=[2, 4], block_rows=rows)
+            with self.assertRaises(ValueError) as raised:
+                project.run("b")
+            self.assertIn(text, str(raised.exception))
+            project.remove_identification("b")
+
     def test_same_as_script(self):
         y = scipy.signal.detrend(self.y)
         ssi = strid.CovarianceDrivenStochasticSID(y, self.fs)

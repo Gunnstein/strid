@@ -337,6 +337,13 @@ class Identification(object):
             raise ValueError(
                 "The method {0!r} has no parameter {1!r}, it has: {2}".format(
                     method, sorted(unknown)[0], ", ".join(defaults)))
+        orders = list(orders)
+        try:
+            if any(int(order) != order for order in orders):
+                raise ValueError
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                "The model orders must be whole numbers") from None
         orders = sorted(set(int(order) for order in orders))
         if not orders or orders[0] < 1:
             raise ValueError("Give one or more model orders, from 1 and up")
@@ -428,6 +435,17 @@ class Identification(object):
                 "The data has missing values, cut the recording or switch "
                 "off the channels")
         references = recording.find_references(self.references)
+        if "block_rows" in self.parameters:
+            rows = self.parameters["block_rows"]
+            if rows != int(rows) or rows < 1:
+                raise ValueError(
+                    "The number of block rows must be a whole number, 1 or "
+                    "larger")
+            if 2*rows >= y.shape[1]:
+                raise ValueError(
+                    "{0} block rows need more than {1} samples, the "
+                    "recording has {2} after the preprocessing".format(
+                        int(rows), 2*int(rows), y.shape[1]))
         _, find_modes = make_estimator(
             self.method, y, fs, u, references, **self.parameters)
         num_references = len(outputs) if references is None else len(
@@ -489,6 +507,9 @@ class Identification(object):
         if order not in modes or not modes[order]:
             raise ValueError("There are no poles of order {0} in {1!r}".format(
                 order, self.name))
+        if not np.isfinite(f):
+            raise ValueError("The frequency must be a number, not {0!r}"
+                             .format(f))
         return min(modes[order], key=lambda mode: abs(mode.f - f))
 
     def find_picked(self, mode):

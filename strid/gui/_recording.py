@@ -40,9 +40,13 @@ class Channel(object):
         if kind not in KINDS:
             raise ValueError('The kind of a channel is "output" or "input"')
         self.name, self.unit, self.kind = str(name), str(unit), kind
+        if not self.name.strip():
+            raise ValueError("A channel needs a name")
         self.reference, self.enabled = bool(reference), bool(enabled)
         self.position = _to_vector(position)
         self.direction = _to_vector(direction)
+        if self.direction is not None and not any(self.direction):
+            raise ValueError("The direction of a sensor can not be zero")
 
     def __repr__(self):
         return "Channel({0!r}, {1})".format(self.name, self.kind)
@@ -61,7 +65,7 @@ def _to_vector(value):
     if value is None:
         return None
     value = [float(x) for x in value]
-    if len(value) != 3:
+    if len(value) != 3 or not np.isfinite(value).all():
         raise ValueError("A position or direction has three values, x, y "
                          "and z")
     return value
@@ -178,7 +182,7 @@ class Recording(object):
         if data.ndim != 2:
             raise ValueError("The data must be a 2D array with one row for "
                              "each channel")
-        if not fs > 0:
+        if not 0 < fs < np.inf:
             raise ValueError("The sampling rate must be positive")
         data.flags.writeable = False
         self.name, self.data, self.fs = str(name), data, float(fs)

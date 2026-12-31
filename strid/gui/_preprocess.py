@@ -40,6 +40,17 @@ class Parameter(object):
         self.doc, self.choices, self.optional = doc, choices, optional
 
 
+def _to_whole(value, name):
+    """A whole number, or a ValueError with a message for the user"""
+    try:
+        if int(value) == value:
+            return int(value)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise ValueError("{0} must be a whole number, not {1!r}".format(
+        name, value))
+
+
 def _detrend(y, fs, type="linear"):
     return scipy.signal.detrend(y, axis=1, type=type), fs
 
@@ -58,10 +69,13 @@ def _find_sos(fs, type, order, low, high):
                 "A {0} filter needs a lower and an upper cut-off frequency, "
                 "with the lower first".format(type))
         cutoff = (low, high)
-    if not 0 < np.max(cutoff) < nyquist or np.min(cutoff) <= 0:
+    if not 0 < np.max(cutoff) < nyquist or not np.min(cutoff) > 0:
         raise ValueError(
             "The cut-off frequencies must be between 0 and half of the "
             "sampling rate, {0:g} Hz".format(nyquist))
+    order = _to_whole(order, "The order of the filter")
+    if order < 1:
+        raise ValueError("The order of the filter must be 1 or larger")
     return scipy.signal.butter(order, cutoff, btype=type, fs=fs, output="sos")
 
 
@@ -74,7 +88,7 @@ def _filter(y, fs, type="lowpass", order=4, low=None, high=None,
 
 
 def _decimate(y, fs, factor=2):
-    factor = int(factor)
+    factor = _to_whole(factor, "The factor")
     if factor < 1:
         raise ValueError("The factor must be 1 or larger")
     if factor == 1:
@@ -89,13 +103,15 @@ def find_resample_ratio(fs, new_fs):
 
 
 def _resample(y, fs, new_fs=100.):
-    if new_fs <= 0:
+    if not 0 < new_fs < np.inf:
         raise ValueError("The new sampling rate must be positive")
     up, down = find_resample_ratio(fs, new_fs)
     return scipy.signal.resample_poly(y, up, down, axis=1), fs*up/down
 
 
 def _cut(y, fs, start=0., stop=None):
+    if not np.isfinite(start) or not (stop is None or np.isfinite(stop)):
+        raise ValueError("The start and the stop of the cut must be numbers")
     i = max(int(round(start*fs)), 0)
     j = y.shape[1] if stop is None else int(round(stop*fs))
     if j - i < 2:
@@ -104,10 +120,18 @@ def _cut(y, fs, start=0., stop=None):
 
 
 def _scale(y, fs, factor=1., channels=None):
+    if not np.isfinite(factor):
+        raise ValueError("The factor must be a number, not {0!r}".format(
+            factor))
     if channels is None:
         return y*factor, fs
     y = np.array(y, dtype=float)
-    y[list(channels)] *= factor
+    channels = [_to_whole(c, "The number of a channel") for c in channels]
+    if any(not 0 <= c < len(y) for c in channels):
+        raise ValueError(
+            "The numbers of the channels must be from 0 to {0}".format(
+                len(y) - 1))
+    y[channels] *= factor
     return y, fs
 
 
