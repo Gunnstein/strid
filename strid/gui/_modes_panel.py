@@ -71,6 +71,9 @@ class SensorDialog(FormDialog):
             box.setCurrentText(name)
             self.table.setCellWidget(row, 2, box)
             self._boxes.append(box)
+        # Room for the sensors, up to a height which fits on a screen
+        self.table.setMinimumHeight(
+            32 + 24*min(max(len(model.sensors), 3), 16))
         self.form.addWidget(self.table, 1)
         self._channels = channels
 

@@ -133,7 +133,7 @@ class ParameterForm(QWidget):
                         value) if isinstance(value, float) else str(value)
                 field = QLineEdit(text)
                 if p.optional:
-                    field.setPlaceholderText("None")
+                    field.setPlaceholderText("(empty)")
             field.setToolTip(p.doc)
             self._fields[p.name] = field
             layout.addRow(p.label, field)
