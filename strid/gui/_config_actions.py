@@ -5,7 +5,7 @@ from PySide6.QtCore import QByteArray
 import os
 
 # Change it when the panels are changed, a saved layout is then not used
-LAYOUT_VERSION = 1
+LAYOUT_VERSION = 2  # Raised when the panels are changed
 
 
 class ConfigActions(object):

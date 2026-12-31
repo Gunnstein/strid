@@ -4,7 +4,7 @@ from collections import OrderedDict
 import numpy as np
 import strid
 
-__all__ = ["Comparison", "Reference", "compare"]
+__all__ = ["Comparison", "Reference", "Tracking", "compare"]
 
 
 class Reference(object):
@@ -237,3 +237,86 @@ def compare(modes, names, channels, reference, min_mac=0.):
         [m.xi for m in modes], [m.f for m in reference.modes],
         [m.xi for m in reference.modes], [x[:2] for x in pairs], shapes,
         reference_shapes, min_mac)
+
+
+class Tracking(object):
+    """The modes with the same names in several identifications
+
+    Used to follow the modes of a structure through many recordings, e.g.
+    over time or temperature.
+
+    Attributes
+    ----------
+    names : list[str]
+        Names of the identifications, in the order of the project
+    labels : list[str]
+        The names of the recordings of the identifications, or the names
+        of the identifications if some of them have the same recording
+    modes : list[str]
+        Names of the modes, sorted by their mean frequency
+    f, xi : 2darray
+        Natural frequency (Hz) and damping ratio of each mode (row) in
+        each identification (column), NaN where it is not picked
+    mac : 2darray
+        MAC with the same mode of the first identification which has it,
+        at the channels they share. NaN where it can not be found.
+    """
+    def __init__(self, identifications):
+        self.names = [item.name for item in identifications]
+        recordings = [item.recording for item in identifications]
+        self.labels = (recordings if len(set(recordings)) == len(recordings)
+                       else list(self.names))
+        names = []
+        for item in identifications:
+            names += [x.name for x in item.picked if x.name not in names]
+        shape = len(names), len(identifications)
+        f, xi, mac = (np.full(shape, np.nan) for _ in range(3))
+        first = {}
+        for column, item in enumerate(identifications):
+            channels = list(item.result.channels) if item.result else []
+            for picked in item.picked:
+                row = names.index(picked.name)
+                f[row, column], xi[row, column] = picked.f, picked.xi
+                if row not in first:
+                    first[row] = picked.eigenvector, channels
+                u, others = first[row]
+                common = [x for x in channels if x in others]
+                if common and len(u) == len(others) and len(
+                        picked.eigenvector) == len(channels):
+                    with np.errstate(divide="ignore", invalid="ignore"):
+                        mac[row, column] = strid.modal_assurance_criterion(
+                            np.asarray(u)[[others.index(x) for x in common]],
+                            np.asarray(picked.eigenvector)[
+                                [channels.index(x) for x in common]])
+        with np.errstate(invalid="ignore"):
+            order = np.argsort(np.nanmean(f, axis=1)) if len(names) else []
+        self.modes = [names[i] for i in order]
+        self.f, self.xi, self.mac = f[order], xi[order], mac[order]
+
+    @property
+    def table(self):
+        """Headers and rows: one row for each mode in each identification"""
+        rows = []
+        for i, mode in enumerate(self.modes):
+            for j, name in enumerate(self.names):
+                if np.isfinite(self.f[i, j]):
+                    rows.append((mode, name, self.f[i, j], 100*self.xi[i, j],
+                                 self.mac[i, j]))
+        return ["Mode", "Identification", "f [Hz]", "xi [%]", "MAC"], rows
+
+    @property
+    def summary(self):
+        """Headers and rows: one row for each mode
+
+        Number of identifications where the mode is picked, the mean,
+        lowest and highest frequency (Hz), the standard deviation of the
+        frequency (%) and the mean damping ratio (%).
+        """
+        rows = []
+        for i, mode in enumerate(self.modes):
+            f = self.f[i][np.isfinite(self.f[i])]
+            xi = self.xi[i][np.isfinite(self.xi[i])]
+            rows.append((mode, len(f), f.mean(), f.min(), f.max(),
+                         100*f.std()/f.mean(), 100*xi.mean()))
+        return ["Mode", "Count", "Mean f [Hz]", "Lowest f [Hz]",
+                "Highest f [Hz]", "Std. f [%]", "Mean xi [%]"], rows

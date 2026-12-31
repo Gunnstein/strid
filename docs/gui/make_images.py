@@ -191,6 +191,32 @@ def main():
     dialog.reject()
 
     window.project.save_report(os.path.join(work.name, "report.html"))
+
+    # The same frame, which gets softer from day to day
+    run("project = Project()")
+    for day, stiffness in enumerate((1e6, .99e6, .97e6, .94e6, .90e6, .85e6)):
+        frame = strid.utils.ShearFrame(5, 1e3, stiffness)
+        w = [frame.get_natural_frequency(i) for i in (1, 5)]
+        frame.set_rayleigh_damping_matrix(w, [.02, .02])
+        rng = np.random.default_rng(day)
+        time = np.arange(0., 600., 1/fs)
+        window.shell.user_ns["y"] = frame.simulate(
+            time, rng.normal(size=(5, time.size)))[0]
+        run('project.add_recording("day {0}", y, {1})'.format(day + 1, fs))
+    run('project.add_identification("ssi", "day 1", orders=range(10, 41, 2),'
+        ' block_rows=30)')
+    run('project.run("ssi")')
+    run('project.pick_suggested("ssi")')
+    run('project.copy_identification("ssi")')
+    run("gui.run(); gui.wait()")
+    run('project.pick_same("ssi")')
+    window.show_panel("Tracking")
+    process()
+    window.tracking.quantity.setCurrentText("Change of frequency")
+    process()
+    window.tracking.canvas.draw()
+    save(window, "tracking")
+
     window._confirm = lambda action: True
     window.close()
     process()

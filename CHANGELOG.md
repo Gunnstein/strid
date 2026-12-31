@@ -19,6 +19,11 @@
     `strid.spatial.SpatialModel`.
   - Comparison with modes from another source: MAC matrix, paired modes and
     differences in frequency and damping.
+  - Suggestions of modes from groups of stable poles, which the user
+    approves.
+  - Many recordings: the same identification for all of them, the picked
+    modes found again in the others, and the modes followed from
+    recording to recording.
   - Project file in an open, versioned format without pickle, undo and
     redo, recovery, report as HTML or PDF, and the session as a plain
     Python script which gives the same numbers.
@@ -31,6 +36,9 @@
   component, to unit length, to be as real as possible or by one component.
 - `strid.save_modes` and `strid.load_modes`: modes as JSON or CSV files,
   see [Files with modes](docs/gui/modes-format.md).
+- `strid.find_mode_clusters` and `strid.find_cluster_mode`: the stable
+  poles of many model orders grouped by frequency and mode shape, to
+  suggest the physical modes.
 - `SpatialModel.save`, `SpatialModel.load`, `to_dict` and `from_dict`: a
   spatial model as a JSON file, which is safe to share (a pickle can run
   code when it is opened).

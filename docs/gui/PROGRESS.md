@@ -39,7 +39,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Guide with pictures (`guide.md`, pictures made by `make_images.py`), the
   formats of the files, README and changelog.
 
+- Suggestions of modes by clustering of the stable poles
+  (`strid.find_mode_clusters`), which the user approves in a dialog.
+- Many recordings: `copy_identification`, `pick_same`, `track_modes` and
+  the panel Tracking.
+
 ## Next
 
-Extras: suggestions of modes by clustering, the same identification for
-many recordings, tracking of modes over time, damping from free decay.
+Damping from free decay, and more of what is found by using the program.

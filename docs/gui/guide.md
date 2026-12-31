@@ -40,7 +40,7 @@ and openpyxl), and `import strid` never loads them.
   steps, and the identifications with their picked modes. Double click on
   an item to show it, right click for what can be done with it.
 - The panels **Data**, **Stabilization**, **Mode shapes**, **Comparison**,
-  **Console** and **Log** are tabs. Drag a tab to place the panel beside
+  **Tracking**, **Console** and **Log** are tabs. Drag a tab to place the panel beside
   another, or outside the window. *View > Reset layout* puts them back.
 - All figures are zoomed by the scroll wheel or by dragging, and a double
   click shows everything again. The value under the mouse is shown beside
@@ -260,6 +260,42 @@ identification can also be chosen, e.g. to compare two methods.
 
 *Mode shapes > Save picked modes* writes the picked modes in the same
 format, which `strid.load_modes` reads.
+
+## 7. Many recordings: the same modes over time
+
+A structure is often measured many times, e.g. each day or at different
+temperatures. Import all the recordings to one project, and then:
+
+1. Make an identification of one of the recordings, and pick its modes.
+2. **Copy to all recordings** (the panel *Tracking*, the menu
+   *Identification*, or a right click on the identification) makes an
+   identification with the same method, model orders, parameters and
+   stability criteria for each of the other recordings.
+3. *Identification > Run all outdated* runs them in the background.
+4. **Pick the same modes** looks for each picked mode in the other
+   identifications. The stable pole with the most similar mode shape is
+   picked, if its MAC is above 0.8 and its frequency is within 10 %, and
+   it gets the name of the mode. A mode which is not found is left out, so
+   look at the count in the table.
+
+The panel **Tracking** follows the modes with the same names through the
+identifications, in the order of the project. It shows the frequency, its
+change from the first identification, the damping ratio, or the MAC with
+the first mode shape. The table gives the mean and the spread of each
+mode, and *Values* saves every mode of every identification as CSV.
+
+![The modes of six recordings](images/tracking.png)
+
+The same from the console or a script:
+
+```python
+project.copy_identification("ssi")
+for name in project.identifications:
+    project.run(name)                 # or gui.run() in the window
+project.pick_same("ssi", min_mac=0.8, max_difference=0.1)
+tracking = project.track_modes()
+tracking.modes, tracking.f, tracking.xi
+```
 
 ## Project file, undo and recovery
 

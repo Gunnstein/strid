@@ -26,7 +26,7 @@ import time
 import zipfile
 import numpy as np
 import strid
-from ._compare import Reference, compare
+from ._compare import Reference, Tracking, compare
 from ._identify import Identification
 from ._preprocess import Step
 from ._readers import read_file
@@ -391,6 +391,157 @@ class Project(object):
         self._labels.append("Rename identification {0} to {1}".format(
             item.name, new_name))
         item.name = new_name
+
+    def copy_identification(self, name, recordings=None):
+        """Make the same identification for other recordings
+
+        The copies have the same method, model orders, parameters and
+        stability criteria, and are named by the identification and the
+        recording, e.g. "ssi, day 2". Run them by `run`, or all at once by
+        `gui.run()` in the user interface.
+
+        Arguments
+        ---------
+        name : str
+            Name of the identification
+        recordings : Optional[list[str]]
+            Names of the recordings, by default all the other recordings
+
+        Returns
+        -------
+        list[str]
+            Names of the new identifications
+        """
+        item = self._get_identification(name)
+        if recordings is None:
+            recordings = [key for key in self.recordings
+                          if key != item.recording]
+        names = []
+        for key in recordings:
+            recording = self._get_recording(key)
+            new_name = _find_free_name(
+                "{0}, {1}".format(item.name, recording.name),
+                list(self.identifications) + list(self.references))
+            copy = Identification(
+                new_name, recording.name, item.method, item.orders,
+                item.references, **item.parameters)
+            copy.tolerances = dict(item.tolerances)
+            if item.references is not None:
+                try:
+                    recording.find_references(item.references)
+                except (KeyError, ValueError) as error:
+                    raise ProjectError(
+                        "The references of {0} do not fit the recording "
+                        "{1}: {2}".format(item.name, recording.name, str(
+                            error).strip("'\""))) from None
+            self.identifications[new_name] = copy
+            names.append(new_name)
+        self._labels.append("Copy identification {0} to {1} recordings"
+                            .format(item.name, len(names)))
+        return names
+
+    def pick_same(self, name, names=None, min_mac=.8, max_difference=.1):
+        """Pick the modes of an identification in other identifications
+
+        For each picked mode of the identification, the pole with the most
+        similar mode shape is picked in each of the other identifications,
+        among the stable poles with a similar frequency. The mode gets the
+        same name, such that `track_modes` can follow it. It is not picked
+        where no pole is similar enough.
+
+        Arguments
+        ---------
+        name : str
+            Name of the identification with the picked modes
+        names : Optional[list[str]]
+            Names of the other identifications, by default all which are
+            run
+        min_mac : float
+            Smallest MAC between the mode and the pole, at the channels
+            with the same names
+        max_difference : float
+            Largest relative difference of the frequencies
+
+        Returns
+        -------
+        dict[str, int]
+            Number of modes which were picked in each identification
+        """
+        item = self._get_identification(name)
+        if not item.picked:
+            raise ProjectError("Pick modes in {0} first".format(item.name))
+        if names is None:
+            names = [key for key, other in self.identifications.items()
+                     if other is not item and other.result is not None]
+        channels = list(item.result.channels) if item.result else []
+        counts = OrderedDict()
+        for key in names:
+            other = self._get_identification(key)
+            if other.result is None:
+                raise ProjectError("Run the identification {0!r} "
+                                   "first".format(other.name))
+            others = list(other.result.channels)
+            common = [x for x in channels if x in others]
+            if not common:
+                raise ProjectError(
+                    "{0} and {1} have no channels with the same "
+                    "names".format(item.name, other.name))
+            a = [channels.index(x) for x in common]
+            b = [others.index(x) for x in common]
+            modes, levels = other.find_poles()
+            poles = [(order, mode) for order in sorted(modes)
+                     for mode, level in zip(modes[order], levels[order])
+                     if level == 3]
+            f = np.array([mode.f for _, mode in poles])
+            v = np.array([np.asarray(mode.eigenvector)[b]
+                          for _, mode in poles]).reshape(len(poles), len(b))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                v = np.nan_to_num(v/np.linalg.norm(v, axis=1)[:, None])
+            used = {x.name for x in other.picked}
+            counts[other.name] = 0
+            for picked in item.picked:
+                if picked.name in used or not len(poles):
+                    continue
+                u = np.asarray(picked.eigenvector)[a]
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    u = np.nan_to_num(u/np.linalg.norm(u))
+                mac = np.abs(v @ u.conj())**2
+                mac[np.abs(f - picked.f) > max_difference*picked.f] = -1.
+                # Prefer the model order of the mode, if it is as good
+                same = np.array([order == picked.order
+                                 for order, _ in poles])
+                best = int(np.argmax(mac + 1e-3*same))
+                if mac[best] < min_mac:
+                    continue
+                order, mode = poles[best]
+                if other.find_picked(mode) is None:
+                    other.pick(order, mode.f, picked.name)
+                    counts[other.name] += 1
+        self._labels.append("Pick the modes of {0} in {1} identifications"
+                            .format(item.name, len(counts)))
+        logger.info("Picked the modes of %s in other identifications: %s",
+                    item.name, ", ".join("{0} in {1}".format(count, key)
+                                         for key, count in counts.items()))
+        return counts
+
+    def track_modes(self, names=None):
+        """Follow the modes with the same names through the identifications
+
+        Arguments
+        ---------
+        names : Optional[list[str]]
+            Names of the identifications, by default all with picked modes
+
+        Returns
+        -------
+        Tracking
+            With the frequencies `f` and damping ratios `xi` of each mode
+            (row) in each identification (column), and tables of them
+        """
+        if names is None:
+            names = [key for key, item in self.identifications.items()
+                     if item.picked]
+        return Tracking([self._get_identification(key) for key in names])
 
     def compute(self, name, on_progress=None, is_cancelled=None):
         """Run an identification without changing the project

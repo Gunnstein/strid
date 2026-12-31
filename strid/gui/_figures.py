@@ -620,6 +620,78 @@ def draw_mac(figure, comparison, title=""):
     return plot
 
 
+TRACKED = ("Frequency", "Change of frequency", "Damping ratio", "MAC")
+
+
+def draw_tracking(figure, tracking, quantity="Frequency"):
+    """The modes with the same names through several identifications
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    tracking : strid.gui.Tracking
+    quantity : str
+        One of `TRACKED`. The change of the frequency is in percent of
+        the first identification where the mode is picked, and the MAC is
+        with the mode shape of that identification.
+    """
+    figure.clear()
+    if not tracking.modes or len(tracking.names) < 2:
+        return draw_message(
+            figure, "Pick modes with the same names in two or more "
+            "identifications to follow them")
+    if quantity == "Frequency":
+        values, label = tracking.f, "Frequency [Hz]"
+    elif quantity == "Change of frequency":
+        first = np.array([row[np.isfinite(row)][0] for row in tracking.f])
+        values = 100*(tracking.f/first[:, None] - 1)
+        label = "Change of frequency [%]"
+    elif quantity == "Damping ratio":
+        values, label = 100*tracking.xi, "Damping ratio [%]"
+    else:
+        values, label = tracking.mac, "MAC with the first"
+    axes = figure.add_subplot()
+    style_axes(axes)
+    plot = Plot(axes)
+    x = np.arange(len(tracking.names))
+    for i, (mode, y) in enumerate(zip(tracking.modes, values)):
+        mask = np.isfinite(y)
+        axes.plot(x[mask], y[mask], "o-", ms=4, lw=1.,
+                  color=COLORS[i % len(COLORS)], label=mode)
+        plot.curves.append((mode, x[mask], y[mask]))
+    axes.set_xticks(x)
+    axes.set_xticklabels(
+        tracking.labels, rotation=0 if len(x) <= 6 else 90, fontsize=8)
+    axes.set_xlim(-.5, len(x) - .5)
+    axes.set_ylabel(label, color=INK, fontsize=9)
+    if len(tracking.modes) <= 20:
+        axes.legend(fontsize=8, frameon=False, loc="center left",
+                    bbox_to_anchor=(1., .5))
+    plot.home = (axes.get_xlim(), axes.get_ylim())
+    plot.table = tracking.table
+
+    def describe(px, py):
+        low, high = axes.get_ylim()
+        best = None
+        for mode, cx, cy in plot.curves:
+            if not len(cx):
+                continue
+            k = int(np.argmin(np.abs(cx - px)))
+            distance = abs(cx[k] - px)/len(x) + abs(cy[k] - py)/(high - low)
+            if best is None or distance < best[0]:
+                best = distance, mode, cx[k], cy[k]
+        if best is None or best[0] > .08:
+            return None
+        _, mode, bx, by = best
+        column = int(bx)
+        row = tracking.modes.index(mode)
+        return "{0}, {1}\nf = {2:.4f} Hz\nξ = {3:.3f} %".format(
+            mode, tracking.names[column], tracking.f[row, column],
+            100*tracking.xi[row, column]), (bx, by)
+    plot.describe = describe
+    return plot
+
+
 def draw_scenes(figure, scenes, titles, azimuth=-60., elevation=25.):
     """Draw mode shapes on the spatial model, one small picture for each
 

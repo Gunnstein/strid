@@ -404,6 +404,77 @@ class TestComparison(WindowTestCase):
         self.assertEqual(self.project.references, {})
 
 
+class TestTracking(WindowTestCase):
+    def test_tracking(self):
+        window, panel = self.window, self.window.tracking
+        half = self.y.shape[1]//2
+        self.run_command('project.add_recording("first", y[:, :{0}], fs)'
+                         .format(half))
+        self.run_command('project.add_recording("second", y[:, {0}:], fs)'
+                         .format(half))
+        self.run_command('project.add_identification("ssi", "first", '
+                         'orders=range(20, 31, 2))')
+        self.run_command('project.run("ssi")')
+        for f in self.f_true[:3]:
+            self.run_command('project.pick("ssi", order=30, f={0})'.format(f))
+        window.show_panel("Tracking")
+        self.process()
+        self.assertTrue(panel.copy_button.isEnabled())
+        self.assertFalse(panel.pick_button.isEnabled())
+        self.assertEqual(panel.table.rowCount(), 3)
+        self.assertIsNone(panel.plot.axes)  # Only one identification
+        panel.copy_button.click()
+        self.process()
+        self.assertEqual(list(self.project.identifications),
+                         ["ssi", "ssi, second"])
+        self.assertEqual(self.project.undo_label,
+                         "Copy identification ssi to 1 recordings")
+        self.run_command('gui.run(); gui.wait()')
+        self.assertTrue(panel.pick_button.isEnabled())
+        panel.pick_button.click()
+        self.process()
+        picked = self.project.identifications["ssi, second"].picked
+        self.assertEqual([x.name for x in picked],
+                         ["Mode 1", "Mode 2", "Mode 3"])
+        window.show_panel("Tracking")  # The run showed the diagram
+        self.process()
+        panel.canvas.draw()
+        self.assertEqual(panel.tracking.f.shape, (3, 2))
+        self.assertEqual(len(panel.plot.curves), 3)
+        self.assertEqual(panel.table.item(0, 1).text(), "2")
+        np.testing.assert_allclose(panel.tracking.f[:, 1], self.f_true[:3],
+                                   rtol=.03)
+        # The tip at a point, and the other quantities
+        x, y = panel.plot.axes.transData.transform(
+            (1, panel.tracking.f[1, 1]))
+        text, _ = panel.plot.describe(1.02, panel.tracking.f[1, 1])
+        self.assertTrue(text.startswith("Mode 2, ssi, second\nf = "))
+        for quantity in ("Change of frequency", "Damping ratio", "MAC"):
+            panel.quantity.setCurrentText(quantity)
+            self.process()
+            panel.canvas.draw()
+            self.assertEqual(len(panel.plot.curves), 3)
+        headers, rows = panel.find_values()
+        self.assertEqual(headers[:2], ["Mode", "Identification"])
+        self.assertEqual(len(rows), 6)
+        path = os.path.join(self.folder.name, "tracking.csv")
+        panel.save_table(path)
+        with open(path, encoding="utf-8") as fp:
+            self.assertEqual(len(fp.read().splitlines()), 4)
+        # The menu does the same for the identification which is shown
+        self.run_command('project.unpick_all("ssi, second")')
+        self.assertEqual(
+            len(self.project.identifications["ssi, second"].picked), 0)
+        window.stabilization.update_content(self.project, "ssi")
+        window.actions_by_name["pick_same"].trigger()
+        self.process()
+        self.assertEqual(
+            len(self.project.identifications["ssi, second"].picked), 3)
+        self.run_command("project.undo()")
+        self.assertEqual(
+            len(self.project.identifications["ssi, second"].picked), 0)
+
+
 class TestOutput(WindowTestCase):
     """Report, script, settings and recovery"""
     def setUp(self):

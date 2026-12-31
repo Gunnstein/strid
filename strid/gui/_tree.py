@@ -220,6 +220,10 @@ class ProjectTree(QTreeWidget):
             menu.addAction("Run", lambda: self.run_requested.emit(name))
             menu.addAction("Change...",
                            lambda: self.edit_requested.emit(name))
+            menu.addAction("Copy to all recordings", lambda: run(
+                format_call("project.copy_identification", name)))
+            menu.addAction("Pick the same modes in the others", lambda: run(
+                format_call("project.pick_same", name)))
             menu.addSeparator()
             menu.addAction("Rename...",
                            lambda: self._rename("identification", name))

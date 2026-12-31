@@ -115,6 +115,14 @@ def make_menus(window):
         "Suggest modes from groups of stable poles in the stabilization "
         "diagram, and pick those you approve",
         window.stabilization.open_suggest_dialog)
+    add(menu, "copy_identification", "Copy to all recor&dings",
+        "Make the identification which is shown for each of the other "
+        "recordings, with the same settings",
+        lambda: window.copy_identification())
+    add(menu, "pick_same", "&Pick the same modes in the others",
+        "Look for the picked modes of the identification which is shown in "
+        "all the other identifications, and give them the same names",
+        lambda: window.pick_same())
     add(menu, "cancel", "Canc&el", "Stop the work in the background",
         lambda: window.jobs.cancel_all(wait=False))
 

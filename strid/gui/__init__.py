@@ -11,7 +11,7 @@ followed by the name of a project file or a script to run.
 The project itself does not need the user interface, and can be made, run,
 saved and opened from a script, see `Project`.
 """
-from ._compare import Comparison, Reference
+from ._compare import Comparison, Reference, Tracking
 from ._identify import Identification, METHODS, PickedMode, Result
 from ._preprocess import Step, STEPS
 from ._project import Project, ProjectError
@@ -20,8 +20,8 @@ from ._recording import Channel, Recording, check_data
 
 __all__ = ["Channel", "Comparison", "Identification", "METHODS",
            "PickedMode", "Project", "ProjectError", "ReadError", "Recording",
-           "Reference", "Result", "Step", "STEPS", "check_data", "main",
-           "read_file"]
+           "Reference", "Result", "Step", "STEPS", "Tracking", "check_data",
+           "main", "read_file"]
 
 _MESSAGE = ("The user interface of strid requires optional packages, "
             'install them by: pip install "strid[gui]"')

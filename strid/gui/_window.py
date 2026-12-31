@@ -2,6 +2,7 @@
 """The main window"""
 from ._commands import Commands
 from ._compare_panel import ComparePanel
+from ._tracking_panel import TrackingPanel
 from ._config import Config
 from ._config_actions import ConfigActions, LAYOUT_VERSION
 from ._code import Code, format_call, format_path
@@ -71,6 +72,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.stabilization = StabilizationPanel()
         self.modes = ModesPanel()
         self.compare = ComparePanel()
+        self.tracking = TrackingPanel()
         self.recovery = Recovery(
             None if self.config.directory is None else os.path.join(
                 self.config.directory, "recovery"))
@@ -189,13 +191,15 @@ class MainWindow(ConfigActions, QMainWindow):
                        self.modes.setFocus)
         self._add_dock("Comparison", self.compare, right, 1100, "Alt+C",
                        self.compare.setFocus)
+        self._add_dock("Tracking", self.tracking, right, 1100, "Alt+T",
+                       self.tracking.setFocus)
         self._add_dock("Console", self.console, right, 1100, "Alt+X",
                        self.console.focus)
         self._add_dock("Log", self.log_panel, right, 1100, "Alt+L",
                        self.log_panel.setFocus)
         first, *others = (self.findChild(QDockWidget, name) for name in (
-            "Data", "Stabilization", "Mode shapes", "Comparison", "Console",
-            "Log"))
+            "Data", "Stabilization", "Mode shapes", "Comparison", "Tracking",
+            "Console", "Log"))
         for dock in others:
             self.tabifyDockWidget(first, dock)
         first.raise_()
@@ -228,10 +232,10 @@ class MainWindow(ConfigActions, QMainWindow):
         self.console.command_finished.connect(self._on_command_finished)
         self.console.command_failed.connect(self._on_command_failed)
         for panel in (self.tree, self.data, self.stabilization, self.modes,
-                      self.compare):
+                      self.compare, self.tracking):
             panel.command_requested.connect(self.run_command)
         for panel in (self.data, self.stabilization, self.modes,
-                      self.compare):
+                      self.compare, self.tracking):
             panel.failed.connect(self.set_notice)
         self.modes.variable_requested.connect(self.choose_spatial_model)
         self.stabilization.mode_selected.connect(
@@ -336,6 +340,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.stabilization.update_content(project)
         self.modes.update_content(project)
         self.compare.update_content(project)
+        self.tracking.update_content(project)
         self._update_actions()
         self._update_title()
         self._remember_project()
@@ -354,8 +359,11 @@ class MainWindow(ConfigActions, QMainWindow):
         has_items = bool(getattr(project, "identifications", None))
         for name in ("steps", "identify"):
             actions[name].setEnabled(has_data)
-        for name in ("change", "run", "run_all", "save_modes"):
+        for name in ("change", "run", "run_all", "save_modes", "suggest",
+                     "pick_same"):
             actions[name].setEnabled(has_items)
+        actions["copy_identification"].setEnabled(
+            has_items and len(project.recordings) > 1)
         actions["cancel"].setEnabled(bool(self.jobs.running))
         has_model = getattr(project, "spatial_model", None) is not None
         for name in ("sensors", "save_model"):
@@ -517,9 +525,23 @@ class MainWindow(ConfigActions, QMainWindow):
             self.run_command(format_call(
                 "project.save_script", Code(format_path(path))))
 
+    def copy_identification(self):
+        """The identification which is shown, for all the recordings"""
+        name = self.stabilization.identification
+        if name is not None:
+            self.run_command(format_call("project.copy_identification", name))
+            self.show_panel("Tracking")
+
+    def pick_same(self):
+        """Pick the modes of the identification which is shown in the others"""
+        name = self.stabilization.identification
+        if name is not None:
+            self.run_command(format_call("project.pick_same", name))
+            self.show_panel("Tracking")
+
     def save_figure(self):
         for panel in (self.stabilization, self.modes, self.compare,
-                      self.data):
+                      self.tracking, self.data):
             if isinstance(panel, FigurePanel) and panel.is_shown:
                 panel.save_figure()
                 return

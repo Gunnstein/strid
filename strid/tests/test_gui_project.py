@@ -815,6 +815,76 @@ class TestSuggest(unittest.TestCase):
         self.assertLess(len(project.suggest_modes("ssi", min_share=.99)), 4)
 
 
+class TestTracking(unittest.TestCase):
+    def test_many_recordings(self):
+        """The same identification of several recordings, and its modes"""
+        project = Project()
+        f_true = []
+        for number, stiffness in enumerate((1e6, .96e6, .92e6)):
+            rng = np.random.default_rng(number)
+            frame = strid.utils.ShearFrame(5, 1e3, stiffness)
+            w = np.array([frame.get_natural_frequency(i)
+                          for i in range(1, 6)])
+            frame.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
+            t = np.arange(0., 200., 1/30.)
+            y, _, _ = frame.simulate(t, rng.normal(size=(5, t.size)))
+            project.add_recording("day {0}".format(number + 1), y, 30.)
+            f_true.append(strid.w2f(w))
+        f_true = np.array(f_true).T
+        project.add_identification("ssi", "day 1", orders=range(10, 31, 2),
+                                   block_rows=25)
+        project.set_tolerances("ssi", f=.02)
+        names = project.copy_identification("ssi")
+        self.assertEqual(names, ["ssi, day 2", "ssi, day 3"])
+        copy = project.identifications["ssi, day 3"]
+        self.assertEqual(copy.recording, "day 3")
+        self.assertEqual(copy.orders, list(range(10, 31, 2)))
+        self.assertEqual(copy.parameters["block_rows"], 25)
+        self.assertEqual(copy.tolerances["f"], .02)
+        self.assertEqual(project.copy_identification("ssi", ["day 2"]),
+                         ["ssi, day 2-2"])
+        project.remove_identification("ssi, day 2-2")
+        with self.assertRaises(ProjectError):
+            project.pick_same("ssi")
+        for name in project.identifications:
+            project.run(name)
+        for f in f_true[:4, 0]:
+            project.pick("ssi", 30, f)
+        project.rename_mode("ssi", "Mode 1", "First bending")
+        counts = project.pick_same("ssi")
+        self.assertEqual(counts, {"ssi, day 2": 4, "ssi, day 3": 4})
+        self.assertEqual(
+            [x.name for x in copy.picked],
+            ["First bending", "Mode 2", "Mode 3", "Mode 4"])
+        # Nothing more the second time
+        self.assertEqual(project.pick_same("ssi"),
+                         {"ssi, day 2": 0, "ssi, day 3": 0})
+        tracking = project.track_modes()
+        self.assertEqual(tracking.names, ["ssi", "ssi, day 2", "ssi, day 3"])
+        self.assertEqual(tracking.modes, ["First bending", "Mode 2",
+                                          "Mode 3", "Mode 4"])
+        np.testing.assert_allclose(tracking.f, f_true[:4], rtol=.02)
+        self.assertTrue((np.diff(tracking.f, axis=1) < 0).all())
+        self.assertTrue((tracking.mac > .95).all())
+        np.testing.assert_allclose(tracking.mac[:, 0], 1.)
+        headers, rows = tracking.table
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[1][:2], ("First bending", "ssi, day 2"))
+        headers, rows = tracking.summary
+        self.assertEqual(rows[0][:2], ("First bending", 3))
+        self.assertAlmostEqual(rows[0][2], tracking.f[0].mean())
+        # A mode which is missing in one identification
+        project.unpick("ssi, day 2", "Mode 3")
+        tracking = project.track_modes()
+        self.assertTrue(np.isnan(tracking.f[2, 1]))
+        self.assertEqual(tracking.summary[1][2][1], 2)
+        self.assertEqual(len(tracking.table[1]), 11)
+        # A demand which no pole satisfies
+        project.unpick_all("ssi, day 3")
+        self.assertEqual(project.pick_same(
+            "ssi", ["ssi, day 3"], max_difference=1e-6), {"ssi, day 3": 0})
+
+
 class TestReport(unittest.TestCase):
     def test_report(self):
         y, fs, f_true = simulate(100.)
