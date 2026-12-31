@@ -68,6 +68,20 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   tracking figure (the value under the mouse, a click selects the row of
   the table, and the sensor of the selected channel is marked in 3D).
 
+- Wrong values in fields and commands give a message (`inf`, `nan`, a
+  model order which is not a whole number, a decimal comma).
+- Speed: the data driven SSI no longer computes a matrix which it does not
+  use, and `verify.py` limits the threads of the linear algebra. With one
+  thread for each logical processor it was a hundred times slower while
+  another program was busy. pLSCF of 35 channels, orders 10 to 40, takes
+  29 s with 6 threads, nearly all of it for the eigenvalues.
+
+## Open question
+
+Should `strid-gui` limit the threads by itself? It does not now, the guide
+tells how to do it by `OPENBLAS_NUM_THREADS`. It would need the package
+`threadpoolctl` in `strid[gui]`.
+
 ## Next
 
 What is found by using the program.
