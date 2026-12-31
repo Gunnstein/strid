@@ -5,6 +5,7 @@ Each function draws on a `matplotlib.figure.Figure`, which belongs to a
 panel in the window or is saved as a picture. This module does not depend on
 Qt.
 """
+from matplotlib.artist import Artist
 import numpy as np
 from . import _spectra
 
@@ -512,15 +513,17 @@ def draw_stabilization(figure, identification, recording=None,
             zorder=2 + .1*level)
         if not only_stable or level == 3:
             handles.append(line)
+    labels = []
     for picked in identification.picked:
         mode = picked.mode
         axes.plot(mode.f, picked.order, "o", ms=9., mfc="none", mec=INK,
                   mew=1.4, zorder=4)
-        axes.annotate(
+        labels.append(axes.annotate(
             picked.name, (mode.f, picked.order), (0, 8),
             textcoords="offset points", ha="center", fontsize=8, color=INK,
             zorder=5, bbox=dict(boxstyle="round,pad=.15", fc="white",
-                                ec="none", alpha=.8))
+                                ec="none", alpha=.8)))
+    axes.add_artist(_LabelPlacer(labels))
     orders = identification.orders
     axes.set_ylim(min(orders[0]-1, 0), orders[-1] + max(
         2, .06*(orders[-1]-orders[0])))
@@ -531,6 +534,48 @@ def draw_stabilization(figure, identification, recording=None,
     axes.patch.set_visible(False)
     plot.home = (0., fs/2), axes.get_ylim()
     return plot
+
+
+class _LabelPlacer(Artist):
+    """Moves labels which would be on top of each other when drawn
+
+    The labels are above their points, or else below them or further away.
+    The places are found each time the figure is drawn, since they depend
+    on the limits of the axes and the size of the figure.
+
+    Arguments
+    ---------
+    labels : list[matplotlib.text.Annotation]
+        Labels which are drawn after this artist, with offsets in points
+    """
+    OFFSETS = (8, -15, 20, -27, 32, -39)
+
+    def __init__(self, labels):
+        super().__init__()
+        self.labels = sorted(labels, key=lambda label: label.xy[0])
+        self.set_zorder(4.9)
+        self.set_in_layout(False)
+        for label in labels:
+            # The size of the axes does not depend on the places
+            label.set_in_layout(False)
+
+    def draw(self, renderer):
+        taken = []
+        low, high = sorted(self.axes.get_xlim())
+        for label in self.labels:
+            if not low <= label.xy[0] <= high:
+                continue
+            boxes = []
+            for offset in self.OFFSETS:
+                label.set_position((0, offset))
+                box = label.get_window_extent(renderer)
+                boxes.append(box)
+                if not any(box.overlaps(other) for other in taken):
+                    break
+            else:
+                label.set_position((0, self.OFFSETS[0]))
+                box = boxes[0]
+            taken.append(box)
 
 
 def _find_labels(shape, length=.45, height=.13):
@@ -602,10 +647,12 @@ def draw_complexity(figure, shape, channels, title=""):
     axes.bar(x - .2, shape.real, .4, color=INK, label="Real part")
     axes.bar(x + .2, shape.imag, .4, color=ACCENT, label="Imaginary part")
     axes.axhline(0., color="#888888", lw=.8)
-    if len(shape) <= 30:
-        axes.set_xticks(x)
-        is_long = len(shape) > 8 or sum(map(len, channels)) > 30
-        axes.set_xticklabels(channels, rotation=90 if is_long else 0)
+    # As many names as there is room for, every second or third if needed
+    room = max(int(.45*figure.get_figwidth()*72/9), 2)
+    step = int(np.ceil(len(shape)/room))
+    axes.set_xticks(x[::step])
+    is_long = len(shape) > 8 or sum(map(len, channels)) > 30
+    axes.set_xticklabels(channels[::step], rotation=90 if is_long else 0)
     axes.set_xlabel("Channel")
     axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=2,
                 frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK)

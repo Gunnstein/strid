@@ -1058,6 +1058,40 @@ class TestScript(unittest.TestCase):
                     project.find_shape(name, picked.name)[0])
 
 
+class TestFigureLabels(unittest.TestCase):
+    def test_modes_close_to_each_other(self):
+        """The names of picked modes are not on top of each other"""
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+        figure = Figure((8, 5), layout="constrained")
+        canvas = FigureCanvasAgg(figure)
+        axes = figure.add_subplot()
+        axes.set_xlim(0., 25.)
+        axes.set_ylim(0., 80.)
+        labels = [axes.annotate("Mode {0}".format(i), (f, 60.), (0, 8),
+                                textcoords="offset points", ha="center",
+                                zorder=5)
+                  for i, f in enumerate((6.4, 3.1, 3.2, 3.3, 6.9))]
+        axes.add_artist(_figures._LabelPlacer(labels))
+        canvas.draw()
+        boxes = [label.get_window_extent() for label in labels]
+        for i, box in enumerate(boxes):
+            self.assertFalse(any(box.overlaps(x) for x in boxes[:i]))
+        # There is room for all of them above the points after a zoom
+        axes.set_xlim(3., 3.4)
+        canvas.draw()
+        self.assertEqual([label.get_position()[1] for label in labels[1:4]],
+                         [8, 8, 8])
+
+    def test_names_of_many_channels(self):
+        from matplotlib.figure import Figure
+        figure = Figure((5, 4))
+        names = ["ch{0}".format(i+1) for i in range(35)]
+        _figures.draw_complexity(figure, np.ones(35), names)
+        shown = [x.get_text() for x in figure.axes[1].get_xticklabels()]
+        self.assertEqual(shown, names[::2])  # Room for 18 names
+
+
 class TestComplexityLabels(unittest.TestCase):
     def test_labels(self):
         """No names on top of each other in the complexity plot"""

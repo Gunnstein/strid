@@ -193,6 +193,9 @@ class Panel(QWidget):
         box = QComboBox()
         box.addItems(names)
         box.setToolTip(tip)
+        # Room for the names, which change with the project
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        box.setMaximumWidth(220)
         box.currentTextChanged.connect(lambda text: function(text))
         self.controls.addWidget(box)
         return box

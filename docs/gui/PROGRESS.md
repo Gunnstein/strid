@@ -116,6 +116,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   the complexity plot are not written on top of each other. All examples in
   the documentation were run, and the links were checked.
 
+- Figures with many channels and modes close to each other: the names of
+  the picked modes in the stabilization diagram find free places, also
+  after a zoom, the bars of a mode shape have names with more than 30
+  channels, and the lists in the panels have room for long names.
+
 ## Next
 
 What is found by using the program.

@@ -130,9 +130,6 @@ class ComparePanel(FigurePanel):
         self.references = self.add_choice(
             [], "What to compare with: modes from a file, or the picked "
             "modes of another identification", self._on_reference)
-        for box in (self.identifications, self.references):
-            box.setSizeAdjustPolicy(
-                QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.controls.addWidget(make_button(
             "Load modes...", "Read modes to compare with from a JSON or "
             "CSV file, e.g. from a finite element model. The formats are "
