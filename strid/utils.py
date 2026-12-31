@@ -358,6 +358,8 @@ def find_free_decay(y, fs, band=None, limit=.1):
     y = np.asarray(y, float)
     if y.ndim != 1:
         raise ValueError("The free decay must be one signal (1darray)")
+    if not np.isfinite(y).all():
+        raise ValueError("The free decay has missing or infinite values")
     y = y - y.mean()
     n = y.size
     if n < 8 or not np.any(y):
@@ -367,6 +369,8 @@ def find_free_decay(y, fs, band=None, limit=.1):
     # would disturb the first periods.
     y = np.concatenate((y[:0:-1], y))
     if band is not None:
+        if len(band) != 2:
+            raise ValueError("The band must have two frequencies")
         low, high = band
         if not 0 < low < high < fs/2:
             raise ValueError(

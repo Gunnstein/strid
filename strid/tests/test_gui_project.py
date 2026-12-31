@@ -813,6 +813,17 @@ class TestSuggest(unittest.TestCase):
         self.assertEqual(len(project.identifications["ssi"].picked), 1)
         # Stricter demands give fewer suggestions
         self.assertLess(len(project.suggest_modes("ssi", min_share=.99)), 4)
+        # A picked pole which is not stable is the same mode as its column
+        project.unpick_all("ssi")
+        modes, levels = item.find_poles()
+        order, mode = next(
+            (order, mode) for order in sorted(modes)
+            for mode, level in zip(modes[order], levels[order])
+            if level < 3 and abs(mode.f - f_true[0]) < .02*f_true[0])
+        project.pick("ssi", order, mode.f)
+        suggestions = project.suggest_modes("ssi")
+        self.assertEqual(len(suggestions), 4)
+        self.assertGreater(min(x.f for _, x, _ in suggestions), 2.)
 
 
 class TestTracking(unittest.TestCase):
@@ -879,6 +890,30 @@ class TestTracking(unittest.TestCase):
         self.assertTrue(np.isnan(tracking.f[2, 1]))
         self.assertEqual(tracking.summary[1][2][1], 2)
         self.assertEqual(len(tracking.table[1]), 11)
+        # Nothing is changed when it fails
+        project.record()
+        project.add_recording("few", np.zeros((2, 100)), 30.)
+        project.identifications["ssi"].references = ["ch1", "ch5"]
+        count = len(project.identifications)
+        with self.assertRaises(ProjectError) as context:
+            project.copy_identification("ssi", ["day 2", "few"])
+        self.assertIn("do not fit the recording few", str(context.exception))
+        self.assertEqual(len(project.identifications), count)
+        project.identifications["ssi"].references = None
+        project.add_identification("not run", "day 2")
+        project.unpick_all("ssi, day 2")
+        with self.assertRaises(ProjectError):
+            project.pick_same("ssi", ["ssi, day 2", "not run"])
+        self.assertEqual(project.identifications["ssi, day 2"].picked, [])
+        project.pick_same("ssi", ["ssi, day 2"])
+        # Modes which were picked with other channels
+        project.set_channel("day 1", "ch1", enabled=False)
+        project.run("ssi")
+        with self.assertRaises(ProjectError) as context:
+            project.pick_same("ssi")
+        self.assertIn("Pick them again", str(context.exception))
+        project.set_channel("day 1", "ch1", enabled=True)
+        project.run("ssi")
         # A demand which no pole satisfies
         project.unpick_all("ssi, day 3")
         self.assertEqual(project.pick_same(
@@ -925,6 +960,19 @@ class TestDecay(unittest.TestCase):
         self.assertAlmostEqual(decay.xi, .02, delta=.003)
         self.assertEqual(decay.channel, "ch1")
         self.assertLessEqual(decay.t[-1], 40.)
+        # The time is that of the recording, also after a cut
+        project.add_step("release", "cut", start=10.)
+        cut = project.find_decay("release", "ch3", start=20.5,
+                                 band=(.5*f_true[0], 1.5*f_true[0]))
+        self.assertAlmostEqual(cut.t[0], 20.5)
+        self.assertAlmostEqual(cut.t[-1], 60. - 1/fs)
+        self.assertAlmostEqual(cut.xi, .02, delta=.001)
+        whole = project.find_decay("release", "ch3")
+        self.assertAlmostEqual(whole.t[0], 10.)
+        project.remove_step("release", 0)
+        project.record()
+        with self.assertRaises(ProjectError):
+            project.find_decay("release", "ch3", 20.5, band=(1., 2., 3.))
         # The project is not changed
         project.record()
         self.assertEqual(project.undo_label, "Add recording release")
@@ -975,6 +1023,16 @@ class TestReport(unittest.TestCase):
             self.assertIn(part, text)
         # Time series, singular values, stabilization, shapes and MAC
         self.assertEqual(text.count("<img "), 5)
+        self.assertNotIn("from recording to recording", text)
+        # The same modes in another identification
+        project.copy_identification("ssi", ["frame <1>"])
+        project.run("ssi, frame <1>")
+        project.pick_same("ssi")
+        from strid.gui._report import make_report
+        text = make_report(project)
+        self.assertIn("<h2>Modes from recording to recording</h2>", text)
+        self.assertIn("ssi, frame &lt;1&gt;", text)
+        self.assertEqual(text.count("<img "), 5 + 3 + 3)
 
 
 class TestMethods(unittest.TestCase):

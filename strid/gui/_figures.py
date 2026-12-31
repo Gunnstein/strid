@@ -162,9 +162,7 @@ def draw_time_series(figure, recording, channels=None, compare=False,
     t = np.arange(data.shape[1])/fs
     raw_t = np.arange(recording.data.shape[1])/recording.fs
     # The cut step moves the start of the processed data
-    offset = sum(step.parameters["start"] for step in recording.steps
-                 if step.enabled and step.kind == "cut")
-    t = t + offset
+    t = t + recording.time_offset
     if stacked is None:
         stacked = len(indices) > 4
     is_processed = bool([s for s in recording.steps if s.enabled])

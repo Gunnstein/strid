@@ -334,8 +334,9 @@ The calculation is `strid.find_free_decay(y, fs, band)`.
   the picked modes, the spatial model and the references. The format is
   open and versioned, see [The project file](project-format.md), and holds
   no pickle. Recent files are in *File > Open recent*.
-- **Undo and redo** (*Edit*, Ctrl+Z and Ctrl+Y) cover everything which
-  changes the project, and the menu names the step.
+- **Undo and redo** (*Edit*, Ctrl+Z and Ctrl+Y, or Ctrl+Shift+Z on Linux
+  and macOS) cover everything which changes the project, and the menu
+  names the step.
 - The title of the window is marked when there are changes which are not
   saved, and the program asks before they are lost.
 - **Recovery**: a copy of a project with changes is saved every second
@@ -347,14 +348,15 @@ The calculation is `strid.find_free_decay(y, fs, band)`.
 - *File > Save report* writes a report as one HTML file (the figures are
   inside the file) or as PDF: the data and the preprocessing, each
   identification with its stabilization diagram, the tables of modes and
-  mode shapes, the mode shapes on the spatial model, the comparisons, and
-  the version of strid.
+  mode shapes, the mode shapes on the spatial model, the comparisons, the
+  modes from recording to recording, and the version of strid.
 - *File > Save session as script* writes a plain Python script which
   repeats the preprocessing, the identifications and the picking with
   numpy, scipy and strid only, and the raw data beside it. The script gives
   exactly the same modes as the project.
 - Tables are saved as CSV, figures as PNG, SVG or PDF, animations as GIF,
-  and the picked modes as JSON or CSV.
+  and the picked modes as JSON or CSV. The button *Values* above a figure
+  saves the numbers of the figure as CSV.
 
 ## The console and scripts
 
@@ -393,6 +395,38 @@ project.save("bridge.strid")
 
 project = Project.open("bridge.strid")   # Later
 ```
+
+## Extensions
+
+Another package can add its own menu entries and panels. It names a
+function in the entry point group `strid.gui.extensions`, and the function
+is called with the main window when the program starts:
+
+```toml
+# pyproject.toml of the other package
+[project.entry-points."strid.gui.extensions"]
+my_tools = "my_package.gui:setup"
+```
+
+```python
+# my_package/gui.py
+def remove_means(project):
+    for name in project.recordings:
+        project.add_step(name, "detrend", type="constant")
+
+
+def setup(window):
+    window.shell.user_ns["remove_means"] = remove_means
+    window.add_action("Tools", "Remove the mean of all recordings",
+                      lambda: window.run_command("remove_means(project)"))
+```
+
+`window.add_action(menu, text, function)` adds an entry to a menu, and
+makes the menu if it does not exist. `window.add_panel(title, widget)`
+adds a Qt widget as a tab beside the others. Let the entries run code by
+`window.run_command`, as the menus of the program do: the command is then
+shown in the console, and it can be undone. An extension which fails is
+written to the log, and the program starts without it.
 
 ## Settings and log
 

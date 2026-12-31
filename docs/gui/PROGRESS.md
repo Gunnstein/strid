@@ -47,6 +47,13 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Damping from a free decay: `strid.find_free_decay`,
   `Project.find_decay` and a dialog with the fitted envelope.
 
+- The report has the modes from recording to recording.
+- Extensions by the entry point group `strid.gui.extensions`
+  (`_extensions.py`, `MainWindow.add_action` and `add_panel`).
+- A review of the new code: the time of a free decay after a cut, picked
+  modes from before the channels were changed, suggestions of modes which
+  are picked already, and Enter in the dialog of the free decay.
+
 ## Next
 
 What is found by using the program.

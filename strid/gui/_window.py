@@ -23,9 +23,10 @@ from ._settings_dialog import SettingsDialog
 from ._stabilization import StabilizationPanel
 from ._tree import ProjectTree
 from PySide6.QtCore import QTimer, QUrl, Qt
-from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import (
+    QAction, QDesktopServices, QKeySequence, QShortcut)
 from PySide6.QtWidgets import (
-    QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
+    QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow, QMenu,
     QMessageBox, QTabWidget, QWidget)
 import logging
 import numpy as np
@@ -220,8 +221,73 @@ class MainWindow(ConfigActions, QMainWindow):
             dock.show()  # It may be closed
             dock.raise_()
             focus()
-        QShortcut(QKeySequence(shortcut), self, activated=activate)
+        if shortcut is not None:
+            QShortcut(QKeySequence(shortcut), self, activated=activate)
         return activate
+
+    # For extensions, see strid.gui._extensions
+
+    def add_panel(self, title, widget, shortcut=None):
+        """Add a panel as a tab beside the others
+
+        Arguments
+        ---------
+        title : str
+            Shown on the tab and in the menu View, it must differ from the
+            titles of the other panels.
+        widget : QWidget
+        shortcut : Optional[str]
+            Keys which show the panel, e.g. "Alt+B"
+
+        Returns
+        -------
+        QDockWidget
+        """
+        if self.findChild(QDockWidget, title) is not None:
+            raise ValueError("There is a panel named {0!r}".format(title))
+        self._add_dock(title, widget,
+                       Qt.DockWidgetArea.RightDockWidgetArea, 1100, shortcut,
+                       widget.setFocus)
+        dock = self.findChild(QDockWidget, title)
+        self.tabifyDockWidget(self.findChild(QDockWidget, "Data"), dock)
+        menu = self.panels_menu
+        menu.insertAction(menu.actions()[-2], dock.toggleViewAction())
+        return dock
+
+    def add_action(self, menu, text, function, tip="", shortcut=None):
+        """Add an entry to a menu
+
+        Arguments
+        ---------
+        menu : str
+            Title of the menu, e.g. "Data". A new menu is made before
+            Help if there is no menu with the title.
+        text : str
+        function : function
+            Called without arguments when the entry is chosen
+        tip : str
+            Shown in the status bar
+        shortcut : Optional[str]
+
+        Returns
+        -------
+        QAction
+        """
+        bar = self.menuBar()
+        found = {action.text().replace("&", ""): action
+                 for action in bar.actions()}
+        if menu.replace("&", "") in found:
+            target = found[menu.replace("&", "")].menu()
+        else:
+            target = QMenu(menu, self)
+            bar.insertMenu(found["Help"], target)
+        action = QAction(text, self)
+        if shortcut is not None:
+            action.setShortcut(shortcut)
+        action.setStatusTip(tip)
+        action.triggered.connect(lambda checked=False: function())
+        target.addAction(action)
+        return action
 
     def show_panel(self, title):
         dock = self.findChild(QDockWidget, title)

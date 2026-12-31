@@ -599,6 +599,16 @@ class TestOutput(WindowTestCase):
         self.run_command("found = " + dialog.command)
         found = self.window.shell.user_ns["found"]
         self.assertEqual(found.xi, dialog.decay.xi)
+        # Enter in a field does not close the dialog
+        from PySide6.QtTest import QTest
+        dialog.command = ""
+        dialog.show()
+        self.process()
+        dialog._fields["stop"].setFocus()
+        QTest.keyClick(dialog._fields["stop"], Qt.Key.Key_Return)
+        self.process()
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.command, "")
         # A part which is too short
         dialog._fields["stop"].setText("20.6")
         dialog.update_decay()
@@ -611,6 +621,49 @@ class TestOutput(WindowTestCase):
         dialog.close()
         self.window.data.update_content(self.project, "release")
         self.assertTrue(self.window.actions_by_name["decay"].isEnabled())
+
+    def test_extensions(self):
+        from PySide6.QtWidgets import QDockWidget, QLabel
+        from strid.gui._extensions import load_extensions
+        window, called = self.window, []
+
+        class Point(object):
+            def __init__(self, name, function):
+                self.name, self.function = name, function
+
+            def load(self):
+                return self.function
+
+        def setup(window):
+            window.add_panel("Extra", QLabel("An extra panel"), "Alt+B")
+            window.added = window.add_action(
+                "Tools", "Count the recordings", lambda: called.append(
+                    len(window.project.recordings)), "A tip")
+            window.add_action("Data", "Another entry", lambda: None)
+
+        def fail(window):
+            raise RuntimeError("it does not work")
+
+        with self.assertLogs("strid.gui", "INFO") as log:
+            loaded = load_extensions(window, [
+                Point("b_fails", fail), Point("a_works", setup)])
+        self.assertEqual(loaded, ["a_works"])
+        self.assertIn("The extension b_fails failed", "\n".join(log.output))
+        self.assertIn("b_fails failed: it does not work",
+                      window.notice.text())
+        dock = window.findChild(QDockWidget, "Extra")
+        self.assertIn(dock.toggleViewAction(), window.panels_menu.actions())
+        titles = [action.text().replace("&", "")
+                  for action in window.menuBar().actions()]
+        self.assertEqual(titles[-2:], ["Tools", "Help"])
+        window.added.trigger()
+        self.assertEqual(called, [0])
+        with self.assertRaises(ValueError):
+            window.add_panel("Extra", QLabel())
+        # None are installed
+        self.assertEqual(load_extensions(window), [])
+        dock.setParent(None)
+        dock.deleteLater()
 
     def test_settings(self):
         from strid.gui._settings_dialog import SettingsDialog

@@ -370,6 +370,12 @@ class TestFindFreeDecay(unittest.TestCase):
             find_free_decay(self.decay(2., .01), self.fs, band=(3., 1.))
         with self.assertRaises(ValueError):
             find_free_decay(self.decay(2., .01), self.fs, band=(3., 60.))
+        with self.assertRaises(ValueError):
+            find_free_decay(self.decay(2., .01), self.fs, band=(3.,))
+        y = self.decay(2., .01)
+        y[100] = np.nan
+        with self.assertRaisesRegex(ValueError, "missing"):
+            find_free_decay(y, self.fs)
 
 
 class TestModesFiles(unittest.TestCase):

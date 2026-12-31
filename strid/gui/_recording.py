@@ -283,6 +283,15 @@ class Recording(object):
     def fs_processed(self):
         return self.process()[1]
 
+    @property
+    def time_offset(self):
+        """Time (s) of the recording at the start of the processed data
+
+        It is not zero when a step cuts away the start of the recording.
+        """
+        return sum(step.parameters["start"] for step in self.steps
+                   if step.enabled and step.kind == "cut")
+
     def select(self, indices, steps=None):
         """Processed data of some channels, by their indices
 

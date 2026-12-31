@@ -28,6 +28,8 @@
   - Project file in an open, versioned format without pickle, undo and
     redo, recovery, report as HTML or PDF, and the session as a plain
     Python script which gives the same numbers.
+  - Extensions: other packages can add menu entries and panels by the
+    entry point group `strid.gui.extensions`.
   - A Python console where the variable `project` is what the window
     shows. `strid.gui.Project` can also be used in scripts without the
     window, and does not need the optional packages.

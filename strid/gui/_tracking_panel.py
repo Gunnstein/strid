@@ -122,7 +122,7 @@ class TrackingPanel(FigurePanel):
         state = None
         if project is not None:
             state = id(project), json.dumps([
-                (item.name, id(item.result),
+                (item.name, item.recording, id(item.result),
                  [(x.name, x.order, repr(x.eigenvalue)) for x in item.picked])
                 for item in project.identifications.values()])
         if state == self._shown:

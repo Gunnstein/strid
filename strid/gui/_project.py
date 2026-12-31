@@ -247,7 +247,9 @@ class Project(object):
         channel : str or int
             Name or number of the channel
         start, stop : Optional[float]
-            The part of the recording to use (s), by default all of it.
+            The part to use, by default all of the data. It is given as
+            time of the recording (s), as in the figure of the time
+            series, also when a step cuts away the start of the recording.
             Start after the loading has stopped.
         band : Optional[tuple]
             Lowest and highest frequency (Hz) of a band-pass filter, to
@@ -264,9 +266,12 @@ class Project(object):
         except KeyError as error:
             raise ProjectError(str(error).strip("'\"")) from None
         data, fs = recording.process()
-        t = np.arange(data.shape[1])/fs
-        first = 0 if start is None else int(np.ceil(start*fs - 1e-9))
-        last = t.size if stop is None else int(np.floor(stop*fs + 1e-9)) + 1
+        offset = recording.time_offset
+        t = np.arange(data.shape[1])/fs + offset
+        first = 0 if start is None else int(
+            np.ceil((start - offset)*fs - 1e-9))
+        last = t.size if stop is None else int(
+            np.floor((stop - offset)*fs + 1e-9)) + 1
         first, last = max(first, 0), min(last, t.size)
         if last - first < 8:
             raise ProjectError(
@@ -275,7 +280,7 @@ class Project(object):
             decay = Decay(recording.name, recording.channels[index].name,
                           t[first:last], data[index, first:last], fs,
                           None if band is None else tuple(band))
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             raise ProjectError(str(error)) from None
         logger.info("Free decay of %s in %s, from %.3f to %.3f s%s: "
                     "f = %.4f Hz, xi = %.3f %%", decay.channel,
@@ -473,6 +478,18 @@ class Project(object):
         names = []
         for key in recordings:
             recording = self._get_recording(key)
+            if item.references is None:
+                continue
+            # Before anything is added
+            try:
+                recording.find_references(item.references)
+            except (KeyError, ValueError) as error:
+                raise ProjectError(
+                    "The references of {0} do not fit the recording "
+                    "{1}: {2}".format(item.name, recording.name,
+                                      error.args[0])) from None
+        for key in recordings:
+            recording = self._get_recording(key)
             new_name = _find_free_name(
                 "{0}, {1}".format(item.name, recording.name),
                 list(self.identifications) + list(self.references))
@@ -480,14 +497,6 @@ class Project(object):
                 new_name, recording.name, item.method, item.orders,
                 item.references, **item.parameters)
             copy.tolerances = dict(item.tolerances)
-            if item.references is not None:
-                try:
-                    recording.find_references(item.references)
-                except (KeyError, ValueError) as error:
-                    raise ProjectError(
-                        "The references of {0} do not fit the recording "
-                        "{1}: {2}".format(item.name, recording.name, str(
-                            error).strip("'\""))) from None
             self.identifications[new_name] = copy
             names.append(new_name)
         self._labels.append("Copy identification {0} to {1} recordings"
@@ -527,19 +536,29 @@ class Project(object):
         if names is None:
             names = [key for key, other in self.identifications.items()
                      if other is not item and other.result is not None]
-        channels = list(item.result.channels) if item.result else []
-        counts = OrderedDict()
+        if item.result is None:
+            raise ProjectError("Run the identification {0!r} first".format(
+                item.name))
+        channels = list(item.result.channels)
+        if any(len(x.eigenvector) != len(channels) for x in item.picked):
+            raise ProjectError(
+                "The modes of {0} were picked with other channels than its "
+                "last run. Pick them again first.".format(item.name))
+        # Before anything is picked
         for key in names:
             other = self._get_identification(key)
             if other.result is None:
                 raise ProjectError("Run the identification {0!r} "
                                    "first".format(other.name))
-            others = list(other.result.channels)
-            common = [x for x in channels if x in others]
-            if not common:
+            if not set(channels) & set(other.result.channels):
                 raise ProjectError(
                     "{0} and {1} have no channels with the same "
                     "names".format(item.name, other.name))
+        counts = OrderedDict()
+        for key in names:
+            other = self._get_identification(key)
+            others = list(other.result.channels)
+            common = [x for x in channels if x in others]
             a = [channels.index(x) for x in common]
             b = [others.index(x) for x in common]
             modes, levels = other.find_poles()
@@ -564,9 +583,10 @@ class Project(object):
                 # Prefer the model order of the mode, if it is as good
                 same = np.array([order == picked.order
                                  for order, _ in poles])
-                best = int(np.argmax(mac + 1e-3*same))
-                if mac[best] < min_mac:
+                if not (mac >= min_mac).any():
                     continue
+                best = int(np.argmax(np.where(
+                    mac >= min_mac, mac + 1e-3*same, -1.)))
                 order, mode = poles[best]
                 if other.find_picked(mode) is None:
                     other.pick(order, mode.f, picked.name)

@@ -541,7 +541,8 @@ class Identification(object):
         The stable poles (with the stability criteria of the
         identification) which have similar frequencies and mode shapes are
         grouped by `strid.find_mode_clusters`. The clusters where a pole
-        is picked already are left out.
+        is picked already, or a pole with the same frequency and mode
+        shape, are left out.
 
         Arguments
         ---------
@@ -570,10 +571,20 @@ class Identification(object):
                 self.result.modes, tol_f, min_mac, min_share, max_xi,
                 stable_f=tol["f"], stable_xi=tol["xi"],
                 stable_mac=tol["mac"])
-        picked = {x.eigenvalue for x in self.picked}
-        return [(*find_cluster_mode(cluster), len(cluster))
-                for cluster in clusters
-                if not picked & {mode.eigenvalue for _, mode in cluster}]
+        suggestions = []
+        for cluster in clusters:
+            order, mode = find_cluster_mode(cluster)
+            f = [x.f for _, x in cluster]
+            low, high = min(f)*(1 - tol_f), max(f)*(1 + tol_f)
+            # A picked mode may be a pole which is not in the cluster
+            if not any(
+                    low <= picked.f <= high
+                    and len(picked.eigenvector) == len(mode.v)
+                    and strid.modal_assurance_criterion(
+                        picked.eigenvector, mode.v) >= min_mac
+                    for picked in self.picked):
+                suggestions.append((order, mode, len(cluster)))
+        return suggestions
 
     def find_mode(self, name):
         """The picked mode with a name"""

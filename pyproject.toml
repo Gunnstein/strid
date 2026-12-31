@@ -44,10 +44,11 @@ strid-gui = "strid.gui:main"
 repository = "https://github.com/gunnstein/strid"
 
 [tool.setuptools]
-packages = ["strid", "strid.gui", "strid.tests"]
+packages = ["strid", "strid.gui", "strid.gui.icons", "strid.tests"]
 
 [tool.setuptools.package-data]
-"strid.gui" = ["*.svg", "icons/*.svg"]
+"strid.gui" = ["*.svg"]
+"strid.gui.icons" = ["*.svg"]
 
 [tool.setuptools.dynamic]
 version = {attr = "strid.__version__"}

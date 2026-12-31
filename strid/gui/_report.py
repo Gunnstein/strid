@@ -267,6 +267,30 @@ def _describe_comparisons(project):
     return out
 
 
+def _describe_tracking(project):
+    """The modes with the same names in several identifications"""
+    tracking = project.track_modes()
+    if len(tracking.names) < 2 or not np.any(
+            np.isfinite(tracking.f).sum(axis=1) > 1):
+        return []
+    out = ["<p>The modes with the same names in the identifications "
+           "{0}.</p>".format(_escape(", ".join(tracking.names)))]
+    for quantity in ("Frequency", "Change of frequency", "Damping ratio"):
+        out.append(_make_figure(lambda figure: _figures.draw_tracking(
+            figure, tracking, quantity), (9., 3.4)))
+    headers, rows = tracking.summary
+    out.append(_make_table(
+        [x.replace("xi", "ξ") for x in headers], rows,
+        ["{0}", "{0}", "{0:.4f}", "{0:.4f}", "{0:.4f}", "{0:.3f}",
+         "{0:.3f}"]))
+    headers, rows = tracking.table
+    out.append(_make_table(
+        [x.replace("xi", "ξ") for x in headers],
+        [row[:4] + (None if np.isnan(row[4]) else row[4],) for row in rows],
+        ["{0}", "{0}", "{0:.4f}", "{0:.3f}", "{0:.3f}"], (0, 1)))
+    return out
+
+
 def make_report(project, title=None, nperseg=2048,
                 background="Singular values"):
     """Report of the project as HTML
@@ -286,7 +310,8 @@ def make_report(project, title=None, nperseg=2048,
     -------
     str
         The data, preprocessing, identifications, picked modes with mode
-        shapes, and comparisons, with the figures inside.
+        shapes, comparisons, and the modes which are followed through
+        several identifications, with the figures inside.
     """
     if title is None:
         title = "System identification"
@@ -316,6 +341,10 @@ def make_report(project, title=None, nperseg=2048,
     if comparisons:
         out.append("<h2>Comparison</h2>")
         out += comparisons
+    tracking = _describe_tracking(project)
+    if tracking:
+        out.append("<h2>Modes from recording to recording</h2>")
+        out += tracking
     out += ["</body>", "</html>"]
     return "\n".join(out) + "\n"
 

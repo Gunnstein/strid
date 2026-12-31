@@ -17,6 +17,7 @@ def run(argv=None):
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     from ._config import Config, find_directory
+    from ._extensions import load_extensions
     from ._icon import set_application_icon
     from ._program_log import ProgramLog
     from ._window import MainWindow
@@ -30,6 +31,7 @@ def run(argv=None):
     log = ProgramLog(config.log_directory, config.settings["log"]["level"])
     window = MainWindow(config=config, log=log)
     log.catch_errors()
+    load_extensions(window)
     if window.restore_layout():
         window.show()
     else:

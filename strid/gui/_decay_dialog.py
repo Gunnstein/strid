@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Dialog which finds frequency and damping from a free decay"""
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit)
 from . import _figures
@@ -62,7 +63,9 @@ class DecayDialog(FormDialog):
         self.channel.currentTextChanged.connect(lambda _: self.update_decay())
         row.addWidget(QLabel("Channel"))
         row.addWidget(self.channel)
-        start, stop = limits or (0., item.duration)
+        offset = item.time_offset
+        data, fs = item.process()
+        start, stop = limits or (offset, offset + (data.shape[1] - 1)/fs)
         self._fields = {}
         for key, label, value, tip in (
                 ("start", "From [s]", start, "Start of the free decay, "
@@ -90,11 +93,16 @@ class DecayDialog(FormDialog):
         ok.setText("Write to console")
         ok.setToolTip("Run the command which gives this result in the "
                       "console, where the result can be used further.")
-        ok.setAutoDefault(False)  # Enter in a field updates the figure
-        ok.setDefault(False)
         self.buttons.button(
             QDialogButtonBox.StandardButton.Cancel).setText("Close")
         self.update_decay()
+
+    def keyPressEvent(self, event):
+        # Enter in a field updates the figure, it does not close the dialog
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.update_decay()
+        else:
+            super().keyPressEvent(event)
 
     @property
     def decay(self):
