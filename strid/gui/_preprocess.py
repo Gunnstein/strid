@@ -335,14 +335,15 @@ class Step(object):
         """Short text with the kind of the step and its parameters"""
         p = self.parameters
         if self.kind == "filter":
-            limits = [x for x in (p["low"], p["high"]) if x is not None]
+            limits = [p["low"], p["high"]]
             if p["type"] == "lowpass":
                 limits = [p["high"]]
             elif p["type"] == "highpass":
                 limits = [p["low"]]
             text = "{0} {1} Hz, order {2}".format(
                 p["type"].capitalize(), "-".join(
-                    "{0:g}".format(x) for x in limits if x is not None),
+                    "?" if x is None else "{0:g}".format(x)
+                    for x in limits),
                 p["order"])
             return text + ("" if p["zero_phase"] else ", causal")
         if self.kind == "detrend":
@@ -431,7 +432,9 @@ def process(y, fs, steps):
     fs : float
         Sampling rate after the steps
     """
-    steps = [step for step in steps if step.enabled]
+    # With their numbers in the list, for the messages
+    numbered = [(i + 1, step) for i, step in enumerate(steps) if step.enabled]
+    steps = [step for _, step in numbered]
     key = (id(y), y.shape, fs, json.dumps([s.to_dict() for s in steps]))
     # Also called by the identifications, which run in other threads
     with _LOCK:
@@ -439,12 +442,12 @@ def process(y, fs, steps):
             _CACHE.move_to_end(key)
             return _CACHE[key][1:]
         out, out_fs = y, fs
-        for number, step in enumerate(steps):
+        for number, step in numbered:
             try:
                 out, out_fs = step.apply(out, out_fs)
             except Exception as error:
                 raise ValueError("Step {0} ({1}): {2}".format(
-                    number+1, step.describe(), error)) from error
+                    number, step.describe(), error)) from error
         if out is not y:
             out = np.ascontiguousarray(out)
             out.flags.writeable = False

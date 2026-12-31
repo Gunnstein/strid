@@ -355,6 +355,43 @@ class TestSteps(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
 
 
+class TestBrokenStep(WindowTestCase):
+    def test_broken_step(self):
+        """A step which can not be used is refused, or can be corrected"""
+        from strid.gui._data_panel import StepDialog
+        window = self.window
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_step("frame", "decimate", factor=2)')
+        recording = self.project.recordings["frame"]
+        dialog = StepDialog(recording, "filter")
+        dialog.show()
+        dialog.accept()  # Without a cut-off frequency
+        self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.command, "")
+        self.assertEqual(dialog.message.text(), "A lowpass filter needs the "
+                         "upper cut-off frequency")
+        dialog.reject()
+        # From the console it is added, and shown as a problem
+        window.run_command('project.add_step("frame", "filter")')
+        self.process()
+        self.assertIn("Step 2 (Lowpass ? Hz", window.notice.text())
+        window.set_notice("")
+        window.open_decay_dialog()  # A message instead of a dialog
+        self.assertIn("cut-off", window.notice.text())
+        dialog = StepDialog(recording, "detrend")  # Another step
+        dialog.accept()
+        self.assertIn("add_step", dialog.command)
+        dialog = StepDialog(recording, "filter", recording.steps[1], 1)
+        field = dialog.findChildren(QLineEdit)[1]
+        field.setText("50")  # Above half of the sampling rate
+        dialog.accept()
+        self.assertEqual(dialog.command, "")
+        field.setText("5")
+        dialog.accept()
+        self.run_command(dialog.command)
+        self.assertEqual(recording.process()[1], self.fs/2)
+
+
 class TestModeShapes(WindowTestCase):
     def test_mode_shapes(self):
         from .test_gui_project import make_spatial_model

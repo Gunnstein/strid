@@ -11,7 +11,7 @@ from . import _figures
 from ._code import format_call
 from ._forms import FormDialog, ParameterForm, make_hint, parse_number
 from ._panels import FigurePanel, Table, make_button, set_items
-from ._preprocess import STEPS
+from ._preprocess import STEPS, Step
 from ._recording import KINDS
 
 VIEWS = ("Time series", "PSD", "Singular values", "Spectrogram")
@@ -43,26 +43,43 @@ class StepDialog(FormDialog):
         self.fields = ParameterForm(
             description.parameters, None if step is None else step.parameters)
         self.form.addWidget(self.fields)
-        fs = recording.fs_processed
-        self.form.addWidget(make_hint(
-            "The sampling rate of {0} is {1:g} Hz after the present steps, "
-            "so the highest frequency is {2:g} Hz.".format(
-                recording.name, fs, fs/2)))
+        # The steps which are applied before this one
+        self._before = list(recording.steps[:index])
+        try:
+            fs = recording.process(self._before)[1]
+            text = ("The sampling rate of {0} is {1:g} Hz before this step, "
+                    "so the highest frequency is {2:g} Hz.".format(
+                        recording.name, fs, fs/2))
+        except ValueError as error:
+            text = "A step before this one can not be used. {0}".format(error)
+            self._before = None
+        self.form.addWidget(make_hint(text))
         self.setMinimumWidth(420)
+
+    def _check(self, values):
+        """Raise a ValueError if the data can not be processed by the step"""
+        step = Step(self._kind, **values)
+        if self._before is None:  # Another step must be corrected first
+            return
+        try:
+            self._recording.process(self._before + [step])
+        except ValueError as error:
+            # Without the number and the name of the step
+            raise ValueError(str(error.__cause__ or error)) from None
 
     def make_command(self):
         values = self.fields.values
         defaults = STEPS[self._kind].defaults
         if self._step is None:
             changed = {k: v for k, v in values.items() if v != defaults[k]}
-            from ._preprocess import Step
-            Step(self._kind, **changed)  # Checks the values
+            self._check(values)
             return format_call("project.add_step", self._recording.name,
                                self._kind, **_keep_none(changed))
         changed = {k: v for k, v in values.items()
                    if v != self._step.parameters[k]}
         if not changed:
             return ""
+        self._check(values)
         return format_call("project.set_step", self._recording.name,
                            self._index, **_keep_none(changed))
 

@@ -527,8 +527,13 @@ class MainWindow(ConfigActions, QMainWindow):
         limits = panel.limits if panel.view.currentText() in (
             "Time series", "Spectrogram") else None
         selected = panel.channels.selected
-        dialog = DecayDialog(project, panel.recording,
-                             selected[0] if selected else None, limits, self)
+        try:
+            dialog = DecayDialog(
+                project, panel.recording, selected[0] if selected else None,
+                limits, self)
+        except ValueError as error:  # The preprocessing fails
+            self.set_notice(str(error))
+            return
         if dialog.exec() and dialog.command:
             self.run_command(dialog.command)
             self.show_panel("Console")

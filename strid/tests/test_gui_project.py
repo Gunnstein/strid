@@ -170,6 +170,18 @@ class TestPreprocess(unittest.TestCase):
             Step("detrend", factor=2)
 
 
+class TestStepNumber(unittest.TestCase):
+    def test_number_of_a_broken_step(self):
+        project = Project()
+        project.add_recording("a", np.arange(200.).reshape(2, 100), 10.)
+        project.add_step("a", "detrend")
+        project.add_step("a", "filter")
+        project.set_step("a", 0, enabled=False)
+        # Its number in the list, also when others are switched off
+        with self.assertRaisesRegex(ValueError, r"^Step 2 \(Lowpass \?"):
+            project.recordings["a"].process()
+
+
 class TestReaders(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
