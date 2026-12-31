@@ -1057,6 +1057,57 @@ class TestScript(unittest.TestCase):
                     project.find_shape(name, picked.name)[0])
 
 
+class TestScriptNames(unittest.TestCase):
+    def test_names_and_failed_identification(self):
+        """Names can have any characters, and not all is identified"""
+        y, fs, f_true = simulate(100.)
+        project = Project()
+        for name in ("file", 'a "b"\nx = 1/0', "m\u00b2", "back\\slash"):
+            project.add_recording(name, y, fs)
+            project.set_channel(name, 0, name='"""\n' + name)
+            project.add_identification(name, name, orders=[10], block_rows=20)
+            project.run(name)
+            project.pick(name, 10, float(f_true[0]), name)
+        project.add_identification("not run", "file", orders=[400])
+        project.set_normalization("dof", "ch2")
+        project.set_channel("file", "ch2", enabled=False)  # It is outdated
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, '1 b.py')
+            project.save_script(path)
+            with open(path, encoding="utf-8") as fp:
+                text = fp.read()
+            values = {"__file__": path}
+            with contextlib.redirect_stdout(io.StringIO()):
+                exec(compile(text, path, "exec"), values)
+        self.assertIn("Identification not run has not been run", text)
+        self.assertIn("The data or the settings were changed", text)
+        self.assertIn("The mode shapes are not scaled, ch2 is not", text)
+        found = [key for key in values if key.endswith("_modes")
+                 and isinstance(values[key], list)]
+        self.assertEqual(len(found), 4)
+        for name in ("m\u00b2", "back\\slash"):
+            key, = [k for k in values if k.endswith("_names")
+                    and values[k] == [name]]
+            np.testing.assert_array_equal(
+                values[key.replace("_names", "_modes")][0].eigenvector,
+                project.find_shape(name, name)[0])
+
+    def test_failed_commands_change_nothing(self):
+        project = Project()
+        project.add_recording("a", np.arange(200.).reshape(2, 100), 10.)
+        project.add_reference("ref", [strid.Mode(1j, np.ones(2))],
+                              ["ch1", "ch2"])
+        project.record()
+        for values in (dict(sign=3), dict(scale=0.), dict(scale=np.inf)):
+            with self.assertRaises(ProjectError):
+                project.set_reference_channel(
+                    "ref", "ch1", target="x", **values)
+        self.assertFalse(project.record())
+        for channel in (5, "x"):
+            with self.assertRaisesRegex(ValueError, "^There is no channel"):
+                project.set_channel("a", channel, unit="g")
+
+
 class TestSuggest(unittest.TestCase):
     def test_suggest_modes(self):
         y, fs, f_true = simulate(300.)

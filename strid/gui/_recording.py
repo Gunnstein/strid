@@ -223,11 +223,12 @@ class Recording(object):
         """Index of the channel with a name or number"""
         if isinstance(name, (int, np.integer)):
             if not -len(self.channels) <= name < len(self.channels):
-                raise KeyError("There is no channel {0}".format(name))
+                raise ValueError("There is no channel {0} in {1!r}".format(
+                    name, self.name))
             return int(name) % len(self.channels)
         if name not in self.names:
-            raise KeyError("There is no channel named {0!r} in {1!r}".format(
-                name, self.name))
+            raise ValueError("There is no channel named {0!r} in "
+                             "{1!r}".format(name, self.name))
         return self.names.index(name)
 
     def find_indices(self, kind="output"):

@@ -38,12 +38,22 @@ def find_mode(modes, f):
 '''
 
 
+# Arguments of numpy.savez, which can not be names of arrays
+_RESERVED = ("file", "args", "kwds", "allow_pickle")
+
+
+def _to_line(text):
+    """Text for a comment, on one line"""
+    return " ".join(str(text).split())
+
+
 def _find_names(names, used=()):
     """A Python name for each name, e.g. for "Span 1" span_1"""
     found, used = OrderedDict(), set(used)
     for name in names:
-        text = re.sub(r"\W+", "_", name).strip("_").lower() or "x"
-        if text[0].isdigit():
+        text = "".join(x if ("a" + x).isidentifier() else "_" for x in name)
+        text = re.sub("_+", "_", text).strip("_").lower() or "x"
+        if not text.isidentifier():  # It starts with a digit
             text = "x" + text
         base, number = text, 2
         while text in used:
@@ -119,20 +129,31 @@ def make_script(project, data_file="data.npz", title=None):
             title = "System identification of {0}".format(os.path.splitext(
                 os.path.basename(project.path))[0])
     lines = [_HEAD.format(
-        title=title, version=strid.__version__,
+        # Without anything which ends or changes the docstring
+        title=_to_line(title).replace("\\", "/").replace('"', "'"),
+        version=strid.__version__,
         date=time.strftime("%Y-%m-%d"), data=data_file)]
-    keys = _find_names(project.recordings)
+    keys = _find_names(project.recordings, _RESERVED)
     names = _find_names(project.identifications,
                         ["data", "folder", "modes", "estimator", "order", "fp",
                          "y", "u", "fs", "x", "np", "strid", "scipy", "os"])
-    used = [item.recording for item in project.identifications.values()]
+    # One which has not been run may fail, and has no picked modes
+    items = [item for item in project.identifications.values()
+             if item.result is not None]
+    left_out = [item.name for item in project.identifications.values()
+                if item.result is None]
+    if left_out:
+        lines += [""] + [
+            "# Identification {0} has not been run, and is left out".format(
+                _to_line(name)) for name in left_out]
+    used = [item.recording for item in items]
     method, channel = (project.normalization[key]
                        for key in ("method", "channel"))
     for name, recording in project.recordings.items():
         if name not in used:
             continue
         lines += ["", "", "# Recording {0}: {1} channels, {2:g} Hz".format(
-            name, len(recording.channels), recording.fs),
+            _to_line(name), len(recording.channels), recording.fs),
             "y_all = data[{0!r}]  # Each row is a channel".format(keys[name]),
             "fs = {0}".format(format_value(float(recording.fs)))]
         steps = [step for step in recording.steps if step.enabled]
@@ -152,19 +173,23 @@ def make_script(project, data_file="data.npz", title=None):
         outputs = recording.find_indices("output")
         inputs = recording.find_indices("input")
         lines += ["", "# Outputs: {0}".format(", ".join(
-            recording.channels[i].name for i in outputs)),
+            _to_line(recording.channels[i].name) for i in outputs)),
             "y = y_all[{0!r}]".format(outputs)]
         if inputs:
             lines += ["# Inputs: {0}".format(", ".join(
-                recording.channels[i].name for i in inputs)),
+                _to_line(recording.channels[i].name) for i in inputs)),
                 "u = y_all[{0!r}]".format(inputs)]
         channels = [recording.channels[i].name for i in outputs]
-        for item in project.identifications.values():
+        for item in items:
             if item.recording != name:
                 continue
             key = names[item.name]
             lines += ["", "# Identification {0}: {1}".format(
-                item.name, METHODS[item.method].title)]
+                _to_line(item.name), METHODS[item.method].title)]
+            if item.is_outdated(recording):
+                lines += ["# The data or the settings were changed after the "
+                          "modes were picked, so the modes",
+                          "# can differ from those in the user interface"]
             lines += _format_estimator(
                 item, recording.find_references(item.references))
             lines += ["modes = strid.filter_modes(modes)",
@@ -174,19 +199,24 @@ def make_script(project, data_file="data.npz", title=None):
             for picked in item.picked:
                 lines += ["    find_mode(modes[{0}], {1}),  # {2}".format(
                     picked.order, format_value(float(picked.mode.f)),
-                    picked.name)]
+                    _to_line(picked.name))]
             lines += ["]"]
             if method == "dof":
                 options = '"dof", {0}'.format(
-                    channels.index(channel) if channel in channels else 0)
+                    channels.index(channel) if channel in channels else None)
             else:
                 options = repr(method)
+            if method == "dof" and channel not in channels:
+                lines += ["# The mode shapes are not scaled, {0} is not among "
+                          "the outputs".format(_to_line(channel))]
+            else:
+                lines += [
+                    "# Scale the mode shapes",
+                    "{0}_modes = [strid.Mode(mode.eigenvalue, "
+                    "strid.normalize_mode_shape(".format(key),
+                    "    mode.eigenvector, {0})) for mode in {1}_modes]"
+                    .format(options, key)]
             lines += [
-                "# Scale the mode shapes",
-                "{0}_modes = [strid.Mode(mode.eigenvalue, "
-                "strid.normalize_mode_shape(".format(key),
-                "    mode.eigenvector, {0})) for mode in {1}_modes]".format(
-                    options, key),
                 "{0}_names = {1!r}".format(
                     key, [picked.name for picked in item.picked]),
                 "print({0!r})".format(item.name),
@@ -208,7 +238,7 @@ def save_script(project, path):
         same folder as `<name>_data.npz`.
     """
     data_path = os.path.splitext(path)[0] + "_data.npz"
-    keys = _find_names(project.recordings)
+    keys = _find_names(project.recordings, _RESERVED)
     np.savez_compressed(data_path, **{
         keys[name]: np.asarray(recording.data)
         for name, recording in project.recordings.items()})

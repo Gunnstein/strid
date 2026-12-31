@@ -72,16 +72,17 @@ class Reference(object):
         if channel not in self.mapping:
             raise ValueError("The reference {0} has no channel named "
                              "{1!r}".format(self.name, channel))
+        # All are checked before anything is changed
+        if sign is not None and sign not in (1, -1):
+            raise ValueError("The sign is 1 or -1")
+        if scale is not None and not 0 < scale < float("inf"):
+            raise ValueError("The scale must be positive")
         item = self.mapping[channel]
         if target is not None:
             item["channel"] = str(target) or None
         if sign is not None:
-            if sign not in (1, -1):
-                raise ValueError("The sign is 1 or -1")
             item["sign"] = int(sign)
         if scale is not None:
-            if not scale > 0:
-                raise ValueError("The scale must be positive")
             item["scale"] = float(scale)
 
     def to_dict(self):

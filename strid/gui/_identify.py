@@ -612,8 +612,8 @@ class Identification(object):
         for picked in self.picked:
             if picked.name == name:
                 return picked
-        raise KeyError("There is no picked mode named {0!r} in {1!r}".format(
-            name, self.name))
+        raise ValueError("There is no picked mode named {0!r} in "
+                         "{1!r}".format(name, self.name))
 
     def unpick(self, name):
         """Remove a picked mode, by its name"""

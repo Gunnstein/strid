@@ -263,8 +263,8 @@ class Project(object):
         recording = self._get_recording(recording)
         try:
             index = recording.find_channel(channel)
-        except KeyError as error:
-            raise ProjectError(str(error).strip("'\"")) from None
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
         data, fs = recording.process()
         offset = recording.time_offset
         t = np.arange(data.shape[1])/fs + offset
