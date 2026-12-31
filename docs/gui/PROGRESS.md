@@ -87,6 +87,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   and time, UTF-16, quoted numbers, text in the cells, an unfinished last
   row, MATLAB structures, and a time with few digits.
 
+- Files with reference modes: a missing value, a frequency of zero or a
+  damping in percent without the unit gives a message, not a mode of `nan`.
+  Structures in MATLAB files of version 7.3 are tried (needs `h5py`).
+
 ## Next
 
 What is found by using the program.

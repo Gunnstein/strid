@@ -448,7 +448,9 @@ def _find_datasets(group):
 
     def visit(name, item):
         if isinstance(item, h5py.Dataset) and item.dtype.kind in "fiu" and (
-                not name.startswith("#")):  # The cells of cell arrays
+                not name.startswith("#")  # The cells of cell arrays
+                and item.attrs.get("MATLAB_class") != b"char"
+                and not item.attrs.get("MATLAB_empty")):
             # MATLAB stores the arrays with the axes in the opposite order
             out[name.replace("/", ".")] = np.array(item).T
     group.visititems(visit)

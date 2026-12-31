@@ -2,6 +2,7 @@
 """Read and write modes as JSON or CSV files"""
 import csv
 import json
+import re
 import numpy as np
 
 from .utils import Mode
@@ -16,8 +17,14 @@ _COLUMNS = ["name", "frequency", "damping"]
 
 def _find_eigenvalue(f, xi):
     """Eigenvalue (continuous time) from frequency (Hz) and damping ratio"""
-    w = 2*np.pi*float(f)
-    xi = float(xi or 0.)
+    f, xi = float(f), float(xi or 0.)
+    if not (np.isfinite(f) and f > 0):
+        raise ValueError("the frequency must be a positive number")
+    if not abs(xi) <= 1:
+        raise ValueError(
+            "the damping ratio is {0:g}, but it must be a fraction of the "
+            "critical damping, e.g. 0.02 for 2 %".format(xi))
+    w = 2*np.pi*f
     return complex(-xi*w, w*np.sqrt(1 - xi**2))
 
 
@@ -31,12 +38,37 @@ def _format_number(x):
 
 
 def _parse_number(text):
-    text = str(text).strip().replace(" ", "").replace("i", "j")
+    original = str(text)
+    text = original.strip().replace(" ", "")
+    if not text:
+        raise ValueError("a value is missing")
+    if text.endswith("%"):
+        return _parse_number(text[:-1])/100
+    # A decimal comma, e.g. from a spreadsheet
+    for candidate in (text, text.replace(",", ".")):
+        for unit in ("j", "i"):
+            try:
+                return complex(candidate.replace(unit, "j"))
+            except ValueError:
+                continue
+    raise ValueError("{0!r} is not a number".format(original))
+
+
+def _make_mode(name, f, xi, shape):
+    """Mode from the values of a file, which are checked"""
     try:
-        return complex(text)
-    except ValueError:
-        # A decimal comma, e.g. from a spreadsheet
-        return complex(text.replace(",", "."))
+        shape = np.array([_parse_number(x) if isinstance(x, str) else
+                          complex(*x) if isinstance(x, (list, tuple)) else x
+                          for x in shape])
+        if not np.isfinite(shape).all():
+            raise ValueError("the mode shape has values which are missing")
+        if np.all(shape.imag == 0):
+            shape = shape.real
+        f, xi = [_parse_number(x).real if isinstance(x, str) else x
+                 for x in (f, xi)]
+        return Mode(_find_eigenvalue(f, xi), shape)
+    except ValueError as error:
+        raise ValueError("{0}: {1}".format(name, error)) from None
 
 
 def save_modes(path, modes, channels=None, names=None):
@@ -124,13 +156,10 @@ def _load_json(text):
         raise ValueError("The file was saved by a newer version of strid")
     modes, names = [], []
     for number, item in enumerate(content["modes"]):
-        shape = np.array([complex(*x) if isinstance(x, (list, tuple))
-                          else x for x in item["shape"]])
-        if np.all(shape.imag == 0):
-            shape = shape.real
-        modes.append(Mode(_find_eigenvalue(
-            item["frequency"], item.get("damping")), shape))
-        names.append(str(item.get("name", "Mode {0}".format(number+1))))
+        name = str(item.get("name", "Mode {0}".format(number+1)))
+        modes.append(_make_mode(name, item["frequency"], item.get("damping"),
+                                item["shape"]))
+        names.append(name)
     channels = content.get("channels")
     return modes, channels, names
 
@@ -141,27 +170,35 @@ def _load_csv(text):
     if not lines:
         raise ValueError("The file is empty")
     delimiter = max(",;\t", key=lines[0].count)
-    rows = list(csv.reader(lines, delimiter=delimiter))
-    header = [x.strip() for x in rows[0]]
-    if [x.lower() for x in header[:3]] != _COLUMNS:
+    rows = [[x.strip() for x in row]
+            for row in csv.reader(lines, delimiter=delimiter)]
+    # A spreadsheet can add empty rows and columns
+    rows = [row for row in rows if any(row)]
+    header = rows[0] if rows else []
+    while header and not header[-1]:
+        header.pop()
+    # The unit may be given, e.g. "frequency [Hz]"
+    columns = [re.sub(r"\s*[\[(].*", "", x).lower() for x in header[:3]]
+    if columns != _COLUMNS:
         raise ValueError(
             "The first row must start with name, frequency and damping, "
             "followed by the names of the channels")
     channels = header[3:]
+    is_percent = "%" in header[2]
     modes, names = [], []
     for row in rows[1:]:
-        row = [x.strip() for x in row]
+        while len(row) > len(header) and not row[-1]:
+            row.pop()
         if len(row) != len(header):
             raise ValueError(
                 "The row of {0!r} has {1} values, but there are {2} "
                 "headers".format(row[0], len(row), len(header)))
-        shape = np.array([_parse_number(x) for x in row[3:]])
-        if np.all(shape.imag == 0):
-            shape = shape.real
-        modes.append(Mode(_find_eigenvalue(
-            _parse_number(row[1]).real,
-            _parse_number(row[2]).real if row[2] else 0.), shape))
-        names.append(row[0])
+        damping = row[2] or "0"
+        if is_percent and not damping.endswith("%"):
+            damping += "%"
+        name = row[0] or "Mode {0}".format(len(modes)+1)
+        modes.append(_make_mode(name, row[1], damping, row[3:]))
+        names.append(name)
     return modes, channels, names
 
 
@@ -182,9 +219,22 @@ def load_modes(path):
         Name of each component of the mode shapes
     names : list[str]
         Name of each mode
+
+    Raises
+    ------
+    ValueError
+        If the file is not valid, e.g. a value is missing, or the damping
+        ratio is larger than 1
     """
-    with open(path, encoding="utf-8-sig") as file:
-        text = file.read()
+    with open(path, "rb") as file:
+        data = file.read()
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:  # E.g. CSV from a spreadsheet
+            text = data.decode("latin-1")
     try:
         if str(path).lower().endswith(".csv"):
             modes, channels, names = _load_csv(text)

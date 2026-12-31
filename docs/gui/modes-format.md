@@ -56,6 +56,8 @@ Mode 2,4.1779,0.0122,0.7613+0.0006j,1.0,0.5466-0.0005j
 
 - Complex components are written as in Python, `0.7613+0.0006j`.
 - Lines which start with `#` are comments.
+- The unit can be given in the header, as `frequency [Hz]`. With
+  `damping [%]`, or `2 %` in a row, the damping is given in percent.
 - Files with semicolon between the columns and comma as decimal sign, as
   written by a spreadsheet with European settings, are also read.
 

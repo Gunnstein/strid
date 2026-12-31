@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import os
 import numpy as np
 import scipy.signal
 import unittest
@@ -452,6 +453,40 @@ class TestModesFiles(unittest.TestCase):
             file.write("name,frequency,damping,a,b\nFirst,1.,0.,1.\n")
         with self.assertRaises(ValueError):
             load_modes(path)
+
+    def test_files_from_spreadsheets(self):
+        path = os.path.join(self.folder, "a.csv")
+        for text, encoding in (
+                ("name,frequency,damping,\u00f8,b\nM,1.5,0.02,1,-0.5\n",
+                 "latin-1"),
+                ("name,frequency,damping,\u00f8,b\nM,1.5,0.02,1,-0.5\n",
+                 "utf-16"),
+                ("name;frequency;damping;\u00f8;b;;\nM;1,5;0,02;1;-0,5;;\n"
+                 ";;;;;;\n", "utf-8"),
+                ("name,frequency [Hz],damping [%],\u00f8,b\n"
+                 "M,1.5,2,1,-0.5\n", "utf-8"),
+                ("name,frequency,damping,\u00f8,b\nM,1.5,2 %,1,-0.5\n",
+                 "utf-8")):
+            with open(path, "w", encoding=encoding) as file:
+                file.write(text)
+            modes, channels, names = load_modes(path)
+            self.assertEqual((channels, names), (["\u00f8", "b"], ["M"]))
+            self.assertAlmostEqual(modes[0].f, 1.5)
+            self.assertAlmostEqual(modes[0].xi, .02)
+            np.testing.assert_array_equal(modes[0].eigenvector, [1, -.5])
+
+    def test_wrong_values_in_files(self):
+        """A message with the name of the mode, not a mode of nan"""
+        path = os.path.join(self.folder, "a.csv")
+        for row, message in (
+                ("1.5,2,1,1", "fraction"), ("0,0.02,1,1", "positive"),
+                ("nan,0.02,1,1", "positive"), (",0.02,1,1", "missing"),
+                ("1.5,0.02,,1", "missing"), ("1.5,0.02,nan,1", "missing"),
+                ("x,0.02,1,1", "'x' is not a number")):
+            with open(path, "w") as file:
+                file.write("name,frequency,damping,a,b\nM7," + row + "\n")
+            with self.assertRaisesRegex(ValueError, "^M7: .*" + message):
+                load_modes(path)
 
 
 if __name__ == "__main__":

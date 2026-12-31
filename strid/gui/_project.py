@@ -861,6 +861,9 @@ class Project(object):
         except (OSError, ValueError) as error:
             raise ProjectError("{0} can not be read as modes: {1}".format(
                 os.path.basename(path), error)) from None
+        if not modes or not channels:
+            raise ProjectError("{0} has no {1}".format(
+                os.path.basename(path), "mode shapes" if modes else "modes"))
         if name is None:
             name = _find_free_name(
                 os.path.splitext(os.path.basename(path))[0],
