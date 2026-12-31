@@ -25,8 +25,6 @@ class WindowTestCase(unittest.TestCase):
     """Test with a main window, which is closed afterwards"""
     @classmethod
     def setUpClass(cls):
-        import matplotlib
-        matplotlib.use("QtAgg")
         from strid.gui._window import MainWindow
         cls.app = QApplication.instance() or QApplication([])
         cls.window = MainWindow()

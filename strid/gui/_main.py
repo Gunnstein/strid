@@ -9,7 +9,11 @@ def run(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     os.environ.setdefault("QT_API", "pyside6")
     import matplotlib
-    matplotlib.use("QtAgg")
+    try:
+        # Figures which are made in the console get their own windows
+        matplotlib.use("QtAgg")
+    except ImportError:  # Without a screen
+        pass
     from PySide6.QtWidgets import QApplication
     from ._config import Config, find_directory
     from ._icon import set_application_icon
