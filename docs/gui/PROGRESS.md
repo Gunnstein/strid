@@ -91,7 +91,7 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   damping in percent without the unit gives a message, not a mode of `nan`.
   Structures in MATLAB files of version 7.3 are tried (needs `h5py`).
 
-- Random sequences of 25000 project commands: undo, redo, saving and
+- Random sequences of 22000 project commands: undo, redo, saving and
   opening give exactly the same project, and a command which fails changes
   nothing. The exported script gave the same modes as the project in random
   sessions, also with odd names and identifications which failed.
