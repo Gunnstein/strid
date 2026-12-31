@@ -159,9 +159,9 @@ class ChannelTable(Table):
                 self.selectRow(row)
         self._filling = False
 
-    def _set(self, name, **values):
+    def _set(self, channel, **values):
         self.command_requested.emit(format_call(
-            "project.set_channel", self._recording.name, name, **values))
+            "project.set_channel", self._recording.name, channel, **values))
 
     def _on_changed(self, item):
         if self._filling or self._recording is None:

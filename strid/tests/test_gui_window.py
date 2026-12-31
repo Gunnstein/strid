@@ -11,7 +11,7 @@ os.environ.setdefault("QT_API", "pyside6")
 try:
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox
     import qtconsole  # noqa: F401
 except ImportError:
     QApplication = None
@@ -98,6 +98,45 @@ class TestThinPath(WindowTestCase):
             window.data.canvas.draw()
             self.assertIsNotNone(window.data.plot.axes, view)
         self.assertEqual(window.notice.text(), "")
+
+    def test_1_type_in_channel_table(self):
+        window = self.window
+        table = window.data.channels
+        channel = lambda: self.project.recordings["frame"].channels[0]
+
+        def write(column, text):
+            item = table.item(0, column)
+            table.scrollToItem(item)
+            self.process()
+            point = table.visualItemRect(item).center()
+            for click in (QTest.mouseClick, QTest.mouseDClick):
+                click(table.viewport(), Qt.MouseButton.LeftButton,
+                      Qt.KeyboardModifier.NoModifier, point)
+            self.process()
+            editor = QApplication.focusWidget()
+            self.assertIsInstance(editor, QLineEdit)
+            QTest.keyClick(editor, Qt.Key.Key_A,
+                           Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClicks(editor, text)
+            QTest.keyClick(editor, Qt.Key.Key_Return)
+            self.process()
+            self.assertEqual(window.notice.text(), "")
+
+        write(1, "floor 1")
+        self.assertEqual(channel().name, "floor 1")
+        write(2, "m/s2")
+        self.assertEqual(channel().unit, "m/s2")
+        write(5, "1,5")  # Decimal comma
+        self.assertEqual(channel().position, [1.5, 0., 0.])
+        write(10, "x")  # Not a number, nothing is changed
+        self.assertIsNone(channel().direction)
+        for _ in range(3):
+            QTest.keyClick(window, Qt.Key.Key_Z,
+                           Qt.KeyboardModifier.ControlModifier)
+            self.process()
+        self.assertEqual(channel().name, "ch1")
+        self.assertEqual(channel().unit, "")
+        self.assertIsNone(channel().position)
 
     def test_2_identify(self):
         window = self.window
