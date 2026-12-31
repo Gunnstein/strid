@@ -154,9 +154,30 @@ def make_estimator(method, y, fs, u=None, references=None, **parameters):
         return estimator, find_modes
     kwargs = dict(sgn_exp_basis=p["sgn_exp_basis"],
                   constrain_N0=p["constrain_N0"])
+    key = "nperseg" if method == "plscf-frf" else "nfft"
+    if p[key] != int(p[key]) or p[key] < 8:
+        raise ValueError("The segments must have a whole number of samples, 8 "
+                         "or more")
     if method == "plscf-frf":
-        H = strid.find_frf_matrix(u, y, estimator=p["estimator"], fs=fs,
-                                  nperseg=int(p["nperseg"]))
+        size = min(int(p["nperseg"]), y.shape[1])
+        count = (y.shape[1] - size//2)//(size - size//2)
+        if count < len(u):  # The matrix of the inputs is singular
+            raise ValueError(
+                "There must be at least one segment for each of the {0} "
+                "inputs, but the recording has {1} samples and the segments "
+                "{2}. Use shorter segments.".format(
+                    len(u), y.shape[1], size))
+        if p["estimator"].upper() == "H2" and len(u) != len(y):
+            raise ValueError(
+                "The estimator H2 needs as many inputs as outputs, there are "
+                "{0} inputs and {1} outputs. Use H1.".format(len(u), len(y)))
+        try:
+            H = strid.find_frf_matrix(u, y, estimator=p["estimator"], fs=fs,
+                                      nperseg=int(p["nperseg"]))
+        except np.linalg.LinAlgError:
+            raise ValueError(
+                "The FRF can not be found from these inputs: one of them is "
+                "constant, or some of them are equal") from None
         estimator = strid.PolyReferenceLSCF(H, fs, **kwargs)
     else:
         x = y if references is None else y[references]

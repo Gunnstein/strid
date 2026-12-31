@@ -1057,6 +1057,34 @@ class TestScript(unittest.TestCase):
                     project.find_shape(name, picked.name)[0])
 
 
+class TestInputs(unittest.TestCase):
+    def test_messages(self):
+        """What is wrong with the inputs or the segments"""
+        y = np.random.default_rng(0).normal(size=(5, 1500))
+        equal = y.copy()
+        equal[1] = equal[0]
+        constant = y.copy()
+        constant[0] = 0.
+        for data, values, text in (
+                (y, dict(nperseg=1024), "shorter segments"),
+                (y, dict(nperseg=1), "8 or more"),
+                (y, dict(nperseg=100, estimator="H2"), "Use H1"),
+                (constant, dict(nperseg=100), "constant"),
+                (equal, dict(nperseg=100), "some of them are equal")):
+            project = Project()
+            project.add_recording("a", data, 50.)
+            for channel in (0, 1):
+                project.set_channel("a", channel, kind="input")
+            project.add_identification(
+                "frf", "a", method="plscf-frf", orders=[4], **values)
+            with self.assertRaisesRegex(ValueError, text):
+                project.run("frf")
+        project.add_identification(
+            "psd", "a", method="plscf-psd", orders=[4], nfft=1)
+        with self.assertRaisesRegex(ValueError, "8 or more"):
+            project.run("psd")
+
+
 class TestScriptNames(unittest.TestCase):
     def test_names_and_failed_identification(self):
         """Names can have any characters, and not all is identified"""

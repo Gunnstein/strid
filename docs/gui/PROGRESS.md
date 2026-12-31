@@ -96,6 +96,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   nothing. The exported script gave the same modes as the project in random
   sessions, also with odd names and identifications which failed.
 
+- 13800 random commands, menu entries and clicks in the open window gave no
+  error, and the tables and figures were the same when the project was shown
+  again from the start (65 comparisons). The scripts
+  of the methods with inputs give the same modes in random sessions too.
+  pLSCF from FRF says what is wrong with the inputs or the segments.
+
 ## Next
 
 What is found by using the program.
