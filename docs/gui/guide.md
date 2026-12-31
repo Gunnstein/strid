@@ -41,8 +41,9 @@ and openpyxl), and `import strid` never loads them.
 ![The window with the data of a recording](images/data.png)
 
 - **Project** to the left shows the recordings with their preprocessing
-  steps, and the identifications with their picked modes. Double click on
-  an item to show it, right click for what can be done with it.
+  steps, the identifications with their picked modes, and modes which are
+  merged or read from files. Click on an item to show it, right click for
+  what can be done with it.
 - The panels **Data**, **Stabilization**, **Mode shapes**, **Comparison**,
   **Tracking**, **Console** and **Log** are tabs. Drag a tab to place the
   panel beside another, or outside the window. *View > Reset layout* puts them back.
@@ -322,8 +323,9 @@ temperatures. Import all the recordings to one project, and then:
    picked, if its MAC is above 0.8 and its frequency is within 10 %, and
    it gets the name of the mode. When several poles are similar, the closest
    frequency counts too, after the change which is common for the modes is
-   removed. A mode which is not found is left out, so look at the count in
-   the table.
+   removed. This only tells the modes apart, and does not hide that one
+   mode changes. A mode which is not found is left out, so look at the count
+   in the table.
 
 The panel **Tracking** follows the modes with the same names through the
 identifications, in the order of the project. It shows the frequency, its

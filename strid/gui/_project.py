@@ -59,14 +59,27 @@ def _find_compression(data):
 
 
 def _match_poles(shapes, f, orders, pole_shapes, pole_f, pole_orders,
-                 min_mac, max_difference):
+                 min_mac, max_difference, full_shapes=None):
     """Find the pole of each mode, from mode shapes and frequencies
 
     The poles with the highest MAC are found first. The median of their
     changes of frequency is common for the modes, e.g. from the temperature.
     Then a difference of 1 % from the frequency with this change counts as
     much as .01 of the MAC. This tells modes apart which look the same, when
-    few channels are compared.
+    few channels are compared. Among the poles of the mode which is found,
+    from different model orders, only the MAC counts. Else the frequencies
+    would be drawn towards the common change, and hide a change of one mode.
+
+    Arguments
+    ---------
+    shapes, f, orders
+        Mode shape, frequency and model order of each mode
+    pole_shapes, pole_f, pole_orders
+        The same for each pole, with the mode shapes at the same channels
+    min_mac, max_difference : float
+        See `Project.pick_same`
+    full_shapes : Optional[list[1darray]]
+        Mode shapes of the poles at all of their channels
 
     Returns
     -------
@@ -77,8 +90,10 @@ def _match_poles(shapes, f, orders, pole_shapes, pole_f, pole_orders,
     f, orders = np.asarray(f)[:, None], np.asarray(orders)[:, None]
     pole_f, pole_orders = np.asarray(pole_f), np.asarray(pole_orders)
     with np.errstate(divide="ignore", invalid="ignore"):
-        u, v = [np.nan_to_num(x/np.linalg.norm(x, axis=1)[:, None])
-                for x in (np.array(shapes), np.array(pole_shapes))]
+        u, v, w = [np.nan_to_num(x/np.linalg.norm(x, axis=1)[:, None])
+                   for x in (np.array(shapes), np.array(pole_shapes),
+                             np.array(pole_shapes if full_shapes is None
+                                      else full_shapes))]
     mac = np.abs(u.conj() @ v.T)**2
     allowed = (mac >= min_mac) & (np.abs(pole_f - f) <= max_difference*f)
     # Prefer the model order of the mode, if it is as good
@@ -87,12 +102,17 @@ def _match_poles(shapes, f, orders, pole_shapes, pole_f, pole_orders,
     if not len(rows):
         return [None]*len(f)
     change = np.median(pole_f[np.argmax(score[rows], axis=1)]/f[rows, 0])
-    score = score - np.abs(pole_f/(change*f) - 1.)
+    total = score - np.abs(pole_f/(change*f) - 1.)
     found = [None]*len(f)
-    while np.isfinite(score).any():
-        row, column = np.unravel_index(np.argmax(score), score.shape)
-        found[row] = int(column)
-        score[row], score[:, column] = -np.inf, -np.inf
+    while np.isfinite(total).any():
+        row, column = np.unravel_index(np.argmax(total), total.shape)
+        same = np.isfinite(total[row]) & (
+            np.abs(pole_f/pole_f[column] - 1.) < .02) & (
+            np.abs(w @ w[column].conj())**2 > .9)
+        same[column] = True
+        column = int(np.argmax(np.where(same, score[row], -np.inf)))
+        found[row] = column
+        total[row], total[:, column] = -np.inf, -np.inf
     return found
 
 
@@ -634,7 +654,8 @@ class Project(object):
                 [x.f for x in wanted], [x.order for x in wanted],
                 [np.asarray(mode.eigenvector)[b] for _, mode in poles],
                 [mode.f for _, mode in poles], [order for order, _ in poles],
-                min_mac, max_difference)
+                min_mac, max_difference,
+                [mode.eigenvector for _, mode in poles])
             for picked, index in zip(wanted, found):
                 if index is None:
                     continue
@@ -1122,6 +1143,19 @@ class Project(object):
     def remove_reference(self, name):
         del self.references[self._get_reference(name).name]
         self._labels.append("Remove reference {0}".format(name))
+
+    def rename_reference(self, name, new_name):
+        item = self._get_reference(name)
+        new_name = str(new_name)
+        if new_name in self.references or new_name in self.identifications:
+            raise ProjectError("There is another reference or "
+                               "identification named {0!r}".format(new_name))
+        self.references = OrderedDict(
+            (new_name if key == item.name else key, value)
+            for key, value in self.references.items())
+        self._labels.append("Rename reference {0} to {1}".format(
+            item.name, new_name))
+        item.name = new_name
 
     def set_reference_channel(self, name, channel, target=None, sign=None,
                               scale=None):

@@ -5,19 +5,21 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_API", "pyside6")
 try:
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox
+    from PySide6.QtWidgets import (
+        QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox)
     import qtconsole  # noqa: F401
 except ImportError:
     QApplication = None
 
-from strid.gui import Project
-from .test_gui_project import simulate
+from strid.gui import Project, STEPS
+from .test_gui_project import make_parts_project, simulate
 
 
 @unittest.skipIf(QApplication is None, "The packages of strid[gui] are "
@@ -361,7 +363,6 @@ class TestMerge(WindowTestCase):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QDialogButtonBox
         from strid.gui._tracking_panel import MergeDialog
-        from .test_gui_project import make_parts_project
         window = self.window
         dialog = MergeDialog(self.project)  # Nothing to choose from
         dialog.accept()
@@ -424,6 +425,142 @@ class TestMerge(WindowTestCase):
         self.assertEqual(len(self.project.references), 0)
         self.assertEqual(panel.identification, "part 1 ssi")
         self.assertEqual(panel.table.rowCount(), 4)
+
+
+class TestTree(WindowTestCase):
+    """Everything in the menus of the project tree"""
+    def open_menu(self, *data):
+        """Right click on an item, returns the actions by title"""
+        tree, actions = self.window.tree, {}
+
+        class Menu(QMenu):
+            def exec(self, position):
+                for action in self.actions():
+                    inner = action.menu()
+                    for x in [action] if inner is None else inner.actions():
+                        actions[x.text()] = x
+        item = tree.find_item(*data)
+        tree.scrollToItem(item)
+        with mock.patch("strid.gui._tree.QMenu", Menu):
+            tree.customContextMenuRequested.emit(
+                tree.visualItemRect(item).center())
+        return actions
+
+    def choose(self, title, *data, text=None):
+        with mock.patch.object(QInputDialog, "getText",
+                               lambda *args, **options: (text, True)):
+            self.open_menu(*data)[title].trigger()
+        self.process()
+        self.assertEqual(self.window.notice.text(), "")
+
+    def click_item(self, *data):
+        tree = self.window.tree
+        item = tree.find_item(*data)
+        tree.scrollToItem(item)
+        QTest.mouseClick(tree.viewport(), Qt.MouseButton.LeftButton,
+                         pos=tree.visualItemRect(item).center())
+        self.process()
+
+    def test_menus(self):
+        window = self.window
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        self.run_command("project.add_recording('b', y, fs)")
+        self.run_command("project.add_identification('ssi', 'a', "
+                         "orders=range(4, 13, 2), block_rows=10)")
+        self.assertEqual(self.open_menu("group", "recordings"), {})
+        # Recordings and preprocessing steps
+        steps = [description.title for description in STEPS.values()
+                 if not description.parameters]
+        for title in steps:
+            self.choose(title, "recording", "a")
+        recording = self.project.recordings["a"]
+        self.assertEqual(len(recording.steps), len(steps))
+        self.choose("Switch off", "step", "a", 0)
+        self.assertFalse(recording.steps[0].enabled)
+        self.choose("Switch on", "step", "a", 0)
+        self.assertTrue(recording.steps[0].enabled)
+        for _ in steps:
+            self.choose("Remove", "step", "a", 0)
+        self.assertEqual(recording.steps, [])
+        self.choose("Rename...", "recording", "a", text=" first ")
+        self.assertEqual(list(self.project.recordings), ["first", "b"])
+        with mock.patch.object(window, "open_identification_dialog") as form:
+            self.choose("New identification...", "recording", "b")
+            form.assert_called_with(recording="b")
+            self.choose("Change...", "identification", "ssi")
+            form.assert_called_with("ssi", change=True)
+        # Identifications and modes
+        self.choose("Run", "identification", "ssi")
+        self.run_command("gui.wait()")
+        for f in self.f_true[:2]:
+            self.run_command("project.pick('ssi', 12, {0})".format(float(f)))
+        self.choose("Copy to all recordings", "identification", "ssi")
+        self.run_command("project.run('ssi, b')")
+        self.choose("Pick the same modes in the others",
+                    "identification", "ssi")
+        other = self.project.identifications["ssi, b"]
+        self.assertEqual(len(other.picked), 2)
+        self.choose("Remove", "mode", "ssi, b", "Mode 1")
+        self.assertEqual([x.name for x in other.picked], ["Mode 2"])
+        self.choose("Remove all picked modes", "identification", "ssi, b")
+        self.assertEqual(other.picked, [])
+        self.choose("Rename...", "identification", "ssi, b", text="second")
+        self.choose("Remove", "identification", "second")
+        self.assertEqual(list(self.project.identifications), ["ssi"])
+        self.click_item("recording", "b")
+        self.assertEqual(window.data.recording, "b")
+        self.click_item("identification", "ssi")
+        self.assertTrue(window.stabilization.is_shown)
+        self.click_item("mode", "ssi", "Mode 2")
+        self.assertEqual(window.modes.mode, "Mode 2")
+        self.choose("Remove", "recording", "b")
+        self.assertEqual(list(self.project.recordings), ["first"])
+        self.assertIsNone(window.tree.find_item("group", "references"))
+
+    def test_references(self):
+        """Merged modes in the tree"""
+        window, tree = self.window, self.window.tree
+        window.shell.user_ns["project"] = make_parts_project()
+        self.run_command("project.merge_modes()")
+        key = "reference", "Merged modes"
+        self.assertEqual(tree.find_item(*key).text(0),
+                         "Merged modes  (3 modes)")
+        self.click_item(*key)
+        self.assertTrue(window.modes.is_shown)
+        self.assertEqual(window.modes.identification, "Merged modes")
+        self.click_item("reference mode", "Merged modes", "Mode 3")
+        self.assertEqual(window.modes.mode, "Mode 3")
+        self.run_command("project.unpick('part 1 ssi', 'Mode 3')")
+        self.assertIn("(outdated)", tree.find_item(*key).text(0))
+        self.choose("Merge again", *key)
+        self.assertIn("(2 modes)", tree.find_item(*key).text(0))
+        self.choose("Rename...", *key, text="All")
+        self.assertEqual(list(self.project.references), ["All"])
+        self.assertEqual(self.project.references["All"].name, "All")
+        self.run_command("gui.show('part 1')")
+        self.run_command("gui.show('All')")
+        self.assertEqual(window.modes.identification, "All")
+        window.run_command("project.rename_reference('All', 'part 1 ssi')")
+        self.process()
+        self.assertIn("another reference", window.notice.text())
+        self.choose("Remove", "reference", "All")
+        self.assertEqual(len(self.project.references), 0)
+        self.assertIsNone(tree.find_item("group", "references"))
+
+    def test_no_project(self):
+        """The variable of the console is not a project for a while"""
+        window = self.window
+        window.shell.user_ns["project"] = project = Project()
+        self.run_command("project.add_recording('a', y, fs)")
+        for command in ("backup = project; project = 3", "del project", "1"):
+            window.run_command(command)
+            self.process()
+            self.assertIn("is not a Project", window.notice.text())
+            self.assertEqual(window.tree.topLevelItemCount(), 0)
+        self.run_command("project = backup")
+        self.assertIs(self.project, project)
+        self.assertIsNotNone(window.tree.find_item("recording", "a"))
 
 
 class TestBrokenStep(WindowTestCase):

@@ -1586,6 +1586,12 @@ class TestMerge(unittest.TestCase):
         pole_f = np.append(f*change, 2.25)
         found = _match_poles(shapes, f, [8]*4, poles, pole_f, [8]*5, .8, .1)
         self.assertEqual(found, [0, 1, 2, 3])
+        # One mode changes more than the others: only the MAC chooses
+        # between the poles of a mode, not the common change
+        found = _match_poles(
+            shapes, f, [8]*4, poles[:4] + [[1., -1.]],
+            np.append(f*change, 2.*change*1.015), [4, 4, 4, 4, 8], .8, .1)
+        self.assertEqual(found, [0, 4, 2, 3])
         # Nothing is similar, and a mode which is missing
         self.assertEqual(_match_poles(
             shapes[:2], f[:2], [8]*2, [[1., 1.]], [1.], [8], .8, .1),

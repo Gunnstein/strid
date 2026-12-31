@@ -78,5 +78,5 @@ class Commands(object):
         self.window.jobs.cancel_all(wait=False)
 
     def show(self, name):
-        """Show a recording or an identification of the project"""
+        """Show a recording, an identification or reference modes"""
         self.window.show_item(name)

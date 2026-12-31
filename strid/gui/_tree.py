@@ -23,7 +23,7 @@ class ProjectTree(QTreeWidget):
     recording_chosen(str), identification_chosen(str)
         The name of the item which was clicked
     mode_chosen(str, str)
-        Names of the identification and the picked mode
+        Names of the identification, or the reference, and the mode
     command_requested(str)
         Python code to run in the console
     identification_requested(str)
@@ -72,11 +72,15 @@ class ProjectTree(QTreeWidget):
 
         Arguments
         ---------
-        project : Project
+        project : Optional[Project]
         running : list[str]
             Names of the identifications which are running
         """
         self._project = project
+        if project is None:
+            self._shown = None
+            self.clear()
+            return
         state = (id(project), project._dump()[0], tuple(running), tuple(
             id(x.result) for x in project.identifications.values()))
         if state == self._shown:
@@ -132,6 +136,27 @@ class ProjectTree(QTreeWidget):
                 self._add(item, "{0}   {1:.3f} Hz   {2:.2f} %".format(
                     picked.name, picked.mode.f, picked.mode.xi*100),
                     ("mode", name, picked.name))
+        if project.references:
+            group = self._add(None, "Reference modes",
+                              ("group", "references"))
+            group.setToolTip(0, "Modes which are merged from several "
+                             "recordings, or read from files.")
+        for name, x in project.references.items():
+            status = "{0} modes".format(len(x.modes))
+            item = self._add(group, name, ("reference", name))
+            item.setToolTip(0, "Merged from {0}".format(", ".join(x.parts))
+                            if x.parts else x.source or "")
+            if project.is_outdated(name):
+                status = "outdated"
+                item.setForeground(0, _get_brush("warning"))
+                item.setToolTip(0, item.toolTip(0) + "\nThe picked modes "
+                                "were changed after they were merged")
+            item.setText(0, "{0}  ({1})".format(name, status))
+            for mode_name, mode in zip(x.names, x.modes):
+                text = "{0}   {1:.3f} Hz".format(mode_name, mode.f)
+                if mode.xi > 1e-9:  # Most models have no damping
+                    text += "   {0:.2f} %".format(mode.xi*100)
+                self._add(item, text, ("reference mode", name, mode_name))
         self.expandAll()
         for item in self._all_items():
             key = self._key(item)
@@ -172,8 +197,11 @@ class ProjectTree(QTreeWidget):
             self.recording_chosen.emit(names[0])
         elif kind == "identification":
             self.identification_chosen.emit(names[0])
-        elif kind == "mode":
+        elif kind in ("mode", "reference mode"):
             self.mode_chosen.emit(*names)
+        elif kind == "reference":
+            self.mode_chosen.emit(
+                names[0], self._project.references[names[0]].names[0])
 
     def _on_double_clicked(self, item):
         kind, *names = item.data(0, _ROLE)
@@ -238,6 +266,16 @@ class ProjectTree(QTreeWidget):
             name, mode = names
             menu.addAction("Remove", lambda: run(format_call(
                 "project.unpick", name, mode)))
+        elif kind == "reference":
+            name = names[0]
+            parts = self._project.references[name].parts
+            if parts:
+                menu.addAction("Merge again", lambda: run(format_call(
+                    "project.merge_modes", name, parts)))
+            menu.addAction("Rename...",
+                           lambda: self._rename("reference", name))
+            menu.addAction("Remove", lambda: run(format_call(
+                "project.remove_reference", name)))
         else:
             return
         menu.exec(self.viewport().mapToGlobal(position))

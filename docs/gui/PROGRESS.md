@@ -159,6 +159,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   references (17 wrong picks of 266, and 29 before). There is a warning when the
   frequencies of a merged mode are too different.
 
+- Merged modes and modes from files are shown in the project tree. All the
+  menus of the tree are tested. The window no longer stops when the variable
+  `project` is deleted.
+- *Pick the same modes* uses the frequencies only to tell the modes apart, and
+  not to choose the pole of a mode, which would hide a change of one mode.
+
 ## Next
 
 What is found by using the program.

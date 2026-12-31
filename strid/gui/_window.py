@@ -331,6 +331,8 @@ class MainWindow(ConfigActions, QMainWindow):
         elif name in project.recordings:
             self.data.update_content(project, name)
             self.show_panel("Data")
+        elif name in project.references:
+            self.show_mode(name, project.references[name].names[0])
         else:
             raise ProjectError(
                 "There is no recording or identification named {0!r}".format(
@@ -379,7 +381,8 @@ class MainWindow(ConfigActions, QMainWindow):
         # A notice is shown until the next command is finished
         before = self.notice.text()
         self.refresh()
-        if before and not self._error and self.notice.text() == before:
+        if (before and not self._error and self.notice.text() == before
+                and self.project is not None):
             self.set_notice("")
         self._error = False
 
