@@ -4,7 +4,136 @@ import numpy as np
 from matplotlib.backend_bases import PickEvent
 from .utils import modal_assurance_criterion
 
-__all__ = ["StabilizationDiagram", ]
+__all__ = ["StabilizationDiagram", "filter_modes", "find_stability_levels",
+           "find_stable_modes"]
+
+# Default tolerances of the stability criteria, see `find_stability_levels`
+TOLERANCES = {"f": .01, "xi": .05, "mac": .02}
+
+
+def filter_modes(modes):
+    """Filter out modes not relevant for a stabilization diagram.
+
+    The following modes are filtered out:
+
+        * Unstable modes, i.e. modes with positive damping / poles
+          with positive real part.
+        * Modes with negative frequency, i.e. complex conjugate of
+          mode / poles with negative imaginary part.
+
+    Arguments
+    ---------
+    modes : dict
+        Dictionary where the key is the model order and
+        the value is a list of strid.Mode instances.
+
+    Return
+    ------
+    dict
+        Dictionary where the key is the model order and
+        the value is a list of filtered strid.Mode instances.
+    """
+    filtered_modes = {}
+    for order, ms in modes.items():
+        filtered_modes[order] = [mode for mode in ms
+                                 if ((mode.eigenvalue.real < 0.)
+                                     and mode.eigenvalue.imag > 0.)]
+    return filtered_modes
+
+
+def find_stability_levels(modes, tol_f=TOLERANCES["f"],
+                          tol_xi=TOLERANCES["xi"], tol_mac=TOLERANCES["mac"]):
+    """Find how many of the stability criteria each mode satisfies.
+
+    A mode is compared with the modes of the previous (lower) model
+    order. The criteria are:
+
+        * Frequency       : |f_mode-f_prev|/f_prev < tol_f
+        * Damping ratio   : |xi_mode-xi_prev|/xi_prev < tol_xi
+        * Mode shape (MAC): 1 - MAC(q_mode, q_prev) < tol_mac
+
+    The level of a mode is
+
+        * 0 : no mode of the previous order has a similar frequency,
+        * 1 : the frequency is similar to that of a previous mode,
+        * 2 : the frequency and the damping are similar to those of a
+              previous mode,
+        * 3 : the frequency, damping and mode shape are similar to those
+              of a previous mode, i.e. the mode is stable.
+
+    All modes of the lowest order have level 0.
+
+    Arguments
+    ---------
+    modes : dict
+        Dictionary where the key (int) is the model order and
+        the value is a list of strid.Mode instances.
+    tol_f, tol_xi, tol_mac : float, optional
+        Tolerances of the criteria for frequency, damping and mode shape.
+
+    Returns
+    -------
+    dict
+        Dictionary where the key (int) is the model order and the value
+        is a 1darray of int with the level of each mode of that order.
+
+    See Also
+    --------
+    find_stable_modes
+        The modes which satisfy all of the criteria.
+    """
+    orders = sorted(modes)
+    levels = {order: np.zeros(len(modes[order]), dtype=int)
+              for order in orders}
+    f = {order: np.array([mode.f for mode in modes[order]])
+         for order in orders}
+    xi = {order: np.array([mode.xi for mode in modes[order]])
+          for order in orders}
+    for prev, current in zip(orders[:-1], orders[1:]):
+        for i, mode in enumerate(modes[current]):
+            with np.errstate(divide="ignore", invalid="ignore"):
+                close_f = abs(f[current][i]-f[prev])/f[prev] < tol_f
+                close_xi = close_f & (
+                    abs(xi[current][i]-xi[prev])/xi[prev] < tol_xi)
+            if not close_f.any():
+                continue
+            levels[current][i] = 1
+            if not close_xi.any():
+                continue
+            levels[current][i] = 2
+            # The mode shapes are only compared if the poles are close
+            if any(1-modal_assurance_criterion(mode.v, modes[prev][j].v)
+                   < tol_mac for j in np.flatnonzero(close_xi)):
+                levels[current][i] = 3
+    return levels
+
+
+def find_stable_modes(modes, tol_f=TOLERANCES["f"], tol_xi=TOLERANCES["xi"],
+                      tol_mac=TOLERANCES["mac"]):
+    """Find all stable modes.
+
+    A mode is considered stable if the frequency, damping and mode
+    shape are the same (within the tolerances) as those of a mode from
+    the previous order, see `find_stability_levels`.
+
+    Arguments
+    ---------
+    modes : dict
+        Dictionary where the key (int) is the model order and
+        the value is a list of strid.Mode instances.
+    tol_f, tol_xi, tol_mac : float, optional
+        Tolerances of the criteria for frequency, damping and mode shape.
+
+    Returns
+    -------
+    dict :
+        Dictionary where the key (int) is the model order and
+        the value is a list of stable strid.Mode instances.
+    """
+    levels = find_stability_levels(modes, tol_f, tol_xi, tol_mac)
+    return {order: [mode for mode, level in zip(ms, levels[order])
+                    if level == 3]
+            for order, ms in modes.items()}
 
 
 class ModePicker(object):
@@ -292,6 +421,8 @@ class StabilizationDiagram:
     figsize = (10., 5.)
     picked_edgecolor = "#111111"
     picked_markersize_factor = 2
+    # Tolerances of the stability criteria, see `find_stable_modes`
+    tolerances = TOLERANCES
 
     def __init__(self, figure_name="Stabilization Diagram"):
         """Stabilization diagram with a table of picked modes
@@ -481,12 +612,7 @@ class StabilizationDiagram:
             Dictionary where the key is the model order and
             the value is a list of filtered strid.Mode instances.
         """
-        filtered_modes = {}
-        for order, ms in modes.items():
-            filtered_modes[order] = [mode for mode in ms
-                                     if ((mode.eigenvalue.real < 0.)
-                                         and mode.eigenvalue.imag > 0.)]
-        return filtered_modes
+        return filter_modes(modes)
 
     def find_stable_modes(self, modes):
         """Find all stable modes.
@@ -501,7 +627,9 @@ class StabilizationDiagram:
             * Damping ratio   : |xi_mode-xi_prev|/xi_prev < 5%
             * Mode shape (MAC): 1 - MAC(q_mode, q_other) < 2%
 
-        Subclass and redefine the method to define other stability
+        Change the attribute `tolerances` to use other tolerances, e.g.
+        `stabdiag.tolerances = {"f": .02, "xi": .1, "mac": .05}`, or
+        subclass and redefine the method to define other stability
         criterions.
 
         Arguments
@@ -516,21 +644,6 @@ class StabilizationDiagram:
             Dictionary where the key (int) is the model order and
             the value is a list of stable strid.Mode instances.
         """
-        orders = sorted([*modes.keys()])
-        stable_modes = {}
-        stable_modes[orders[0]] = []
-        tol = {"f": .01, "xi": .05, "mac": .02}
-        f = {order: np.array([mode.f for mode in modes[order]])
-             for order in orders}
-        xi = {order: np.array([mode.xi for mode in modes[order]])
-              for order in orders}
-        for prev, current in zip(orders[:-1], orders[1:]):
-            stable_modes[current] = []
-            for i, mode in enumerate(modes[current]):
-                # The mode shapes are only compared if the poles are close
-                close = ((abs(f[current][i]-f[prev])/f[prev] < tol["f"])
-                         & (abs(xi[current][i]-xi[prev])/xi[prev] < tol["xi"]))
-                if any(1-modal_assurance_criterion(mode.v, modes[prev][j].v)
-                       < tol["mac"] for j in np.flatnonzero(close)):
-                    stable_modes[current].append(mode)
-        return stable_modes
+        tol = self.tolerances
+        return find_stable_modes(
+            modes, tol_f=tol["f"], tol_xi=tol["xi"], tol_mac=tol["mac"])

@@ -29,7 +29,16 @@ class TestStabilizationDiagram(unittest.TestCase):
         with mock.patch("matplotlib.pyplot.figure", figure):
             self.stabdiag = StabilizationDiagram()
         self.stabdiag.plot(self.modes)
-        self.stabdiag.figure.canvas.draw()
+        canvas = self.stabdiag.figure.canvas
+        canvas.draw()
+        # A click draws the whole figure again, which takes most of the time
+        # of the tests. The layout does not change, so the tests draw the
+        # figure themselves where they need the positions of the table.
+        self.num_draws = 0
+
+        def draw_idle():
+            self.num_draws += 1
+        canvas.draw_idle = draw_idle
 
     def click(self, mode):
         order, = [o for o, ms in self.modes.items()
@@ -65,9 +74,44 @@ class TestStabilizationDiagram(unittest.TestCase):
         for order in (1, 2, 3):
             assert stable[order] == [self.modes[order][0]]
 
+    def test_tolerances(self):
+        # The frequency of the second mode changes by 20/140 from order 1
+        # to 2, which is 14 %, and by 20/120 from order 0 to 1
+        self.stabdiag.tolerances = {"f": .15, "xi": .15, "mac": .02}
+        stable = self.stabdiag.find_stable_modes(self.modes)
+        assert stable[2] == self.modes[2]
+        assert stable[1] == [self.modes[1][0]]
+        assert StabilizationDiagram.tolerances == {
+            "f": .01, "xi": .05, "mac": .02}
+
+    def test_find_stability_levels(self):
+        v, w = np.array([1., 2., 3.]), np.array([1., -2., 3.])
+        modes = {
+            2: [Mode(-1. + 60.j, v)],
+            4: [Mode(-1. + 60.j, v),       # The same pole
+                Mode(-1. + 60.j, w),       # Another mode shape
+                Mode(-2. + 60.j, v),       # Another damping
+                Mode(-1. + 90.j, v)]}      # Another frequency
+        levels = find_stability_levels(modes)
+        assert levels[2].tolist() == [0]
+        assert levels[4].tolist() == [3, 2, 1, 0]
+        stable = find_stable_modes(modes)
+        assert stable == {2: [], 4: [modes[4][0]]}
+        # With wide tolerances for the damping and the mode shape
+        levels = find_stability_levels(modes, tol_xi=1.5, tol_mac=1.)
+        assert levels[4].tolist() == [3, 3, 3, 0]
+
+    def test_filter_modes(self):
+        v = np.array([1., 2.])
+        modes = {2: [Mode(-1. + 60.j, v), Mode(-1. - 60.j, v),
+                     Mode(1. + 60.j, v)]}
+        assert filter_modes(modes) == {2: modes[2][:1]}
+        assert self.stabdiag.filter_modes(modes) == {2: modes[2][:1]}
+
     def test_pick_and_remove(self):
         first, second = self.modes[2]
         self.click(second)
+        assert self.num_draws == 1  # The figure is drawn again
         self.click(first)
         assert self.stabdiag.picked_modes == [first, second]
         self.click(first)
@@ -158,7 +202,6 @@ class TestStabilizationDiagram(unittest.TestCase):
         x, y = axes.bbox.x0 + 20., axes.bbox.y1 - 40.
         MouseEvent("scroll_event", self.stabdiag.figure.canvas,
                    x, y, step=step)._process()
-        self.stabdiag.figure.canvas.draw()
 
     def test_scroll_table(self):
         v = np.array([1., 2., 3.])
