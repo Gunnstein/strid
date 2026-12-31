@@ -533,6 +533,32 @@ def draw_stabilization(figure, identification, recording=None,
     return plot
 
 
+def _find_labels(shape, length=.45, height=.13):
+    """The components with room for a name in the complexity plot
+
+    The size of a name is relative to the largest component.
+
+    Returns
+    -------
+    indices : list[int]
+        Components with a name which is not on top of that of a larger one
+    rotation : float
+        Rotation of the names (degrees), across the line of the components
+    """
+    # The direction of the line, from the sum of the squared components
+    rotation = 60. if np.sum(shape**2).real >= 0. else 0.
+    # The real part is along the names, and the imaginary part across them
+    points = shape*np.exp(-1j*np.radians(rotation))
+    size = np.abs(shape).max()
+    indices = []
+    for i in np.argsort(-np.abs(shape), kind="stable"):
+        steps = points[i] - points[indices]
+        if np.all((np.abs(steps.real) >= length*size)
+                  | (np.abs(steps.imag) >= height*size)):
+            indices.append(int(i))
+    return indices, rotation
+
+
 def draw_complexity(figure, shape, channels, title=""):
     """Complexity plot: the components of a mode shape in the complex plane
 
@@ -553,14 +579,16 @@ def draw_complexity(figure, shape, channels, title=""):
     grid = figure.add_gridspec(1, 2, width_ratios=[1, 1.25])
     polar = figure.add_subplot(grid[0], projection="polar")
     angles, radii = np.angle(shape), np.abs(shape)
+    labels, rotation = _find_labels(shape) if len(shape) <= 16 else ([], 0.)
     for i, (angle, radius) in enumerate(zip(angles, radii)):
         color = COLORS[i % len(COLORS)]
         polar.plot([angle, angle], [0., radius], color=color, lw=1.4,
                    marker="o", markevery=[1], ms=4)
-        if len(shape) <= 16:
+        if i in labels:
             polar.annotate(
                 channels[i], (angle, radius), (3, 3),
-                textcoords="offset points", fontsize=7, color=TEXT)
+                textcoords="offset points", fontsize=7, color=TEXT,
+                rotation=rotation, rotation_mode="anchor")
     polar.set_rlim(0., 1.1*max(radii.max(), 1e-12))
     polar.set_yticklabels([])  # The names of the channels are there
     polar.tick_params(colors=TEXT, labelsize=7)

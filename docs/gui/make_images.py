@@ -23,7 +23,6 @@ import strid  # noqa: E402
 from strid.gui._dialogs import (  # noqa: E402
     IdentificationDialog, ImportDialog)
 from strid.gui._decay_dialog import DecayDialog  # noqa: E402
-from strid.gui._settings_dialog import SettingsDialog  # noqa: E402
 from strid.gui._stabilization import SuggestDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
 
@@ -71,7 +70,11 @@ def main():
     app = QApplication.instance() or QApplication([])
     app.setFont(QFont("Segoe UI", 9))
     os.makedirs(FOLDER, exist_ok=True)
-    work = tempfile.TemporaryDirectory()
+    if sys.platform == "win32":  # The offscreen platform has no such font
+        QFont.insertSubstitution("monospace", "Consolas")
+    # The pictures show the names of the files, without any folders
+    work, before = tempfile.TemporaryDirectory(), os.getcwd()
+    os.chdir(work.name)
     t, y, fs, exact = simulate()
 
     def process(count=5):
@@ -93,11 +96,8 @@ def main():
         if window.notice.text():
             raise RuntimeError(window.notice.text())
 
-    def to_path(name):
-        return os.path.join(work.name, name).replace("\\", "/")
-
     # Files to read
-    with open(to_path("frame.csv"), "w") as fp:
+    with open("frame.csv", "w") as fp:
         fp.write("Shear frame with five storeys\n")
         fp.write("time [s]," + ",".join(
             "floor {0} [m/s2]".format(i+1) for i in range(5)) + "\n")
@@ -105,11 +105,11 @@ def main():
             fp.write("{0:.6f},".format(t[i]) + ",".join(
                 "{0:.6f}".format(x) for x in y[:, i]) + "\n")
     channels = ["floor {0}".format(i+1) for i in range(5)]
-    strid.save_modes(to_path("fe_model.json"), exact, channels,
+    strid.save_modes("fe_model.json", exact, channels,
                      ["FE {0}".format(i+1) for i in range(5)])
-    make_spatial_model().save(to_path("frame_model.json"))
+    make_spatial_model().save("frame_model.json")
 
-    dialog = ImportDialog(to_path("frame.csv"), [], True)
+    dialog = ImportDialog("frame.csv", [], True)
     dialog.show()
     save(dialog, "import")
     dialog.accept()
@@ -162,7 +162,7 @@ def main():
     save(window, "stabilization")
 
     run('project.load_spatial_model("{0}")'.format(
-        to_path("frame_model.json")))
+        "frame_model.json"))
     window.show_item(name)
     window.show_mode(name, "Mode 2")
     window.show_panel("Mode shapes")
@@ -171,7 +171,7 @@ def main():
     window.modes.canvas.draw()
     save(window, "mode-shapes")
 
-    run('project.load_reference("{0}")'.format(to_path("fe_model.json")))
+    run('project.load_reference("{0}")'.format("fe_model.json"))
     window.show_panel("Comparison")
     process()
     window.compare.table.selectRow(2)
@@ -184,14 +184,6 @@ def main():
     run('project.identifications["{0}"].picked'.format(name))
     process(10)
     save(window, "console")
-
-    dialog = SettingsDialog(window.config)
-    dialog.show()
-    process(20)
-    save(dialog, "settings")
-    dialog.reject()
-
-    window.project.save_report(os.path.join(work.name, "report.html"))
 
     # The frame is loaded for 20 s, and then left to itself
     frame = strid.utils.ShearFrame(5, 1e3, 1e6)
@@ -241,6 +233,7 @@ def main():
     window._confirm = lambda action: True
     window.close()
     process()
+    os.chdir(before)
     work.cleanup()
 
 

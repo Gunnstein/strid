@@ -15,6 +15,7 @@ import zipfile
 import strid
 from strid.gui import (
     Project, ProjectError, ReadError, Step, check_data, read_file)
+from strid.gui import _figures
 from strid.gui._preprocess import process
 
 
@@ -1055,6 +1056,17 @@ class TestScript(unittest.TestCase):
                 np.testing.assert_array_equal(
                     mode.eigenvector,
                     project.find_shape(name, picked.name)[0])
+
+
+class TestComplexityLabels(unittest.TestCase):
+    def test_labels(self):
+        """No names on top of each other in the complexity plot"""
+        shape = np.array([.76, 1., .97, -.28, -.92, 0.])
+        labels, rotation = _figures._find_labels(shape + 0j)
+        self.assertEqual(sorted(labels), [0, 1, 3, 4, 5])
+        self.assertEqual(rotation, 60.)
+        self.assertEqual(_figures._find_labels(1j*shape), (labels, 0.))
+        self.assertEqual(len(_figures._find_labels(np.zeros(3))[0]), 3)
 
 
 class TestCompression(unittest.TestCase):

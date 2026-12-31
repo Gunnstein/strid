@@ -112,6 +112,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   each channel only once, and saving 0.5 s instead of 5.6 s, since data
   which does not become smaller is not compressed.
 
+- The pictures of the guide have no temporary folders in them. The names in
+  the complexity plot are not written on top of each other. All examples in
+  the documentation were run, and the links were checked.
+
 ## Next
 
 What is found by using the program.
