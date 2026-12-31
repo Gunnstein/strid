@@ -109,13 +109,17 @@ class Scene(object):
         Scene or None
             None if no channel has a position
         """
-        points, sensors, indices = [], [], []
+        points, sensors, indices, found = [], [], [], {}
         for index, channel in enumerate(channels):
             if channel is None or channel.position is None:
                 continue
             direction = channel.direction or (0., 0., 1.)
-            sensors.append((len(points), direction, channel.name))
-            points.append(channel.position)
+            # The channels at the same place move the same point
+            key = tuple(round(float(x), 9) for x in channel.position)
+            if key not in found:
+                found[key] = len(points)
+                points.append(channel.position)
+            sensors.append((found[key], direction, channel.name))
             indices.append(index)
         if not points:
             return None
@@ -145,7 +149,7 @@ class Scene(object):
         deformation = np.zeros((len(self.points), 3), dtype=complex)
         for (index, direction, _), i in zip(self.sensors, self._indices):
             norm = np.linalg.norm(direction)
-            deformation[index] = shape[i]*direction/(norm or 1.)
+            deformation[index] += shape[i]*direction/(norm or 1.)
         return deformation
 
     def set_shape(self, shape=None, overlay=None):

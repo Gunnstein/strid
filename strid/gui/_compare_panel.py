@@ -214,7 +214,7 @@ class ComparePanel(FigurePanel):
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(right)
-        splitter.setSizes([640, 520])
+        splitter.setSizes([700, 460])
         self.layout().addWidget(splitter, 1)
 
     # What is shown

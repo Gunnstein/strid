@@ -620,7 +620,9 @@ def draw_mac(figure, comparison, title=""):
     axes.xaxis.tick_top()
     for spine in axes.spines.values():
         spine.set_color("#888888")
-    if rows*columns <= 400:
+    # The numbers are written when there is room for them in the cells
+    room = .7*figure.get_figwidth()*figure.dpi/columns
+    if rows*columns <= 400 and room >= 24:
         for i in range(rows):
             for j in range(columns):
                 axes.text(j, i, "{0:.2f}".format(mac[i, j]), ha="center",

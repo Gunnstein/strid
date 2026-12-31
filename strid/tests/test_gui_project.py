@@ -556,6 +556,16 @@ class TestShapes(unittest.TestCase):
         moved = scene.find_points() - scene.points
         np.testing.assert_allclose(
             moved, np.array([[.5, 0., 0.], [-1., 0., 0.]])*.1*scene.size)
+        # Two sensors at the same place move one point
+        project.set_channel("frame", "ch5", position=[0., 0., 9.],
+                            direction=[0., 0., 1.])
+        scene = Scene.from_channels(channels)
+        self.assertEqual(len(scene.points), 2)
+        self.assertEqual([index for index, _, _ in scene.sensors], [0, 1, 1])
+        scene.set_shape(np.array([9., 0., 9., 3., 4.]))
+        moved = scene.find_points() - scene.points
+        np.testing.assert_allclose(
+            moved, np.array([[0., 0., 0.], [.75, 0., 1.]])*.1*scene.size)
 
 
 class TestCompare(unittest.TestCase):

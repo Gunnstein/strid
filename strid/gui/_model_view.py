@@ -159,6 +159,14 @@ class ModelView(QWidget):
             scene.find_points(self.phase, self.amplitude))
         if deformed and self.show_undeformed:
             self._draw_lines(painter, base, QPen(QColor("#c4c4c4"), 1.))
+            if len(scene.lines) == 0:
+                # Only points: where they were, and how they have moved
+                painter.setPen(QPen(QColor("#c4c4c4"), 1.))
+                for (x, y), (u, v) in zip(base, moved):
+                    painter.drawEllipse(QPointF(x, y), 3.5, 3.5)
+                painter.setPen(QPen(QColor(INK), 1.6))
+                for (x, y), (u, v) in zip(base, moved):
+                    painter.drawLine(QPointF(x, y), QPointF(u, v))
         fill = QColor(ACCENT)
         fill.setAlpha(34)
         painter.setPen(Qt.PenStyle.NoPen)
@@ -173,6 +181,9 @@ class ModelView(QWidget):
                 scene.find_points(self.phase, self.amplitude, True))
             pen = QPen(QColor(OVERLAY), 1.6)
             self._draw_lines(painter, other, pen)
+            if len(scene.lines) == 0:
+                for (x, y), (u, v) in zip(base, other):
+                    painter.drawLine(QPointF(x, y), QPointF(u, v))
             if len(scene.lines) == 0 or len(scene.points) <= 400:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(OVERLAY))
