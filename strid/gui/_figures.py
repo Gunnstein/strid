@@ -620,6 +620,35 @@ def draw_mac(figure, comparison, title=""):
     return plot
 
 
+def draw_decay(figure, decay):
+    """A free decay, its envelope and the fitted envelope
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    decay : strid.gui.Decay
+    """
+    figure.clear()
+    axes = figure.add_subplot()
+    style_axes(axes)
+    plot = Plot(axes)
+    t = decay.t
+    axes.plot(*reduce_curve(t, decay.y), color=COLORS[0], lw=.8,
+              label=decay.channel)
+    axes.plot(*reduce_curve(t, decay.envelope), color="#888888", lw=.8,
+              label="Envelope")
+    axes.plot(t, decay.fit, color=ACCENT, lw=1.6, label="Fitted envelope")
+    axes.plot(t, -decay.fit, color=ACCENT, lw=1.6)
+    axes.set_xlim(t[0], t[-1])
+    axes.set_xlabel("Time [s]", color=INK, fontsize=9)
+    axes.legend(fontsize=8, frameon=False, loc="upper right", ncols=3)
+    set_title(axes, "f = {0:.4f} Hz,  ξ = {1:.3f} %".format(
+        decay.f, 100*decay.xi))
+    plot.table = decay.table
+    plot.home = (axes.get_xlim(), axes.get_ylim())
+    return plot
+
+
 TRACKED = ("Frequency", "Change of frequency", "Damping ratio", "MAC")
 
 

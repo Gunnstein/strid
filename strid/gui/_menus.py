@@ -99,6 +99,11 @@ def make_menus(window):
         "<b>Add preprocessing step</b><br>The steps change the data which "
         "is used, in the order of the list. The raw data is kept.")
 
+    add(menu, "decay", "Damping from &free decay...",
+        "Find the frequency and the damping ratio of a mode from the "
+        "response after the loading has stopped",
+        window.open_decay_dialog)
+
     menu = window.menuBar().addMenu("I&dentification")
     add(menu, "identify", "&New identification...",
         "Choose the method, the model orders and the parameters",

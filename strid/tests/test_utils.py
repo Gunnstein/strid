@@ -304,6 +304,74 @@ class TestNormalizeModeShape(unittest.TestCase):
                 self.u, normalize_mode_shape(self.u, method)), 1.)
 
 
+class TestFindFreeDecay(unittest.TestCase):
+    def setUp(self):
+        self.fs = 100.
+        self.t = np.arange(0., 30., 1/self.fs)
+
+    def decay(self, f, xi, amplitude=1., phase=.3):
+        wn = 2*np.pi*f
+        wd = wn*np.sqrt(1-xi**2)
+        return amplitude*np.exp(-xi*wn*self.t)*np.cos(wd*self.t + phase)
+
+    def test_one_mode(self):
+        for f_true, xi_true in ((2., .01), (.7, .05), (11.3, .002),
+                                (5., .1)):
+            y = self.decay(f_true, xi_true, 3.)
+            f, xi, envelope, fit = find_free_decay(y, self.fs)
+            # Few periods are used when the damping is high
+            high = xi_true > .05
+            self.assertAlmostEqual(f/f_true, 1., delta=1e-3)
+            self.assertAlmostEqual(xi/xi_true, 1.,
+                                   delta=3e-2 if high else 1e-2)
+            self.assertEqual(envelope.shape, y.shape)
+            self.assertEqual(fit.shape, y.shape)
+            np.testing.assert_allclose(
+                fit, 3.*np.exp(-xi_true*2*np.pi*f_true*self.t), rtol=.03,
+                atol=.01)
+
+    def test_noise_and_offset(self):
+        rng = np.random.default_rng(0)
+        y = self.decay(2., .01) + .02*rng.normal(size=self.t.size) + 4.
+        f, xi, _, _ = find_free_decay(y, self.fs)
+        self.assertAlmostEqual(f, 2., delta=.005)
+        self.assertAlmostEqual(xi, .01, delta=.0005)
+
+    def test_band(self):
+        """One of two modes is taken out by the band"""
+        y = self.decay(2., .01) + .8*self.decay(5., .02)
+        f, xi, _, _ = find_free_decay(y, self.fs, band=(1., 3.))
+        self.assertAlmostEqual(f, 2., delta=.005)
+        self.assertAlmostEqual(xi, .01, delta=.0005)
+        f, xi, _, _ = find_free_decay(y, self.fs, band=(4., 6.5))
+        self.assertAlmostEqual(f, 5., delta=.01)
+        self.assertAlmostEqual(xi, .02, delta=.001)
+
+    def test_shear_frame(self):
+        """Free decay of a structure from an initial displacement"""
+        frame = ShearFrame(3, 1e3, 1e6)
+        w = [frame.get_natural_frequency(i) for i in (1, 2, 3)]
+        frame.set_rayleigh_damping_matrix([w[0], w[2]], [.02, .02])
+        t = np.arange(0., 20., .01)
+        d0 = frame.get_mode_shape(1).real
+        y = frame.simulate(t, d0=d0)[0]
+        f, xi, _, _ = find_free_decay(y[2], 100.)
+        self.assertAlmostEqual(f, w2f(w[0]), delta=.01)
+        self.assertAlmostEqual(xi, .02, delta=.0005)
+
+    def test_raises(self):
+        with self.assertRaises(ValueError):
+            find_free_decay(np.zeros((2, 100)), 10.)
+        with self.assertRaises(ValueError):
+            find_free_decay(np.zeros(100), 10.)
+        with self.assertRaises(ValueError):  # Less than three periods
+            find_free_decay(self.decay(2., .01)[:120], self.fs)
+        with self.assertRaises(ValueError):
+            find_free_decay(self.decay(2., .01), self.fs, band=(3., 1.))
+        with self.assertRaises(ValueError):
+            find_free_decay(self.decay(2., .01), self.fs, band=(3., 60.))
+
+
 class TestModesFiles(unittest.TestCase):
     def setUp(self):
         import tempfile

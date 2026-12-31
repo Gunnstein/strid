@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import strid  # noqa: E402
 from strid.gui._dialogs import (  # noqa: E402
     IdentificationDialog, ImportDialog)
+from strid.gui._decay_dialog import DecayDialog  # noqa: E402
 from strid.gui._settings_dialog import SettingsDialog  # noqa: E402
 from strid.gui._stabilization import SuggestDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
@@ -191,6 +192,26 @@ def main():
     dialog.reject()
 
     window.project.save_report(os.path.join(work.name, "report.html"))
+
+    # The frame is loaded for 20 s, and then left to itself
+    frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+    w = [frame.get_natural_frequency(i) for i in (1, 5)]
+    frame.set_rayleigh_damping_matrix(w, [.02, .02])
+    rng = np.random.default_rng(3)
+    time = np.arange(0., 60., 1/fs)
+    load = rng.normal(size=(5, time.size))
+    load[:, time >= 20.] = 0.
+    window.shell.user_ns["y"] = frame.simulate(time, load)[0]
+    run('project.add_recording("release", y, {0})'.format(fs))
+    dialog = DecayDialog(window.project, "release", "ch5", (20.5, 45.))
+    dialog._fields["low"].setText("0.8")
+    dialog._fields["high"].setText("2.2")
+    dialog.show()
+    dialog.update_decay()
+    process(20)
+    dialog.panel.canvas.draw()
+    save(dialog, "decay")
+    dialog.reject()
 
     # The same frame, which gets softer from day to day
     run("project = Project()")

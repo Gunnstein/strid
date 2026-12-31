@@ -885,6 +885,63 @@ class TestTracking(unittest.TestCase):
             "ssi", ["ssi, day 3"], max_difference=1e-6), {"ssi, day 3": 0})
 
 
+def simulate_decay():
+    """A frame which is loaded for 20 s and then left to itself"""
+    rng = np.random.default_rng(3)
+    frame = strid.utils.ShearFrame(3, 1e3, 1e6)
+    w = np.array([frame.get_natural_frequency(i) for i in (1, 2, 3)])
+    frame.set_rayleigh_damping_matrix(w[[0, 2]], [.02, .02])
+    fs = 50.
+    t = np.arange(0., 60., 1/fs)
+    load = rng.normal(size=(3, t.size))
+    load[:, t >= 20.] = 0.
+    y = frame.simulate(t, load)[0]
+    return y, fs, strid.w2f(w)
+
+
+class TestDecay(unittest.TestCase):
+    def test_find_decay(self):
+        y, fs, f_true = simulate_decay()
+        project = Project()
+        project.add_recording("release", y, fs)
+        project.record()
+        with self.assertLogs("strid.gui", "INFO") as log:
+            decay = project.find_decay("release", "ch3", start=20.5,
+                                       band=(.5*f_true[0], 1.5*f_true[0]))
+        self.assertIn("Free decay of ch3 in release", log.output[0])
+        self.assertAlmostEqual(decay.f, f_true[0], delta=.01)
+        self.assertAlmostEqual(decay.xi, .02, delta=.001)
+        self.assertEqual(decay.t[0], 20.5)
+        self.assertEqual(decay.t.size, decay.y.size)
+        self.assertEqual(decay.t.size, decay.fit.size)
+        self.assertIn("xi = ", repr(decay))
+        headers, rows = decay.table
+        self.assertEqual(len(headers), 4)
+        self.assertEqual(len(rows), decay.t.size)
+        # The third mode, by the number of the channel and with a stop
+        decay = project.find_decay(
+            "release", 0, 20.5, 40., (.8*f_true[2], 1.2*f_true[2]))
+        self.assertAlmostEqual(decay.f, f_true[2], delta=.03)
+        self.assertAlmostEqual(decay.xi, .02, delta=.003)
+        self.assertEqual(decay.channel, "ch1")
+        self.assertLessEqual(decay.t[-1], 40.)
+        # The project is not changed
+        project.record()
+        self.assertEqual(project.undo_label, "Add recording release")
+        self.assertFalse(project._labels)
+        # The preprocessing is used
+        project.add_step("release", "decimate", factor=2)
+        decay = project.find_decay("release", "ch3", start=20.5,
+                                   band=(.5*f_true[0], 1.5*f_true[0]))
+        self.assertAlmostEqual(decay.t[1] - decay.t[0], 2/fs)
+        self.assertAlmostEqual(decay.xi, .02, delta=.001)
+        for arguments in (("release", "none"), ("release", "ch1", 70.),
+                          ("release", "ch1", 20., 20.1),
+                          ("release", "ch1", 20., None, (3., 1.))):
+            with self.assertRaises(ProjectError):
+                project.find_decay(*arguments)
+
+
 class TestReport(unittest.TestCase):
     def test_report(self):
         y, fs, f_true = simulate(100.)

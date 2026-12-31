@@ -44,6 +44,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Many recordings: `copy_identification`, `pick_same`, `track_modes` and
   the panel Tracking.
 
+- Damping from a free decay: `strid.find_free_decay`,
+  `Project.find_decay` and a dialog with the fitted envelope.
+
 ## Next
 
-Damping from free decay, and more of what is found by using the program.
+What is found by using the program.

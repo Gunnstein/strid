@@ -11,7 +11,7 @@ followed by the name of a project file or a script to run.
 The project itself does not need the user interface, and can be made, run,
 saved and opened from a script, see `Project`.
 """
-from ._compare import Comparison, Reference, Tracking
+from ._compare import Comparison, Decay, Reference, Tracking
 from ._identify import Identification, METHODS, PickedMode, Result
 from ._preprocess import Step, STEPS
 from ._project import Project, ProjectError

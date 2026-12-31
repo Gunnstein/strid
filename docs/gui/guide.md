@@ -297,6 +297,36 @@ tracking = project.track_modes()
 tracking.modes, tracking.f, tracking.xi
 ```
 
+## 8. Damping from a free decay
+
+When the loading stops, e.g. after a release, an impact or when a shaker
+is switched off, the structure vibrates freely and the amplitude of each
+mode decays as exp(−ξ ωₙ t). *Data > Damping from free decay* fits this
+curve to the envelope of a channel:
+
+- Zoom in on the decay in the time series first, the dialog starts with
+  the part which is shown and the channel which is selected.
+- If the decay has several modes, give a frequency band around one of
+  them. The band should be several times wider than the peak of the mode
+  in the spectrum, since a narrow filter has a decay of its own.
+- The decay is used until the envelope is below 10 % of its largest
+  value, where it usually disappears in the noise.
+
+![Damping from a free decay](images/decay.png)
+
+The method is meant for lightly damped modes (below about 10 %), and it
+gives the damping at the amplitudes of the decay, which may differ from
+the damping at ambient vibrations. *Write to console* runs the command,
+where the result can be used further:
+
+```python
+decay = project.find_decay("release", "ch5", start=20.5, stop=45.,
+                           band=(0.8, 2.2))
+decay.f, decay.xi
+```
+
+The calculation is `strid.find_free_decay(y, fs, band)`.
+
 ## Project file, undo and recovery
 
 - *File > Save* writes the project to a `.strid` file: the recordings with

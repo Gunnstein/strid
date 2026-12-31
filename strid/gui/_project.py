@@ -26,7 +26,7 @@ import time
 import zipfile
 import numpy as np
 import strid
-from ._compare import Reference, Tracking, compare
+from ._compare import Decay, Reference, Tracking, compare
 from ._identify import Identification
 from ._preprocess import Step
 from ._readers import read_file
@@ -229,6 +229,60 @@ class Project(object):
         recording.channels[index] = new
         self._labels.append("Change channel {0} of {1}".format(
             old.name, recording.name))
+
+    def find_decay(self, recording, channel, start=None, stop=None,
+                   band=None):
+        """Find the frequency and damping of a mode from a free decay
+
+        The free decay is the response after the loading has stopped, e.g.
+        after a release or an impact, or after a shaker is switched off.
+        The envelope of the decay is fitted by an exponential function,
+        see `strid.find_free_decay`. The data after the preprocessing is
+        used, and nothing is changed in the project.
+
+        Arguments
+        ---------
+        recording : str
+            Name of the recording
+        channel : str or int
+            Name or number of the channel
+        start, stop : Optional[float]
+            The part of the recording to use (s), by default all of it.
+            Start after the loading has stopped.
+        band : Optional[tuple]
+            Lowest and highest frequency (Hz) of a band-pass filter, to
+            take out one mode of a signal with several modes.
+
+        Returns
+        -------
+        Decay
+            With the frequency `f` (Hz) and the damping ratio `xi`
+        """
+        recording = self._get_recording(recording)
+        try:
+            index = recording.find_channel(channel)
+        except KeyError as error:
+            raise ProjectError(str(error).strip("'\"")) from None
+        data, fs = recording.process()
+        t = np.arange(data.shape[1])/fs
+        first = 0 if start is None else int(np.ceil(start*fs - 1e-9))
+        last = t.size if stop is None else int(np.floor(stop*fs + 1e-9)) + 1
+        first, last = max(first, 0), min(last, t.size)
+        if last - first < 8:
+            raise ProjectError(
+                "There is no data between {0} and {1} s".format(start, stop))
+        try:
+            decay = Decay(recording.name, recording.channels[index].name,
+                          t[first:last], data[index, first:last], fs,
+                          None if band is None else tuple(band))
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+        logger.info("Free decay of %s in %s, from %.3f to %.3f s%s: "
+                    "f = %.4f Hz, xi = %.3f %%", decay.channel,
+                    recording.name, t[first], t[last-1],
+                    "" if band is None else ", band {0}-{1} Hz".format(*band),
+                    decay.f, 100*decay.xi)
+        return decay
 
     def set_channels(self, recording, channels=None, **values):
         """Change several channels of a recording in the same way

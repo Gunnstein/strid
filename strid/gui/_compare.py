@@ -4,7 +4,7 @@ from collections import OrderedDict
 import numpy as np
 import strid
 
-__all__ = ["Comparison", "Reference", "Tracking", "compare"]
+__all__ = ["Comparison", "Decay", "Reference", "Tracking", "compare"]
 
 
 class Reference(object):
@@ -320,3 +320,46 @@ class Tracking(object):
                          100*f.std()/f.mean(), 100*xi.mean()))
         return ["Mode", "Count", "Mean f [Hz]", "Lowest f [Hz]",
                 "Highest f [Hz]", "Std. f [%]", "Mean xi [%]"], rows
+
+
+class Decay(object):
+    """Frequency and damping ratio of a mode, from a free decay
+
+    Attributes
+    ----------
+    f : float
+        Undamped natural frequency (Hz)
+    xi : float
+        Damping ratio
+    t : 1darray
+        Time (s) of the part of the recording which was used
+    y, envelope, fit : 1darray
+        The signal (after the band-pass filter), its envelope and the
+        fitted envelope
+    recording, channel : str
+    band : Optional[tuple]
+    """
+    def __init__(self, recording, channel, t, y, fs, band=None):
+        self.recording, self.channel, self.band = recording, channel, band
+        self.t = np.asarray(t)
+        self.f, self.xi, self.envelope, self.fit = strid.find_free_decay(
+            y, fs, band)
+        y = np.asarray(y, float) - np.mean(y)
+        if band is not None:
+            import scipy.signal
+            sos = scipy.signal.butter(4, band, "bandpass", fs=fs,
+                                      output="sos")
+            # Mirrored about the start, as in strid.find_free_decay
+            y = scipy.signal.sosfiltfilt(
+                sos, np.concatenate((y[:0:-1], y)))[y.size-1:]
+        self.y = y
+
+    def __repr__(self):
+        return "<Decay of {0} in {1}: f = {2:.4f} Hz, xi = {3:.3f} %>".format(
+            self.channel, self.recording, self.f, 100*self.xi)
+
+    @property
+    def table(self):
+        """Headers and rows, to save the curves as CSV"""
+        return (["Time [s]", "Signal", "Envelope", "Fitted envelope"],
+                list(zip(self.t, self.y, self.envelope, self.fit)))

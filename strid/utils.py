@@ -9,7 +9,7 @@ __all__ = ["find_rayleigh_damping_coeffs", "get_frequency_vector",
            "mean_phase", "mean_phase_deviation", "find_psd_matrix",
            "find_positive_psd_matrix", "find_frf_matrix",
            "accelerance2receptance", "receptance2accelerance", "Mode",
-           "find_mac_matrix", "normalize_mode_shape"]
+           "find_mac_matrix", "normalize_mode_shape", "find_free_decay"]
 
 
 def find_rayleigh_damping_coeffs(w, damping_ratios):
@@ -301,6 +301,110 @@ def normalize_mode_shape(u, method="max", dof=None):
     raise ValueError(
         'The method must be "max", "unit", "real" or "dof", not '
         "{0!r}".format(method))
+
+
+def find_free_decay(y, fs, band=None, limit=.1):
+    """Find the frequency and damping ratio of a mode from a free decay
+
+    The free decay of one mode is
+
+        y(t) = A exp(-xi w_n t) cos(w_d t + phi)
+
+    The envelope and the phase of the measured signal are found by the
+    Hilbert transform. A straight line is fitted to the logarithm of the
+    envelope and another to the phase, which gives the decay rate
+    `xi w_n` and the damped frequency `w_d`. The points are weighted by
+    the envelope, and the decay is used until the envelope is below
+    `limit` times its largest value, such that the part which is above
+    the noise determines the result.
+
+    The signal should contain one mode only. Use `band` to take out one
+    mode of a signal with several modes. The method is meant for lightly
+    damped modes, with a damping ratio below about 10 %: with higher
+    damping there are too few periods to find the envelope from.
+
+    Arguments
+    ---------
+    y : 1darray
+        Free decay, i.e. the response after the loading has stopped.
+    fs : float
+        Sampling rate (Hz)
+    band : tuple, optional
+        Lowest and highest frequency (Hz) of a band-pass filter which is
+        applied to the signal first (Butterworth of order 4, forwards and
+        backwards). The band should be several times wider than the peak
+        of the mode in a spectrum, since a narrow filter has a decay of
+        its own.
+    limit : float, optional
+        The decay is used until its envelope is below this share of the
+        largest value of the envelope.
+
+    Returns
+    -------
+    f : float
+        Undamped natural frequency (Hz)
+    xi : float
+        Damping ratio
+    envelope : 1darray
+        Envelope of the (filtered) signal, same length as `y`
+    fit : 1darray
+        The fitted envelope A exp(-xi w_n t), same length as `y`
+
+    Raises
+    ------
+    ValueError
+        If the signal is too short, i.e. less than three periods.
+    """
+    y = np.asarray(y, float)
+    if y.ndim != 1:
+        raise ValueError("The free decay must be one signal (1darray)")
+    y = y - y.mean()
+    n = y.size
+    if n < 8 or not np.any(y):
+        raise ValueError("The free decay is too short")
+    # The decay is mirrored about its start. The filter and the Hilbert
+    # transform then see a signal without a jump at the start, which
+    # would disturb the first periods.
+    y = np.concatenate((y[:0:-1], y))
+    if band is not None:
+        low, high = band
+        if not 0 < low < high < fs/2:
+            raise ValueError(
+                "The band must be between 0 and half the sampling rate, "
+                "with the lowest frequency first")
+        sos = scipy.signal.butter(4, (low, high), "bandpass", fs=fs,
+                                  output="sos")
+        if y.size <= 27:  # The padding of sosfiltfilt
+            raise ValueError("The free decay is too short")
+        y = scipy.signal.sosfiltfilt(sos, y)
+    z = scipy.signal.hilbert(y)[n-1:]
+    y = y[n-1:]
+    envelope = np.abs(z)
+    phase = np.unwrap(np.angle(z))
+    t = np.arange(y.size)/fs
+    # The period, from the mean frequency where the signal is strong
+    rate = np.sum(envelope[1:]**2*np.abs(np.diff(phase)))/np.sum(
+        envelope[1:]**2)
+    period = int(np.ceil(2*np.pi/max(rate, 1e-12)))
+    if y.size < 3*period:
+        raise ValueError(
+            "The free decay is too short, it must have three periods or "
+            "more")
+    # The transform is not reliable within about a period from the ends
+    skip = min(period, y.size//8)
+    # Only the part before the decay disappears in the noise is used
+    smooth = np.convolve(envelope, np.ones(period)/period, "same")
+    low = np.flatnonzero(smooth[skip:y.size-skip]
+                         < limit*smooth[skip:y.size-skip].max())
+    stop = y.size-skip if low.size == 0 else max(
+        skip+low[0], min(skip+3*period, y.size-skip))
+    part = slice(skip, stop)
+    # polyfit multiplies the residuals by the weights
+    weight = envelope[part]
+    wd = abs(np.polyfit(t[part], phase[part], 1, w=weight)[0])
+    slope, start = np.polyfit(t[part], np.log(envelope[part]), 1, w=weight)
+    wn = np.sqrt(wd**2 + slope**2)
+    return w2f(wn), -slope/wn, envelope, np.exp(start + slope*t)
 
 
 def find_psd_matrix(x, y, **kwargs):

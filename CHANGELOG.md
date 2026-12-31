@@ -24,6 +24,7 @@
   - Many recordings: the same identification for all of them, the picked
     modes found again in the others, and the modes followed from
     recording to recording.
+  - Frequency and damping ratio of a mode from a free decay.
   - Project file in an open, versioned format without pickle, undo and
     redo, recovery, report as HTML or PDF, and the session as a plain
     Python script which gives the same numbers.
@@ -39,6 +40,8 @@
 - `strid.find_mode_clusters` and `strid.find_cluster_mode`: the stable
   poles of many model orders grouped by frequency and mode shape, to
   suggest the physical modes.
+- `strid.find_free_decay`: frequency and damping ratio of a mode from the
+  envelope of a free decay.
 - `SpatialModel.save`, `SpatialModel.load`, `to_dict` and `from_dict`: a
   spatial model as a JSON file, which is safe to share (a pickle can run
   code when it is opened).

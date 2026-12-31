@@ -566,6 +566,52 @@ class TestOutput(WindowTestCase):
         dialog._fields["min_share"].setValue(99.)
         self.assertLess(dialog.table.rowCount(), 2)
 
+    def test_decay(self):
+        from strid.gui._decay_dialog import DecayDialog
+        from .test_gui_project import simulate_decay
+        y, fs, f_true = simulate_decay()
+        self.window.shell.user_ns.update(decay=y)
+        self.run_command('project.add_recording("release", decay, {0})'
+                         .format(fs))
+        dialog = DecayDialog(self.project, "release", "ch3", (20.5, 60.))
+        dialog.show()
+        self.process()
+        self.assertIsNotNone(dialog.decay)
+        self.assertEqual(dialog.decay.t[0], 20.5)
+        self.assertIsNotNone(dialog.panel.plot.axes)
+        # A band around the first mode
+        dialog._fields["low"].setText("{0:.3f}".format(.5*f_true[0]))
+        dialog._fields["low"].editingFinished.emit()
+        self.assertIsNone(dialog.decay)
+        self.assertIn("both", dialog.message.text())
+        dialog._fields["high"].setText("{0:.3f}".format(1.5*f_true[0]))
+        dialog._fields["high"].editingFinished.emit()
+        self.process()
+        self.assertEqual(dialog.message.text(), "")
+        self.assertAlmostEqual(dialog.decay.f, f_true[0], delta=.01)
+        self.assertAlmostEqual(dialog.decay.xi, .02, delta=.001)
+        headers, rows = dialog.panel.find_values()
+        self.assertEqual(headers[0], "Time [s]")
+        dialog.accept()
+        self.assertTrue(dialog.command.startswith(
+            "project.find_decay('release', 'ch3', start=20.5, stop=60., "
+            "band=("))
+        self.run_command("found = " + dialog.command)
+        found = self.window.shell.user_ns["found"]
+        self.assertEqual(found.xi, dialog.decay.xi)
+        # A part which is too short
+        dialog._fields["stop"].setText("20.6")
+        dialog.update_decay()
+        self.assertIsNone(dialog.decay)
+        self.assertNotEqual(dialog.message.text(), "")
+        # There is no command without a result
+        dialog.command = ""
+        dialog.accept()
+        self.assertEqual(dialog.command, "")
+        dialog.close()
+        self.window.data.update_content(self.project, "release")
+        self.assertTrue(self.window.actions_by_name["decay"].isEnabled())
+
     def test_settings(self):
         from strid.gui._settings_dialog import SettingsDialog
         window = self.window

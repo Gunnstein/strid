@@ -357,7 +357,7 @@ class MainWindow(ConfigActions, QMainWindow):
                 title, label or "Nothing to {0}".format(name)))
         has_data = bool(getattr(project, "recordings", None))
         has_items = bool(getattr(project, "identifications", None))
-        for name in ("steps", "identify"):
+        for name in ("steps", "identify", "decay"):
             actions[name].setEnabled(has_data)
         for name in ("change", "run", "run_all", "save_modes", "suggest",
                      "pick_same"):
@@ -449,6 +449,23 @@ class MainWindow(ConfigActions, QMainWindow):
         self.show_panel("Data")
         self.data.side.setCurrentWidget(self.data.steps)
         self.data.steps.add_step(kind)
+
+    def open_decay_dialog(self):
+        """Find frequency and damping from a free decay"""
+        from ._decay_dialog import DecayDialog
+        project, panel = self.project, self.data
+        if project is None or panel.recording not in project.recordings:
+            self.set_notice("Import data first: File > Import data")
+            return
+        # The part and the channel which are shown in the time series
+        limits = panel.limits if panel.view.currentText() in (
+            "Time series", "Spectrogram") else None
+        selected = panel.channels.selected
+        dialog = DecayDialog(project, panel.recording,
+                             selected[0] if selected else None, limits, self)
+        if dialog.exec() and dialog.command:
+            self.run_command(dialog.command)
+            self.show_panel("Console")
 
     def open_identification_dialog(self, name=None, change=False,
                                    recording=None):
