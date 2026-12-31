@@ -1481,6 +1481,151 @@ def simulate_decay():
     return y, fs, strid.w2f(w)
 
 
+def simulate_parts(duration=160.):
+    """A frame of 8 storeys which is measured by 4 sensors, three times
+
+    The sensors at storeys 4 and 8 stay, and the two others are moved.
+    """
+    rng = np.random.default_rng(7)
+    frame = strid.utils.ShearFrame(8, 1e3, 1e6)
+    w = np.array([frame.get_natural_frequency(i) for i in range(1, 9)])
+    frame.set_rayleigh_damping_matrix(w[[0, 4]], [.01, .01])
+    fs = 25.
+    t = np.arange(0., duration, 1/fs)
+    parts = []
+    for scale, storeys in ((1., [4, 8, 1, 2]), (-3., [3, 4, 5, 8]),
+                           (.4, [8, 6, 7, 4])):
+        acc = frame.simulate(t, rng.normal(size=(8, t.size)))[0]
+        y = acc + .02*acc.std()*rng.normal(size=acc.shape)
+        parts.append((storeys, scale*y[[i - 1 for i in storeys]]))
+    shapes = np.array([frame.get_mode_shape(i) for i in range(1, 9)])
+    return parts, fs, strid.w2f(w), shapes
+
+
+def make_parts_project():
+    """A project where the first three modes are picked in each part"""
+    parts, fs, f_true, _ = simulate_parts()
+    project = Project()
+    for number, (storeys, y) in enumerate(parts, 1):
+        name = "part {0}".format(number)
+        project.add_recording(name, y, fs, ["s{0}".format(i)
+                                            for i in storeys])
+        for i in storeys:
+            project.set_channel(name, "s{0}".format(i),
+                                position=(0., 0., 3.*i), direction=(1, 0, 0))
+        project.add_identification(name + " ssi", name,
+                                   orders=range(22, 31, 2), block_rows=20)
+        project.run(name + " ssi")
+    for f in f_true[:3]:
+        project.pick("part 1 ssi", order=30, f=f)
+    project.pick_same("part 1 ssi")
+    return project
+
+
+class TestMerge(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = make_parts_project()
+        _, _, cls.f_true, cls.shapes = simulate_parts(1.)
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        path = os.path.join(self.folder.name, "a.strid")
+        self.base.save_copy(path)
+        self.project = Project.open(path)
+
+    def test_merge(self):
+        project = self.project
+        reference = project.merge_modes()
+        self.assertEqual(reference.names, ["Mode 1", "Mode 2", "Mode 3"])
+        self.assertEqual(sorted(reference.channels),
+                         ["s{0}".format(i) for i in range(1, 9)])
+        rows = [int(x[1:]) - 1 for x in reference.channels]
+        for number in range(3):
+            mode = reference.modes[number]
+            self.assertAlmostEqual(mode.f/self.f_true[number], 1., 2)
+            self.assertGreater(strid.modal_assurance_criterion(
+                mode.eigenvector, self.shapes[number][rows]), .998)
+        # Shown, compared and saved as other modes
+        shape, channels = project.find_shape("Merged modes", "Mode 2")
+        self.assertAlmostEqual(np.abs(shape).max(), 1.)
+        _, _, sensors = project.find_picked("Merged modes")
+        self.assertEqual([x.name for x in sensors], channels)
+        comparison = project.compare("part 2 ssi", "Merged modes")
+        self.assertGreater(min(row[-1] for row in comparison.rows), .998)
+        path = os.path.join(self.folder.name, "modes.json")
+        project.save_modes("Merged modes", path)
+        self.assertEqual(strid.load_modes(path)[1], reference.channels)
+        # Kept in the file, replaced and undone
+        project.record()
+        project.save(os.path.join(self.folder.name, "b.strid"))
+        other = Project.open(os.path.join(self.folder.name, "b.strid"))
+        self.assertEqual(other.references["Merged modes"].parts,
+                         reference.parts)
+        project.merge_modes(names=["part 1 ssi", "part 3 ssi"])
+        project.record()
+        project.set_normalization("unit")
+        project.record()
+        history = project.history
+        project.undo()
+        project.record()  # Nothing is changed by saving and reading
+        self.assertEqual(project.history, history[1:])
+        self.assertEqual(len(project.references["Merged modes"].channels), 6)
+        project.undo()
+        self.assertEqual(len(project.references["Merged modes"].channels), 8)
+
+    def test_report_and_script(self):
+        from strid.gui._report import make_report
+        project = self.project
+        reference = project.merge_modes("All <storeys>")
+        text = make_report(project)
+        self.assertIn("<h2>Merged modes</h2><h3>All &lt;storeys&gt;</h3>",
+                      text.replace("\n", ""))
+        self.assertIn("Merged from part 1 ssi, part 2 ssi, part 3 ssi, with "
+                      "8 channels", text)
+        # A channel which is not in all of the parts
+        project.set_normalization("dof", "s1")
+        self.assertIn("scaled by the channel", make_report(project))
+        for method in (("max",), ("dof", "s1")):
+            project.set_normalization(*method)
+            path = os.path.join(self.folder.name, "script.py")
+            project.save_script(path)
+            variables = {"__file__": path, "__name__": "script"}
+            with open(path, encoding="utf-8") as fp, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                exec(fp.read(), variables)
+            for name, mode in zip(reference.names, reference.modes):
+                merged, channels = variables["merged"][name]
+                self.assertEqual(channels, reference.channels)
+                self.assertAlmostEqual(merged.f, mode.f)
+                self.assertAlmostEqual(strid.modal_assurance_criterion(
+                    merged.eigenvector, mode.eigenvector), 1.)
+
+    def test_errors(self):
+        project = self.project
+        names = list(project.identifications)
+        with self.assertRaisesRegex(ProjectError, "two or more"):
+            project.merge_modes(names=names[:1])
+        with self.assertRaisesRegex(ProjectError, "another reference"):
+            project.merge_modes(names[0])
+        project.set_channel("part 2", "s3", name="s1")
+        project.run("part 2 ssi")
+        with self.assertRaisesRegex(ProjectError, "s1 has another position"):
+            project.merge_modes()
+        project.copy_identification(names[0], ["part 1"])
+        same = [x for x in project.identifications if x not in names]
+        project.run(same[0])
+        project.pick_same(names[0], same)
+        with self.assertRaisesRegex(ProjectError, "have the same channels"):
+            project.merge_modes(names=[names[0], same[0]])
+        project.unpick_all(names[2])
+        project.pick(names[2], order=30, f=self.f_true[0], mode_name="x")
+        with self.assertRaisesRegex(ProjectError, "No mode is picked"):
+            project.merge_modes(names=[names[0], names[2]])
+        self.assertEqual(len(project.references), 0)
+
+
 class TestDecay(unittest.TestCase):
     def test_find_decay(self):
         y, fs, f_true = simulate_decay()

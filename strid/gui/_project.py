@@ -801,6 +801,140 @@ class Project(object):
 
     # Modes from other sources, and files with modes
 
+    def merge_modes(self, name="Merged modes", names=None):
+        """Merge the mode shapes of recordings with sensors in other places
+
+        The modes with the same names in the identifications are merged by
+        `strid.merge_modes`, from the channels which the identifications
+        share: the reference sensors, which stay in the same place. The
+        result is a reference, which is not changed when other modes are
+        picked. Call this again to replace it.
+
+        Arguments
+        ---------
+        name : str
+            Name of the reference with the merged modes
+        names : Optional[list[str]]
+            Names of the identifications, by default all with picked modes
+
+        Returns
+        -------
+        Reference
+            With the modes which are picked in all of the identifications
+        """
+        reference = self.find_merged(name, names)
+        self.references[reference.name] = reference
+        self._labels.append("Merge the modes of {0} identifications".format(
+            len(reference.parts)))
+        logger.info("Merged %d modes of %s, %d channels",
+                    len(reference.modes), ", ".join(reference.parts),
+                    len(reference.channels))
+        return reference
+
+    def find_merged(self, name="Merged modes", names=None):
+        """The merged modes without adding them, see `merge_modes`"""
+        if names is None:
+            names = [key for key, item in self.identifications.items()
+                     if item.picked]
+        items = [self._get_identification(key) for key in names]
+        if len(set(names)) < 2:
+            raise ProjectError("Pick the same modes in two or more "
+                               "identifications first")
+        name = str(name)
+        if name in self.identifications or (
+                name in self.references
+                and self.references[name].parts is None):
+            raise ProjectError("There is another reference or "
+                               "identification named {0!r}".format(name))
+        sensors = {}
+        for item in items:
+            channels = list(item.result.channels) if item.result else []
+            if any(len(x.eigenvector) != len(channels) for x in item.picked):
+                raise ProjectError(
+                    "The modes of {0} were picked with other channels than "
+                    "its last run. Pick them again first.".format(item.name))
+            for channel in self.find_channels(channels, item.recording):
+                if channel is None:
+                    continue
+                other = sensors.setdefault(channel.name, channel)
+                for a, b in ((channel.position, other.position),
+                             (channel.direction, other.direction)):
+                    if a is not None and b is not None and not np.allclose(
+                            a, b):
+                        raise ProjectError(
+                            "The channel {0} has another position or "
+                            "direction in {1}. Give the sensors which are "
+                            "moved names of their own.".format(
+                                channel.name, item.name))
+        if len({frozenset(item.result.channels) for item in items}) == 1:
+            raise ProjectError(
+                "The identifications have the same channels, so there is "
+                "nothing to merge. Give the sensors which are moved names of "
+                "their own.")
+        found = [x.name for x in items[0].picked if all(
+            any(x.name == y.name for y in item.picked) for item in items)]
+        if not found:
+            raise ProjectError(
+                "No mode is picked with the same name in all of the "
+                "identifications")
+        modes = []
+        for key in found:
+            try:
+                mode, channels = strid.merge_modes(
+                    [item.find_mode(key).mode for item in items],
+                    [item.result.channels for item in items])
+            except ValueError as error:
+                raise ProjectError("{0} can not be merged: {1}. The parts are "
+                                   "{2}.".format(key, error, ", ".join(
+                                       item.name for item in items))
+                                   ) from None
+            modes.append(mode)
+        return Reference(name, modes, channels, found,
+                         parts=[item.name for item in items])
+
+    def find_channels(self, names, recording=None):
+        """The channels with these names, or None for those not found
+
+        Arguments
+        ---------
+        names : list[str]
+        recording : Optional[str]
+            Name of the recording, by default the first one where the
+            channel has a position
+
+        Returns
+        -------
+        list[Channel or None]
+        """
+        by_name = {}
+        for key, item in self.recordings.items():
+            for channel in item.channels:
+                if recording is None and channel.position is not None:
+                    by_name.setdefault(channel.name, channel)
+                elif key == recording:
+                    by_name[channel.name] = channel
+        return [by_name.get(name) for name in names]
+
+    def find_picked(self, name):
+        """The modes of an identification or a reference, to show them
+
+        Returns
+        -------
+        picked : list[PickedMode]
+        channels : list[str]
+            Name of each component of the mode shapes, empty if there is no
+            result
+        sensors : list[Channel or None]
+            The channels with their positions
+        """
+        if name in self.references and name not in self.identifications:
+            picked, channels = self.references[name].find_picked()
+            return picked, channels, self.find_channels(channels)
+        item = self._get_identification(name)
+        channels = list(item.result.channels) if item.result else []
+        return item.picked, channels, self.find_channels(
+            channels, item.recording)
+
     def save_modes(self, name, path):
         """Save the picked modes of an identification as JSON or CSV
 
@@ -810,19 +944,18 @@ class Project(object):
         Arguments
         ---------
         name : str
-            Name of the identification
+            Name of the identification, or of a reference
         path : str
             Name of the file, CSV if it ends with ".csv" and JSON otherwise
         """
-        item = self._get_identification(name)
+        found = self.find_picked(name)[0]
         modes, channels = [], []
-        for picked in item.picked:
-            shape, channels = self.find_shape(item.name, picked.name)
+        for picked in found:
+            shape, channels = self.find_shape(name, picked.name)
             modes.append(strid.Mode(picked.eigenvalue, shape))
         strid.save_modes(path, modes, channels or None,
-                         [picked.name for picked in item.picked])
-        logger.info("Saved %d modes of %s to %s", len(modes), item.name,
-                    path)
+                         [picked.name for picked in found])
+        logger.info("Saved %d modes of %s to %s", len(modes), name, path)
 
     def add_reference(self, name, modes, channels, names=None, source=None):
         """Add modes from another source, to compare with
@@ -1034,7 +1167,7 @@ class Project(object):
         Arguments
         ---------
         name, mode_name : str
-            Names of the identification and the mode
+            Names of the identification (or reference) and the mode
 
         Returns
         -------
@@ -1043,9 +1176,11 @@ class Project(object):
         channels : list[str]
             Name of the channel of each component
         """
-        item = self._get_identification(name)
-        picked = item.find_mode(mode_name)
-        channels = list(item.result.channels) if item.result else []
+        found, channels, _ = self.find_picked(name)
+        picked = next((x for x in found if x.name == mode_name), None)
+        if picked is None:
+            raise ProjectError("There is no picked mode named {0!r} in "
+                               "{1!r}".format(mode_name, name))
         if len(channels) != len(picked.eigenvector):
             channels = ["ch{0}".format(i+1)
                         for i in range(len(picked.eigenvector))]
@@ -1057,7 +1192,7 @@ class Project(object):
                 raise ProjectError(
                     "The mode shape is scaled by the channel {0!r}, which "
                     "is not among the channels of {1}".format(
-                        channel, item.name))
+                        channel, name))
             dof = channels.index(channel)
         try:
             shape = strid.normalize_mode_shape(

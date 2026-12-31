@@ -65,6 +65,8 @@ With strid, use `strid.gui.Project.open(path)` and `project.save(path)`.
 ### Reference
 
 `name`, `channels`, `names` of the modes, `source` file, `modes` (as in
-[Files with modes](modes-format.md), always with complex shapes), and the
+[Files with modes](modes-format.md), always with complex shapes, and the
+`eigenvalue`), `parts` (names of the identifications which the modes are
+merged from, or null), and the
 `mapping` with the `channel` of the project, `sign` and `scale` for each
 channel of the reference.

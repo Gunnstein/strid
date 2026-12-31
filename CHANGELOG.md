@@ -45,6 +45,8 @@
   suggest the physical modes.
 - `strid.find_free_decay`: frequency and damping ratio of a mode from the
   envelope of a free decay.
+- `strid.merge_modes`: one mode shape from several recordings, where some of
+  the sensors were moved between them.
 - `strid.find_spikes` and `strid.remove_spikes`: single samples which are
   far from those around them, e.g. from a loose cable.
 - `SpatialModel.save`, `SpatialModel.load`, `to_dict` and `from_dict`: a

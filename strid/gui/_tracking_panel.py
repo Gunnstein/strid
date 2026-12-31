@@ -3,11 +3,12 @@
 import json
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHeaderView, QSplitter, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QAbstractItemView, QHeaderView, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget)
 from . import _figures
 from ._code import format_call
-from ._forms import make_hint
+from ._forms import FormDialog, make_hint
 from ._panels import (
     FigurePanel, Table, make_button, set_items)
 from ._files import save_file
@@ -23,6 +24,78 @@ _TIPS = (
     "Mean of the damping ratios")
 _FORMATS = ("{0}", "{0}", "{0:.4f}", "{0:.4f}", "{0:.4f}", "{0:.3f}",
             "{0:.3f}")
+
+
+class MergeDialog(FormDialog):
+    """Choose the identifications which mode shapes are merged from
+
+    Arguments
+    ---------
+    project : Project
+    """
+    def __init__(self, project, parent=None):
+        super().__init__("Merge recordings with moved sensors", parent)
+        self.project, self.name = project, ""
+        self.setMinimumWidth(460)
+        self.form.addWidget(make_hint(
+            "Used when some of the sensors were moved between the "
+            "recordings, and the others (the references) stayed in the same "
+            "place. The sensors which stayed have the same names in all of "
+            "the recordings, and the others have names of their own. Pick "
+            "the same modes in each identification first."))
+        self.list = QListWidget()
+        for name, item in project.identifications.items():
+            if item.picked and item.result is not None:
+                row = QListWidgetItem(name)
+                row.setFlags(row.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                row.setCheckState(Qt.CheckState.Checked)
+                self.list.addItem(row)
+        self.form.addWidget(QLabel("Identifications"))
+        self.form.addWidget(self.list, 1)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        self.form.addWidget(self.summary)
+        self.form.addWidget(QLabel("Name of the merged modes"))
+        self.name_field = QLineEdit("Merged modes")
+        self.form.addWidget(self.name_field)
+        self.list.itemChanged.connect(lambda _: self._update_summary())
+        self._update_summary()
+
+    @property
+    def chosen(self):
+        """The names of the identifications with a tick"""
+        rows = [self.list.item(i) for i in range(self.list.count())]
+        return [row.text() for row in rows
+                if row.checkState() == Qt.CheckState.Checked]
+
+    def _update_summary(self):
+        items = [self.project.identifications[x] for x in self.chosen]
+        if len(items) < 2:
+            self.summary.setText("Choose two or more identifications.")
+            return
+        channels = [set(item.result.channels) for item in items]
+        modes = [x.name for x in items[0].picked if all(
+            any(x.name == y.name for y in item.picked) for item in items)]
+        shared = [x for x in items[0].result.channels
+                  if all(x in names for names in channels)]
+        self.summary.setText(
+            "Modes in all of them: {0}.\nChannels in all of them: {1}, of {2} "
+            "different channels.".format(
+                ", ".join(modes) or "none", ", ".join(shared) or "none",
+                len(set().union(*channels))))
+
+    def make_command(self):
+        names, name = self.chosen, self.name_field.text().strip()
+        if len(names) < 2:
+            raise ValueError("Choose two or more identifications")
+        if not name:
+            raise ValueError("Give the merged modes a name")
+        self.project.find_merged(name, names)  # Shows what is wrong
+        self.name = name
+        everything = [key for key, item in self.project.identifications.items()
+                      if item.picked]
+        return format_call("project.merge_modes", name,
+                           names=None if names == everything else names)
 
 
 class TrackingPanel(FigurePanel):

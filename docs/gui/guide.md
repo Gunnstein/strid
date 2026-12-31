@@ -236,7 +236,8 @@ the selected modes and save the table as CSV or Excel.
 
 ![Mode shape with complexity plot, table and animation](images/mode-shapes.png)
 
-The panel **Mode shapes** shows one picked mode:
+The panel **Mode shapes** shows one picked mode, or a mode which is read from
+a file to compare with:
 
 - The **complexity plot** shows the components of the mode shape in the
   complex plane. The components of a real mode lie on one line. The bars
@@ -341,6 +342,38 @@ for name in project.identifications:
 project.pick_same("ssi", min_mac=0.8, max_difference=0.1)
 tracking = project.track_modes()
 tracking.modes, tracking.f, tracking.xi
+```
+
+### When the sensors are moved between the recordings
+
+With few sensors, a structure is often measured in several parts: some
+sensors stay in the same place (the references), and the others are moved
+between the recordings. The mode shapes of the parts are merged into one:
+
+1. Import each recording. Give a sensor which stays **the same name** in all
+   of the recordings, and give each new position **a name of its own**. The
+   default names `ch1`, `ch2`, ... must be changed.
+2. Identify each recording and pick the same modes with the same names, as
+   above. *Pick the same modes* compares the mode shapes at the sensors
+   which stayed.
+3. *Mode shapes > Merge recordings with moved sensors* scales the parts such
+   that they agree at the sensors they share, by least squares. The
+   frequency and the damping ratio are the mean values.
+
+The result is chosen in the panels *Mode shapes* and *Comparison* like the
+modes of an identification, and it is a part of the report and the script.
+Compare a part with the merged modes to see how well it fits: a MAC well
+below 1 means that the part does not agree at the references. Merge again
+when other modes are picked, since the merged modes are not changed by
+themselves.
+
+Use two or more references, in places where all of the modes move. A part
+can not be scaled when its references are at nodes of a mode, and modes
+which look the same at the references are easily mixed up.
+
+```python
+project.merge_modes("All spans", ["part 1", "part 2", "part 3"])
+strid.merge_modes(modes, channels)    # The same without a project
 ```
 
 ## 8. Damping from a free decay

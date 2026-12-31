@@ -306,6 +306,71 @@ class TestNormalizeModeShape(unittest.TestCase):
                 self.u, normalize_mode_shape(self.u, method)), 1.)
 
 
+class TestMergeModes(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(2)
+        self.u = rng.normal(size=8) + .2j*rng.normal(size=8)
+        self.names = list("abcdefgh")
+        # Each part shares two channels with the one before
+        self.parts = [[0, 1, 2, 3], [2, 3, 4, 5], [6, 4, 5, 7]]
+        self.factors = [1., -3.j, .2 + .1j]
+
+    def merge(self, u, parts=None, factors=None):
+        parts = self.parts if parts is None else parts
+        return merge_modes(
+            [Mode((-.01 + 1j)*(k + 9.), factor*u[part])
+             for k, (part, factor) in enumerate(zip(
+                 parts, factors or self.factors))],
+            [[self.names[i] for i in part] for part in parts])
+
+    def test_exact(self):
+        mode, channels = self.merge(self.u)
+        self.assertEqual(channels, list("abcdefgh")[:6] + ["g", "h"])
+        np.testing.assert_allclose(mode.eigenvector, self.u)
+        self.assertAlmostEqual(mode.xi, .01/np.sqrt(1 + .01**2))
+        self.assertAlmostEqual(mode.w, 10.*np.sqrt(1 + .01**2))
+
+    def test_real(self):
+        mode, _ = self.merge(self.u.real, factors=[2., -1., 5.])
+        self.assertTrue(np.isrealobj(mode.eigenvector))
+        np.testing.assert_allclose(mode.eigenvector, 2*self.u.real)
+
+    def test_order_and_noise(self):
+        rng = np.random.default_rng(1)
+        shapes = [f*(self.u[part] + .02*rng.normal(size=4))
+                  for part, f in zip(self.parts, self.factors)]
+        results = []
+        for order in ([0, 1, 2], [2, 0, 1], [1, 2, 0]):
+            mode, channels = merge_modes(
+                [Mode(-.1 + 9j, shapes[k]) for k in order],
+                [[self.names[i] for i in self.parts[k]] for k in order])
+            u = mode.v[[channels.index(x) for x in self.names]]
+            results.append(u)
+            self.assertGreater(modal_assurance_criterion(u, self.u), .998)
+            self.assertAlmostEqual(
+                modal_assurance_criterion(u, results[0]), 1.)
+
+    def test_one_part(self):
+        mode, channels = self.merge(self.u, [[3, 1]])
+        self.assertEqual(channels, ["d", "b"])
+        np.testing.assert_allclose(mode.eigenvector, self.u[[3, 1]])
+
+    def test_errors(self):
+        zero = self.u.copy()
+        zero[[4, 5]] = 0.
+        for u, parts, text in (
+                (self.u, [[0, 1], [1, 2], [3, 4]], "Part 3 shares no"),
+                (self.u, [[0, 1], [2, 3], [2, 4]], "shares no"),
+                (zero, None, "zero at the channels which part 3"),
+                (self.u, [[0, 1], [1, 1]], "must be different")):
+            with self.assertRaisesRegex(ValueError, text):
+                self.merge(u, parts)
+        with self.assertRaisesRegex(ValueError, "one number for each"):
+            merge_modes([Mode(-.1 + 9j, self.u)], [["a", "b"]])
+        with self.assertRaisesRegex(ValueError, "one list of channels"):
+            merge_modes([], [])
+
+
 class TestSpikes(unittest.TestCase):
     def setUp(self):
         self.y = np.random.default_rng(0).normal(size=(4, 5000))

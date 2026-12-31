@@ -138,25 +138,20 @@ def _describe_recording(project, recording, nperseg):
     return out
 
 
-def _find_scenes(project, item):
+def _find_scenes(project, name):
     """The picked modes on the spatial model, or on the sensor positions"""
     scenes, titles = [], []
-    recording = project.recordings.get(item.recording)
-    for picked in item.picked:
+    modes, _, sensors = project.find_picked(name)
+    for picked in modes:
         try:
             if project.spatial_model is not None:
                 scene = Scene.from_model(project.spatial_model)
-                scene.set_shape(project.find_sensor_shape(
-                    item.name, picked.name))
+                scene.set_shape(project.find_sensor_shape(name, picked.name))
             else:
-                shape, channels = project.find_shape(item.name, picked.name)
-                by_name = {} if recording is None else {
-                    c.name: c for c in recording.channels}
-                scene = Scene.from_channels(
-                    [by_name.get(name) for name in channels])
+                scene = Scene.from_channels(sensors)
                 if scene is None:
                     return [], []
-                scene.set_shape(shape)
+                scene.set_shape(project.find_shape(name, picked.name)[0])
         except ValueError:  # The channels do not fit the model
             return [], []
         scenes.append(scene)
@@ -205,23 +200,35 @@ def _describe_identification(project, item, nperseg, background):
     if not item.picked:
         out.append("<p>No modes are picked.</p>")
         return out
-    rows = []
-    for picked in item.picked:
+    return out + _describe_modes(project, item.name)
+
+
+def _describe_modes(project, name):
+    """Tables of the modes of an identification or a reference, and figures"""
+    out, rows = [], []
+    modes = project.find_picked(name)[0]
+    for picked in modes:
         mode = picked.mode
         with np.errstate(divide="ignore", invalid="ignore"):
             rows.append((picked.name, mode.f, 100*mode.xi, 100*mode.mpc,
                          np.degrees(mode.mp), np.degrees(mode.mpd),
-                         picked.order))
+                         picked.order or None))
+    headers = ["Mode", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
+               "Order"]
+    if not any(row[-1] for row in rows):  # Not from one identification
+        headers, rows = headers[:-1], [row[:-1] for row in rows]
     out.append(_make_table(
-        ["Mode", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]", "Order"],
-        rows, ["{0}", "{0:.4f}", "{0:.3f}", "{0:.1f}", "{0:.1f}", "{0:.1f}",
-               "{0}"]))
+        headers, rows, ["{0}", "{0:.4f}", "{0:.3f}", "{0:.1f}", "{0:.1f}",
+                        "{0:.1f}", "{0}"]))
     out.append(
         '<p class="note">f: natural frequency. ξ: damping ratio. MPC: modal '
         "phase collinearity, 100 % for a real mode shape. MP: mean phase. "
         "MPD: mean phase deviation, 0° for a real mode shape.</p>")
-    shapes = [project.find_shape(item.name, picked.name)
-              for picked in item.picked]
+    try:
+        shapes = [project.find_shape(name, picked.name) for picked in modes]
+    except ValueError as error:  # E.g. scaled by a channel it does not have
+        out.append('<p class="warning">{0}.</p>'.format(_escape(error)))
+        return out
     channels = shapes[0][1]
     is_real = all(np.abs(np.imag(shape)).max() < 5e-5 for shape, _ in shapes)
     rows = [[name] + [shape[i].real if is_real else _format_complex(
@@ -232,7 +239,7 @@ def _describe_identification(project, item, nperseg, background):
             project.normalization["channel"])),
         "" if is_real else ", as amplitude and phase angle"))
     # A table is not wider than the page
-    names = [picked.name for picked in item.picked]
+    names = [picked.name for picked in modes]
     width = 7 if is_real else 5
     for start in range(0, len(names), width):
         some = names[start:start + width]
@@ -240,7 +247,7 @@ def _describe_identification(project, item, nperseg, background):
             ["Channel"] + some,
             [row[:1] + row[1 + start:1 + start + width] for row in rows],
             ["{0}"] + ["{0:.4f}" if is_real else "{0}"]*len(some)))
-    scenes, titles = _find_scenes(project, item)
+    scenes, titles = _find_scenes(project, name)
     if scenes:
         rows = int(np.ceil(len(scenes)/min(len(scenes), 4)))
         out.append(_make_figure(lambda figure: _figures.draw_scenes(
@@ -269,8 +276,7 @@ def _describe_comparisons(project):
                 continue
             out.append("<h3>{0} and {1}</h3>".format(
                 _escape(name), _escape(reference)))
-            _, channels = project.find_shape(
-                name, project.identifications[name].picked[0].name)
+            channels = project.find_picked(name)[1]
             if [(x, x) for x in channels] == [
                     tuple(x) for x in comparison.channels]:
                 out.append("<p>Compared at all {0} channels.</p>".format(
@@ -363,6 +369,17 @@ def make_report(project, title=None, nperseg=2048,
         out.append("<p>There are no identifications.</p>")
     for item in project.identifications.values():
         out += _describe_identification(project, item, nperseg, background)
+    merged = [x for x in project.references.values() if x.parts]
+    if merged:
+        out.append("<h2>Merged modes</h2>")
+    for reference in merged:
+        out.append("<h3>{0}</h3><p>Merged from {1}, with {2} channels. The "
+                   "frequency and the damping ratio are the mean "
+                   "values.</p>".format(
+                       _escape(reference.name),
+                       _escape(", ".join(reference.parts)),
+                       len(reference.channels)))
+        out += _describe_modes(project, reference.name)
     comparisons = _describe_comparisons(project)
     if comparisons:
         out.append("<h2>Comparison</h2>")

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Read and write modes as JSON or CSV files"""
+"""Read and write modes as JSON or CSV files, and merge mode shapes"""
 import csv
 import json
 import re
@@ -8,7 +8,7 @@ import numpy as np
 from .utils import Mode
 
 
-__all__ = ["load_modes", "save_modes"]
+__all__ = ["load_modes", "merge_modes", "save_modes"]
 
 MODES_FORMAT = "strid-modes"
 MODES_VERSION = 1
@@ -253,3 +253,86 @@ def load_modes(path):
                 "The mode shapes must have one component for each of the "
                 "{0} channels".format(len(channels)))
     return modes, channels, names
+
+
+def merge_modes(modes, channels):
+    """Merge parts of a mode shape which are measured one at a time
+
+    A structure is often measured with a few sensors which are moved between
+    the recordings, while the reference sensors stay in the same place. Each
+    recording then gives a part of the mode shape, with a scale and phase of
+    its own. The factor of each part is found by least squares, such that
+    the parts agree at the channels they share. All parts are treated alike,
+    and their order does not matter.
+
+    Arguments
+    ---------
+    modes : list[Mode]
+        The same mode from each recording
+    channels : list[list[str]]
+        Names of the components of the mode shape from each recording. The
+        same name means the same sensor position and direction. Each part
+        must share channels with the others.
+
+    Returns
+    -------
+    mode : Mode
+        With the mean of the natural frequencies and of the damping ratios.
+        The mode shape is the mean of the parts where they overlap, and has
+        the scale and phase of the first part.
+    channels : list[str]
+        Name of each component of the merged mode shape
+
+    Raises
+    ------
+    ValueError
+        If a part can not be scaled from the channels it shares
+    """
+    modes, channels = list(modes), [[str(x) for x in c] for c in channels]
+    if not modes or len(modes) != len(channels):
+        raise ValueError("Give one list of channels for each mode")
+    names = list(dict.fromkeys(x for part in channels for x in part))
+    shapes = [np.asarray(mode.eigenvector) for mode in modes]
+    values = np.zeros((len(modes), len(names)), dtype=np.result_type(
+        float, *shapes))
+    measured = np.zeros(values.shape, dtype=bool)
+    for i, (shape, part) in enumerate(zip(shapes, channels)):
+        if len(set(part)) != len(part):
+            raise ValueError("The names of the channels must be different")
+        if shape.shape != (len(part),) or not np.isfinite(shape).all():
+            raise ValueError("Each mode shape must have one number for each "
+                             "of its channels")
+        columns = [names.index(x) for x in part]
+        values[i, columns], measured[i, columns] = shape, True
+    factors = np.ones(1)
+    if len(modes) > 1:
+        # All parts must be connected by the channels which they share
+        found = measured[0]
+        for _ in modes:
+            joined = (measured & found).any(axis=1)
+            found = measured[joined].any(axis=0)
+        if not joined.all():
+            raise ValueError(
+                "Part {0} shares no channel with the first part, directly or "
+                "through the others".format(int(np.argmin(joined)) + 1))
+        shared = measured.sum(axis=0) > 1
+        x = values[:, shared]
+        lengths = np.linalg.norm(x, axis=1)
+        if (lengths <= 1e-9*np.linalg.norm(values, axis=1)).any():
+            raise ValueError(
+                "The mode shape is zero at the channels which part {0} "
+                "shares with the others".format(int(np.argmin(lengths)) + 1))
+        x = x/lengths[:, None]
+        # The sum of squared deviations from the mean of the parts is a
+        # quadratic form of the factors
+        form = np.diag((np.abs(x)**2).sum(axis=1)) - (
+            x.conj()/measured[:, shared].sum(axis=0)) @ x.T
+        factors = np.linalg.eigh(form)[1][:, 0]
+        if abs(factors[0]) < 1e-6*np.abs(factors).max():
+            raise ValueError("The parts do not agree at the channels which "
+                             "they share")
+        factors = factors/factors[0]*lengths[0]/lengths
+    shape = (factors[:, None]*values).sum(axis=0)/measured.sum(axis=0)
+    return Mode(_find_eigenvalue(np.mean([mode.f for mode in modes]),
+                                 np.mean([mode.xi for mode in modes])),
+                shape), names

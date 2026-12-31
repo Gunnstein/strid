@@ -355,6 +355,64 @@ class TestSteps(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
 
 
+class TestMerge(WindowTestCase):
+    def test_merge(self):
+        """Merge three recordings with moved sensors, and look at the modes"""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QDialogButtonBox
+        from strid.gui._tracking_panel import MergeDialog
+        from .test_gui_project import make_parts_project
+        window = self.window
+        dialog = MergeDialog(self.project)  # Nothing to choose from
+        dialog.accept()
+        self.assertEqual(dialog.command, "")
+        self.assertIn("two or more", dialog.message.text())
+        window.shell.user_ns["project"] = make_parts_project()
+        window.refresh()
+        self.process()
+        texts = []
+
+        def answer():
+            dialog = window.findChild(MergeDialog)
+            button = dialog.buttons.button(
+                QDialogButtonBox.StandardButton.Ok)
+            texts.append(dialog.summary.text())
+            dialog.list.item(1).setCheckState(Qt.CheckState.Unchecked)
+            texts.append(dialog.summary.text())
+            dialog.name_field.setText("part 1 ssi")
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            texts.append(dialog.message.text())
+            dialog.list.item(1).setCheckState(Qt.CheckState.Checked)
+            dialog.name_field.setText("All storeys")
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            if dialog.isVisible():
+                texts.append(dialog.message.text())
+                dialog.reject()
+        QTimer.singleShot(0, answer)
+        window.actions_by_name["merge"].trigger()
+        self.process()
+        self.assertEqual(len(texts), 3)
+        self.assertIn("s4, s8, of 8 different", texts[0])
+        self.assertIn("s4, s8, of 6 different", texts[1])
+        self.assertIn("another reference", texts[2])
+        self.assertEqual(window.notice.text(), "")
+        self.assertEqual(self.project.references["All storeys"].parts,
+                         ["part 1 ssi", "part 2 ssi", "part 3 ssi"])
+        panel = window.modes
+        self.assertTrue(panel.is_shown)
+        self.assertEqual(panel.identification, "All storeys")
+        self.assertEqual(panel.table.rowCount(), 8)
+        self.assertEqual(len(panel.view.scene.points), 8)
+        panel.normalization.setCurrentIndex(3)  # The first channel is 1
+        self.process()
+        self.assertEqual(panel.table.item(0, 1).text(), "1.0000")
+        self.run_command('project.undo()')
+        self.run_command('project.undo()')
+        self.assertEqual(len(self.project.references), 0)
+        self.assertEqual(panel.identification, "part 1 ssi")
+        self.assertEqual(panel.table.rowCount(), 4)
+
+
 class TestBrokenStep(WindowTestCase):
     def test_broken_step(self):
         """A step which can not be used is refused, or can be corrected"""

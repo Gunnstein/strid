@@ -3,6 +3,7 @@
 from collections import OrderedDict
 import numpy as np
 import strid
+from ._identify import PickedMode
 
 __all__ = ["Comparison", "Decay", "Reference", "Tracking", "compare"]
 
@@ -20,6 +21,8 @@ class Reference(object):
         Name of each mode, by default "Mode 1", "Mode 2", ...
     source : Optional[str]
         The file which the modes were read from
+    parts : Optional[list[str]]
+        Names of the identifications, if the modes are merged from them
 
     Attributes
     ----------
@@ -30,13 +33,15 @@ class Reference(object):
         multiplied by. The channels with the same names are compared by
         default.
     """
-    def __init__(self, name, modes, channels, names=None, source=None):
+    def __init__(self, name, modes, channels, names=None, source=None,
+                 parts=None):
         self.name, self.modes = str(name), list(modes)
         self.channels = [str(x) for x in channels]
         if names is None:
             names = ["Mode {0}".format(i+1) for i in range(len(self.modes))]
         self.names = [str(x) for x in names]
         self.source = source
+        self.parts = None if parts is None else [str(x) for x in parts]
         if len(self.names) != len(self.modes):
             raise ValueError("Give one name for each mode")
         if len(set(self.channels)) != len(self.channels):
@@ -85,11 +90,33 @@ class Reference(object):
         if scale is not None:
             item["scale"] = float(scale)
 
+    def find_picked(self):
+        """The modes in the same form as the picked modes, to show them
+
+        Returns
+        -------
+        picked : list[PickedMode]
+            With the sign and scale of the channels applied
+        channels : list[str]
+            The names in the project of the channels which are used
+        """
+        used = [(i, item) for i, item in enumerate(self.mapping.values())
+                if item["channel"]]
+        rows = [i for i, _ in used]
+        factors = np.array([item["sign"]*item["scale"] for _, item in used])
+        return ([PickedMode(name, 0, mode.eigenvalue,
+                            np.asarray(mode.eigenvector)[rows]*factors)
+                 for name, mode in zip(self.names, self.modes)],
+                [item["channel"] for _, item in used])
+
     def to_dict(self):
         return dict(
             name=self.name, channels=self.channels, names=self.names,
-            source=self.source, mapping=self.mapping,
+            source=self.source, parts=self.parts, mapping=self.mapping,
+            # The eigenvalue too, which is read back to exactly the same
             modes=[{"frequency": float(mode.f), "damping": float(mode.xi) + 0.,
+                    "eigenvalue": [float(np.real(mode.eigenvalue)),
+                                   float(np.imag(mode.eigenvalue))],
                     "shape": [[float(np.real(x)), float(np.imag(x))]
                               for x in mode.eigenvector]}
                    for mode in self.modes])
@@ -101,10 +128,12 @@ class Reference(object):
             w, xi = 2*np.pi*item["frequency"], item["damping"]
             shape = np.array([complex(*x) for x in item["shape"]])
             modes.append(strid.Mode(
-                complex(-xi*w, w*np.sqrt(1 - xi**2)),
+                complex(*item["eigenvalue"]) if "eigenvalue" in item
+                else complex(-xi*w, w*np.sqrt(1 - xi**2)),
                 shape.real if np.all(shape.imag == 0) else shape))
         reference = cls(values["name"], modes, values["channels"],
-                        values["names"], values.get("source"))
+                        values["names"], values.get("source"),
+                        values.get("parts"))
         for channel, item in values.get("mapping", {}).items():
             reference.mapping[channel] = dict(item)
         return reference

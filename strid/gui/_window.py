@@ -3,7 +3,7 @@
 from ._colors import get_color
 from ._commands import Commands
 from ._compare_panel import ComparePanel
-from ._tracking_panel import TrackingPanel
+from ._tracking_panel import MergeDialog, TrackingPanel
 from ._config import Config
 from ._config_actions import ConfigActions, LAYOUT_VERSION
 from ._code import Code, format_call, format_path
@@ -566,7 +566,10 @@ class MainWindow(ConfigActions, QMainWindow):
         """Save the picked modes of the identification which is shown"""
         name = self.stabilization.identification
         project = self.project
-        if project is None or name not in project.identifications:
+        if self.modes.is_shown and self.modes.identification is not None:
+            name = self.modes.identification  # Can also be merged modes
+        if project is None or (name not in project.identifications
+                               and name not in project.references):
             self.set_notice("There is no identification with picked modes")
             return
         path, _ = QFileDialog.getSaveFileName(
@@ -625,6 +628,17 @@ class MainWindow(ConfigActions, QMainWindow):
         if name is not None:
             self.run_command(format_call("project.pick_same", name))
             self.show_panel("Tracking")
+
+    def merge_modes(self):
+        """Merge the modes of recordings with sensors in other places"""
+        if self.project is None:
+            return
+        dialog = MergeDialog(self.project, self)
+        if dialog.exec() and dialog.command:
+            self.run_command(dialog.command)
+            if dialog.name in self.project.references:
+                self.modes.update_content(self.project, dialog.name)
+                self.show_panel("Mode shapes")
 
     def save_figure(self):
         for panel in (self.stabilization, self.modes, self.compare,

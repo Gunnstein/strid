@@ -146,6 +146,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   spikes*, and `strid.find_spikes` and `strid.remove_spikes`. Nothing is
   found in noise, free decays, impacts or the Hell bridge recording.
 
+- Recordings where the sensors are moved: `strid.merge_modes` and
+  `project.merge_modes` merge the parts of the mode shapes, which is tested
+  with a frame of 8 storeys measured by 4 sensors three times. The panel
+  *Mode shapes* also shows merged modes and modes from files.
+
 ## Next
 
 What is found by using the program.

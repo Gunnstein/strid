@@ -106,7 +106,8 @@ class ModesPanel(FigurePanel):
         self.identification = self.mode = None
         self._shown = self._scene_key = None
         self.identifications = self.add_choice(
-            [], "The identification", self._on_identification)
+            [], "The identification, or merged modes or other modes to "
+            "compare with", self._on_identification)
         self.modes = self.add_choice([], "The picked mode", self._on_mode)
         self.controls.addWidget(QLabel("Scale"))
         self.normalization = QComboBox()
@@ -287,14 +288,14 @@ class ModesPanel(FigurePanel):
     # What is shown
 
     def _find(self):
-        """The identification and the picked mode, or None"""
-        project = self.project
-        item = None if project is None else project.identifications.get(
-            self.identification)
-        if item is None:
-            return None, None
-        return item, next(
-            (x for x in item.picked if x.name == self.mode), None)
+        """The picked mode or None, its channels and their sensors"""
+        name, project = self.identification, self.project
+        if project is None or (name not in project.identifications
+                               and name not in project.references):
+            return None, [], []
+        picked, channels, sensors = project.find_picked(name)
+        return (next((x for x in picked if x.name == self.mode), None),
+                channels, sensors)
 
     def _on_identification(self, name):
         self.identification = name
@@ -323,24 +324,20 @@ class ModesPanel(FigurePanel):
         self.project = project
         names = [] if project is None else [
             key for key, item in project.identifications.items()
-            if item.picked]
+            if item.picked] + list(project.references)
         if identification is not None:
             self.identification = identification
         if self.identification not in names:
             self.identification = names[0] if names else None
         set_items(self.identifications, names, self.identification)
-        item = None if project is None else project.identifications.get(
-            self.identification)
-        modes = [] if item is None else [x.name for x in item.picked]
+        modes = [] if self.identification is None else [
+            x.name for x in project.find_picked(self.identification)[0]]
         if mode is not None:
             self.mode = mode
         if self.mode not in modes:
             self.mode = modes[0] if modes else None
         set_items(self.modes, modes, self.mode)
-        item, picked = self._find()
-        channels = []
-        if item is not None and item.result is not None:
-            channels = list(item.result.channels)
+        picked, channels, sensors = self._find()
         self.normalization.blockSignals(True)
         self.channel.blockSignals(True)
         normalization = getattr(project, "normalization", None) or {
@@ -358,30 +355,22 @@ class ModesPanel(FigurePanel):
                      json.dumps([project.normalization,
                                  project.sensor_channels]),
                      None if picked is None else json.dumps(
-                         [item.name, picked.to_dict(), channels]),
-                     self._describe_channels(item))
+                         [self.identification, picked.to_dict(), channels]),
+                     self._describe_sensors(sensors))
         if state == self._shown:
             return
         self._shown = state
-        self._update_view(item, picked)
+        self._update_view(picked, channels, sensors)
         self.redraw()
 
-    def _describe_channels(self, item):
+    def _describe_sensors(self, sensors):
         """Positions of the sensors, which are shown without a model"""
-        recording = None if item is None else self.project.recordings.get(
-            item.recording)
-        if recording is None or self.project.spatial_model is not None:
+        if self.project.spatial_model is not None:
             return None
-        return json.dumps([(c.name, c.position, c.direction)
-                           for c in recording.channels])
+        return json.dumps([None if c is None else (
+            c.name, c.position, c.direction) for c in sensors])
 
-    def _find_shape(self):
-        item, picked = self._find()
-        if picked is None:
-            return None, []
-        return self.project.find_shape(item.name, picked.name)
-
-    def _update_view(self, item, picked):
+    def _update_view(self, picked, channels, sensors):
         """Make the scene of the 3D view"""
         project = self.project
         message, scene, shape = _NO_MODEL, None, None
@@ -393,25 +382,22 @@ class ModesPanel(FigurePanel):
                        json.dumps(project.sensor_channels))
                 if key != self._scene_key or self.view.scene is None:
                     names = project.sensor_channels
-                    if names is None and item is not None and item.result:
-                        names = list(item.result.channels)
-                        if len(names) != len(project.spatial_model.sensors):
-                            names = None
+                    if names is None and len(channels) == len(
+                            project.spatial_model.sensors):
+                        names = channels
                     scene = Scene.from_model(project.spatial_model, names)
                     self._scene_key = key
                 else:
                     scene = self.view.scene
                 if picked is not None:
-                    shape = project.find_sensor_shape(item.name, picked.name)
-            elif item is not None and item.result is not None:
+                    shape = project.find_sensor_shape(
+                        self.identification, picked.name)
+            elif channels:
                 self._scene_key = None
-                recording = project.recordings.get(item.recording)
-                by_name = {} if recording is None else {
-                    c.name: c for c in recording.channels}
-                scene = Scene.from_channels(
-                    [by_name.get(name) for name in item.result.channels])
+                scene = Scene.from_channels(sensors)
                 if scene is not None and picked is not None:
-                    shape = project.find_shape(item.name, picked.name)[0]
+                    shape = project.find_shape(
+                        self.identification, picked.name)[0]
             if scene is not None:
                 scene.set_shape(shape)
         except Exception as error:  # E.g. channels which do not fit
@@ -440,7 +426,7 @@ class ModesPanel(FigurePanel):
             menu.addAction(text, function).setEnabled(has_model)
 
     def draw(self):
-        item, picked = self._find()
+        picked = self._find()[0]
         rows = {index.row() for index in self.table.selectedIndexes()}
         self.table.setRowCount(0)
         self.summary.setText("")
@@ -448,7 +434,8 @@ class ModesPanel(FigurePanel):
             return _figures.draw_message(
                 self.figure, "Pick a mode in the stabilization diagram to "
                 "see its shape")
-        shape, channels = self._find_shape()
+        shape, channels = self.project.find_shape(
+            self.identification, picked.name)
         mode = picked.mode
         with np.errstate(divide="ignore", invalid="ignore"):
             self.summary.setText(
@@ -548,11 +535,8 @@ class ModesPanel(FigurePanel):
         project = self.project
         if project is None or project.spatial_model is None:
             return
-        item, _ = self._find()
-        channels = []
-        if item is not None and item.result is not None:
-            channels = list(item.result.channels)
-        elif project.recordings:
+        channels = self._find()[1]
+        if not channels and project.recordings:
             recording = next(iter(project.recordings.values()))
             channels = [recording.channels[i].name
                         for i in recording.find_indices("output")]

@@ -157,6 +157,10 @@ def make_menus(window):
     add(menu, "save_shape", "Save &table of the mode shape...",
         "Save the components of the mode shape as CSV or Excel",
         window.modes.save_table)
+    add(menu, "merge", "&Merge recordings with moved sensors...",
+        "Merge the mode shapes of identifications which share some sensors, "
+        "when the other sensors were moved between the recordings",
+        window.merge_modes)
     add(menu, "load_reference", "Load modes to &compare with...",
         "Read modes from a JSON or CSV file, e.g. from a finite element "
         "model, and compare them with the picked modes",

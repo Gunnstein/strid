@@ -136,7 +136,8 @@ def make_script(project, data_file="data.npz", title=None):
     keys = _find_names(project.recordings, _RESERVED)
     names = _find_names(project.identifications,
                         ["data", "folder", "modes", "estimator", "order", "fp",
-                         "y", "u", "fs", "x", "np", "strid", "scipy", "os"])
+                         "y", "u", "fs", "x", "np", "strid", "scipy", "os",
+                         "parts", "merged", "mode", "name", "key"])
     # One which has not been run may fail, and has no picked modes
     items = [item for item in project.identifications.values()
              if item.result is not None]
@@ -224,7 +225,39 @@ def make_script(project, data_file="data.npz", title=None):
                 '    print("  {0:12s} f = {1:8.4f} Hz, xi = {2:6.3f} %, '
                 'MPC = {3:5.1f} %".format(',
                 "        name, mode.f, 100*mode.xi, 100*mode.mpc))"]
+    lines += _format_merged(project, names)
     return "\n".join(lines) + "\n"
+
+
+def _format_merged(project, keys):
+    """The modes which are merged from several identifications"""
+    lines = []
+    for reference in project.references.values():
+        items = [project.identifications.get(x) for x in reference.parts or ()]
+        if not items or any(
+                item is None or item.result is None
+                or not set(reference.names) <= {x.name for x in item.picked}
+                for item in items):
+            continue
+        lines += ["", "", "# {0}, merged from {1}".format(
+            _to_line(reference.name), _to_line(", ".join(reference.parts))),
+            "parts = ["]
+        for item in items:
+            lines += ["    ({0}_names, {0}_modes, {1!r}),".format(
+                keys[item.name], list(item.result.channels))]
+        lines += [
+            "]",
+            "merged = {}",
+            "for name in {0!r}:".format(reference.names),
+            "    merged[name] = strid.merge_modes(",
+            "        [modes[names.index(name)] for names, modes, _ in parts],",
+            "        [channels for _, _, channels in parts])",
+            "print({0!r})".format(reference.name),
+            "for name, (mode, channels) in merged.items():",
+            '    print("  {0:12s} f = {1:8.4f} Hz, xi = {2:6.3f} %, '
+            '{3} channels".format(',
+            "        name, mode.f, 100*mode.xi, len(channels)))"]
+    return lines
 
 
 def save_script(project, path):
