@@ -306,6 +306,55 @@ class TestNormalizeModeShape(unittest.TestCase):
                 self.u, normalize_mode_shape(self.u, method)), 1.)
 
 
+class TestSpikes(unittest.TestCase):
+    def setUp(self):
+        self.y = np.random.default_rng(0).normal(size=(4, 5000))
+        self.expected = np.zeros(self.y.shape, dtype=bool)
+
+    def test_find_and_remove(self):
+        y, expected = self.y.copy(), self.expected
+        expected[0, [50, 58, 3000]] = True
+        expected[1, 100:102] = True
+        expected[2, 0] = expected[2, -1] = True
+        y[expected] = [30., -40., 1e6, 50., 60., -35., 45.]
+        before = y.copy()
+        np.testing.assert_array_equal(find_spikes(y), expected)
+        out = remove_spikes(y)
+        np.testing.assert_array_equal(y, before)
+        np.testing.assert_array_equal(out[~expected], y[~expected])
+        self.assertAlmostEqual(out[0, 50], .5*(y[0, 49] + y[0, 51]))
+        self.assertAlmostEqual(out[1, 100], (2*y[1, 99] + y[1, 102])/3)
+        self.assertEqual(out[2, 0], y[2, 1])
+        self.assertEqual(out[2, -1], y[2, -2])
+
+    def test_not_spikes(self):
+        """Noise, steps, the start of a decay and rounded values"""
+        t = np.arange(5000)/200.
+        for x in (self.y, np.round(self.y), 0.*self.y,
+                  np.cumsum(self.y, axis=1),
+                  (np.where(t < 5., 0., np.exp(-.3*(t-5.))*np.sin(
+                      20*(t-5.))) + 1e-5*self.y),
+                  np.where(t < 5., 0., 10.) + self.y,
+                  np.sin(2*np.pi*31.*t)[None], np.where(
+                      t < 5., 0., np.exp(-3*(t-5.))*np.cos(90*t))[None]):
+            self.assertFalse(find_spikes(x).any())
+
+    def test_limit(self):
+        self.y[0, 100] = 9.
+        self.assertFalse(find_spikes(self.y).any())
+        self.assertTrue(find_spikes(self.y, limit=4.)[0, 100])
+
+    def test_wrong_values(self):
+        missing = self.y.copy()
+        missing[0, 0] = np.nan
+        for y, values in ((self.y[0], {}), (self.y, dict(limit=0.)),
+                          (self.y, dict(limit=np.nan)),
+                          (self.y, dict(width=0)), (self.y, dict(width=1.5)),
+                          (missing, {}), (self.y[:, :5], {})):
+            with self.assertRaises(ValueError):
+                find_spikes(y, **values)
+
+
 class TestFindFreeDecay(unittest.TestCase):
     def setUp(self):
         self.fs = 100.

@@ -332,8 +332,8 @@ class Project(object):
         recording : str
             Name of the recording
         kind : str
-            "detrend", "filter", "decimate", "resample", "cut", "scale",
-            "integrate" or "differentiate"
+            "detrend", "remove_spikes", "filter", "decimate", "resample",
+            "cut", "scale", "integrate" or "differentiate"
         index : Optional[int]
             Position in the list of steps, by default at the end
         parameters

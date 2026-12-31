@@ -142,6 +142,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   messages name the channels and the number of samples which are needed,
   instead of "Singular matrix", and MPC is 1 with one channel.
 
+- Spikes in the measurements: a warning, the preprocessing step *Remove
+  spikes*, and `strid.find_spikes` and `strid.remove_spikes`. Nothing is
+  found in noise, free decays, impacts or the Hell bridge recording.
+
 ## Next
 
 What is found by using the program.

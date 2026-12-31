@@ -87,7 +87,8 @@ if the channels are rows or columns.
   when it is opened.
 
 Warnings are shown for missing values, uneven sampling, clipping (many
-samples at the largest value) and dead channels (no variation). Text in a
+samples at the largest value), dead channels (no variation) and spikes
+(single samples far from those around them). Text in a
 cell is read as a missing value, and columns of text and an unfinished last
 row are left out, also with a warning. Several
 recordings can be imported in one project.
@@ -114,6 +115,7 @@ The tab **Preprocessing** holds an ordered list of steps, added by
 | Step | What it does |
 | --- | --- |
 | Detrend | Removes the mean value or a straight line |
+| Remove spikes | Replaces single samples which are far from those around them by a straight line |
 | Filter | Butterworth lowpass, highpass, bandpass or bandstop, zero phase by default |
 | Decimate | Keeps every n-th sample, after an anti-aliasing filter |
 | Resample | Changes the sampling rate to any value, with an anti-aliasing filter |
@@ -124,6 +126,11 @@ The tab **Preprocessing** holds an ordered list of steps, added by
 A step can be changed (double click), switched off (the tick mark), moved
 up or down, and removed (the Delete key). The raw data is never changed: the steps are
 applied in order each time they are needed.
+
+Remove spikes before a filter or a decimation, which spread them in time. One
+large spike is enough to hide the modes from some methods. Do not use the
+step when the force from a hammer is measured, since it can look like a
+spike. All of the channels are changed by a step.
 
 The figure shows the data after the preprocessing as **time series**,
 **PSD**, **singular values** of the PSD matrix or **spectrogram**. With

@@ -248,7 +248,9 @@ class ImportDialog(FormDialog):
             self.summary.setText(
                 "<b>{0} channels, {1} samples at {2:.6g} Hz, {3:.5g} s</b>"
                 .format(*data.shape, content.fs, data.shape[1]/content.fs))
-        warnings = content.warnings + check_data(data, content.names)
+        warnings = content.warnings + check_data(
+            data, content.names, spikes=[
+                i for i, kind in enumerate(content.kinds) if kind != "input"])
         self.warnings.setText("\n".join(warnings))
         self.warnings.setVisible(bool(warnings))
         rows = min(data.shape[1], 50)

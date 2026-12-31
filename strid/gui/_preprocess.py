@@ -11,6 +11,7 @@ import threading
 import numpy as np
 import scipy.integrate
 import scipy.signal
+import strid
 
 __all__ = ["Step", "STEPS", "process"]
 
@@ -53,6 +54,10 @@ def _to_whole(value, name):
 
 def _detrend(y, fs, type="linear"):
     return scipy.signal.detrend(y, axis=1, type=type), fs
+
+
+def _remove_spikes(y, fs, limit=10., width=2):
+    return strid.remove_spikes(y, limit=limit, width=width), fs
 
 
 def _find_sos(fs, type, order, low, high):
@@ -182,6 +187,18 @@ STEPS = OrderedDict((kind.name, kind) for kind in [
                    choices=["linear", "constant"])],
         "y = scipy.signal.detrend(y, axis=1, type={type!r})",
         "Remove the mean value or a linear trend from each channel."),
+    StepKind(
+        "remove_spikes", "Remove spikes", _remove_spikes,
+        [Parameter("limit", 10., "Limit",
+                   "A spike is this many times larger than the variation of "
+                   "the samples around it. A lower limit finds more."),
+         Parameter("width", 2, "Longest spike [samples]",
+                   "The largest number of samples in a spike.")],
+        "y = strid.remove_spikes(y, limit={limit!r}, width={width!r})",
+        "Replace single samples which are far from those around them, e.g. "
+        "from a loose cable, by a straight line. Use it before a filter or "
+        "a decimation, which spread a spike in time. Do not use it with the "
+        "force from a hammer, which can look like a spike."),
     StepKind(
         "filter", "Filter", _filter,
         [Parameter("type", "lowpass", "Type", "Which frequencies to keep.",
@@ -348,6 +365,8 @@ class Step(object):
             return text + ("" if p["zero_phase"] else ", causal")
         if self.kind == "detrend":
             return "Detrend ({0})".format(p["type"])
+        if self.kind == "remove_spikes":
+            return "Remove spikes (limit {0:g})".format(p["limit"])
         if self.kind == "decimate":
             return "Decimate by {0}".format(p["factor"])
         if self.kind == "resample":

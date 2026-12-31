@@ -45,6 +45,8 @@
   suggest the physical modes.
 - `strid.find_free_decay`: frequency and damping ratio of a mode from the
   envelope of a free decay.
+- `strid.find_spikes` and `strid.remove_spikes`: single samples which are
+  far from those around them, e.g. from a loose cable.
 - `SpatialModel.save`, `SpatialModel.load`, `to_dict` and `from_dict`: a
   spatial model as a JSON file, which is safe to share (a pickle can run
   code when it is opened).

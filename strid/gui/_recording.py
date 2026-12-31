@@ -6,6 +6,7 @@ This module does not depend on Qt.
 from collections import OrderedDict
 import hashlib
 import numpy as np
+import strid
 from ._preprocess import Step, process
 
 __all__ = ["Channel", "Recording", "check_data"]
@@ -79,7 +80,7 @@ def find_checksum(data):
     return digest.hexdigest()[:16]
 
 
-def check_data(data, names=None, time=None):
+def check_data(data, names=None, time=None, spikes=None):
     """Find problems in measured data
 
     Arguments
@@ -90,12 +91,15 @@ def check_data(data, names=None, time=None):
         Names of the channels
     time : Optional[1darray]
         Time of each sample, to check for uneven sampling
+    spikes : Optional[list[int]]
+        Rows to look for spikes in, all by default. The force from a hammer
+        can look like spikes.
 
     Returns
     -------
     list[str]
-        Warnings about missing values, uneven sampling, clipping and dead
-        channels. It is empty if nothing was found.
+        Warnings about missing values, uneven sampling, clipping, dead
+        channels and spikes. It is empty if nothing was found.
     """
     data = np.asarray(data, dtype=float)
     if names is None:
@@ -143,6 +147,17 @@ def check_data(data, names=None, time=None):
             "Clipping: {0} {1} at the largest or smallest value for many "
             "samples.".format(join(clipped),
                               "is" if len(clipped) == 1 else "are"))
+    rows = [i for i in (range(len(data)) if spikes is None else spikes)
+            if not missing[i].any()]
+    if rows and data.shape[1] >= 100:
+        count = strid.find_spikes(data[rows]).sum(axis=1)
+        if count.any():
+            warnings.append(
+                "Spikes: {0} far from the samples around, in {1}. Use the "
+                "preprocessing step Remove spikes.".format(
+                    "1 sample is" if count.sum() == 1
+                    else "{0} samples are".format(count.sum()), join([
+                        i for i, number in zip(rows, count) if number])))
     return warnings
 
 
@@ -199,6 +214,7 @@ class Recording(object):
         self.embed = True  # Keep the data in the project file
         self.warnings = []  # From when the file was read, e.g. the sampling
         self._checksum = None
+        self._checked = None  # What was checked, and the warnings
 
     def __repr__(self):
         return "Recording({0!r}, {1} channels, {2} samples, {3:g} Hz)".format(
@@ -323,8 +339,20 @@ class Recording(object):
         return self.select(self.find_indices("input"))
 
     def check(self):
-        """Warnings about the raw data, see `check_data`"""
-        return self.warnings + check_data(self.data, self.names)
+        """Warnings about the raw data, see `check_data`
+
+        There is none about spikes when a step removes them.
+        """
+        removed = any(step.kind == "remove_spikes" and step.enabled
+                      for step in self.steps)
+        rows = [] if removed else [
+            i for i, channel in enumerate(self.channels)
+            if channel.kind != "input" and channel.enabled]
+        state = id(self.data), self.names, rows
+        if self._checked is None or self._checked[0] != state:
+            self._checked = state, check_data(
+                self.data, self.names, spikes=rows)
+        return self.warnings + self._checked[1]
 
     # The project file
 

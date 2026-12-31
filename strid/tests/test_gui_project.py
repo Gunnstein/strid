@@ -156,11 +156,12 @@ class TestPreprocess(unittest.TestCase):
         np.testing.assert_allclose(out[0, 5:-5], y[0, 5:-5], atol=1e-2)
 
     def test_code_gives_the_same(self):
-        steps = [Step("detrend"), Step("filter", type="bandpass", low=1.,
-                                       high=20.),
+        steps = [Step("detrend"), Step("remove_spikes", limit=2.5),
+                 Step("filter", type="bandpass", low=1., high=20.),
                  Step("decimate", factor=2), Step("cut", start=1.)]
         expected, fs_expected = process(self.y, self.fs, steps)
         variables = {"y": self.y.copy(), "fs": self.fs, "np": np,
+                     "strid": strid,
                      "scipy": scipy}
         fs = self.fs
         for step in steps:
@@ -184,6 +185,39 @@ class TestStepNumber(unittest.TestCase):
         # Its number in the list, also when others are switched off
         with self.assertRaisesRegex(ValueError, r"^Step 2 \(Lowpass \?"):
             project.recordings["a"].process()
+
+
+class TestSpikes(unittest.TestCase):
+    def test_warning_and_step(self):
+        """One spike hides the modes, and the step brings them back"""
+        y, fs, f_true = simulate(200.)
+        y[1, 2000] = 1e6
+        project = Project()
+        recording = project.add_recording("a", y, fs)
+        self.assertIn("Spikes: 1 sample is far from the samples around, in "
+                      "ch2.", " ".join(recording.check()))
+        project.add_identification("x", "a", method="plscf-psd",
+                                   orders=range(5, 16))
+
+        def find_errors():
+            project.unpick_all("x")
+            project.run("x")
+            for f in f_true:
+                try:
+                    project.pick("x", order=15, f=f)
+                except ProjectError:  # The pole is picked already
+                    return np.inf
+            return max(abs(f/m.f - 1) for f, m in zip(
+                f_true, project.identifications["x"].picked))
+        self.assertGreater(find_errors(), .1)
+        project.add_step("a", "remove_spikes")
+        self.assertEqual(recording.check(), [])
+        self.assertLess(find_errors(), .02)
+        project.set_step("a", 0, enabled=False)
+        self.assertEqual(len(recording.check()), 1)
+        # The force from a hammer
+        project.set_channel("a", "ch2", kind="input")
+        self.assertEqual(recording.check(), [])
 
 
 class TestReaders(unittest.TestCase):

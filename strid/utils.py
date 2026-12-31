@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import numpy as np
 import scipy.fft
+import scipy.ndimage
 import scipy.signal
 
 
@@ -10,7 +11,8 @@ __all__ = ["find_rayleigh_damping_coeffs", "get_frequency_vector",
            "mean_phase", "mean_phase_deviation", "find_psd_matrix",
            "find_positive_psd_matrix", "find_frf_matrix",
            "accelerance2receptance", "receptance2accelerance", "Mode",
-           "find_mac_matrix", "normalize_mode_shape", "find_free_decay"]
+           "find_mac_matrix", "normalize_mode_shape", "find_free_decay",
+           "find_spikes", "remove_spikes"]
 
 
 def find_rayleigh_damping_coeffs(w, damping_ratios):
@@ -412,6 +414,105 @@ def find_free_decay(y, fs, band=None, limit=.1):
     slope, start = np.polyfit(t[part], np.log(envelope[part]), 1, w=weight)
     wn = np.sqrt(wd**2 + slope**2)
     return w2f(wn), -slope/wn, envelope, np.exp(start + slope*t)
+
+
+def find_spikes(y, limit=10., width=2):
+    """Find spikes in measurements, e.g. from a loose cable
+
+    A spike is a sample far from the median of the samples closest to it,
+    compared with how much the samples around it vary. The start of a free
+    decay is not a spike, since the samples after it are also large. The
+    force from a hammer can look like a spike.
+
+    Arguments
+    ---------
+    y : 2darray
+        Data where each row is a channel
+    limit : float, optional
+        How many times larger than the variation around it a spike is. The
+        variation is what 80 % of about 50 samples around it are below.
+    width : int, optional
+        The largest number of samples in a spike
+
+    Returns
+    -------
+    2darray[bool]
+        True where there is a spike, with the same shape as `y`
+    """
+    y = np.asarray(y, dtype=float)
+    if y.ndim != 2:
+        raise ValueError("The data must be a matrix with a row per channel")
+    if width != int(width) or width < 1:
+        raise ValueError("The width must be a whole number, 1 or larger")
+    if not limit > 0.:
+        raise ValueError("The limit must be larger than 0")
+    if not np.isfinite(y).all():
+        raise ValueError("The data has missing values")
+    if y.shape[1] < 4*(int(width) + 1):
+        raise ValueError("The data is too short")
+    spikes = np.zeros(y.shape, dtype=bool)
+    for row, found in zip(y, spikes):
+        # A very large spike can hide others, so look again without it
+        for _ in range(10):
+            new = _find_largest_spikes(
+                _replace_by_lines(row, found), limit, int(width) + 1) & ~found
+            if not new.any():
+                break
+            found |= new
+    return spikes
+
+
+def _find_largest_spikes(row, limit, gap):
+    """The spikes of one channel, see `find_spikes`"""
+    deviation = np.abs(row - scipy.ndimage.median_filter(
+        row, size=2*gap - 1, mode="mirror"))
+    found = np.zeros(row.size, dtype=bool)
+    index = np.arange(row.size)
+    # A spike is rare. Few samples are left for the slower comparison.
+    for i in np.flatnonzero(deviation > 5.*deviation.std()):
+        # Not the samples which are compared with the spike itself
+        j = np.concatenate([index[max(i - 2*gap - 25, 0):max(i - 2*gap, 0)],
+                            index[i+2*gap+1:i+2*gap+26]])
+        j = j[(j >= gap) & (j < row.size - gap)]
+        # The median follows a smooth signal except at its peaks, so the
+        # variation is also found from a line between two samples
+        bend = np.abs(row[j] - .5*(row[j-gap] + row[j+gap]))
+        found[i] = (j.size > 0 and deviation[i] > limit*np.quantile(
+            np.maximum(deviation[j], bend), .8))
+    return found
+
+
+def _replace_by_lines(row, found):
+    """Straight lines between the samples beside those which are found"""
+    if not found.any() or found.all():
+        return row
+    row = row.copy()
+    index = np.arange(row.size)
+    row[found] = np.interp(index[found], index[~found], row[~found])
+    return row
+
+
+def remove_spikes(y, limit=10., width=2):
+    """Replace spikes by straight lines between the samples beside them
+
+    Use it before a filter or a decimation, which spread a spike to the
+    samples around it.
+
+    Arguments
+    ---------
+    y : 2darray
+        Data where each row is a channel, it is not changed
+    limit, width : float, int
+        See `find_spikes`
+
+    Returns
+    -------
+    2darray
+        The data without the spikes
+    """
+    spikes = find_spikes(y, limit, width)
+    return np.array([_replace_by_lines(row, found) for row, found in zip(
+        np.asarray(y, dtype=float), spikes)]).reshape(spikes.shape)
 
 
 def find_psd_matrix(x, y, **kwargs):
