@@ -722,7 +722,8 @@ def draw_tracking(figure, tracking, quantity="Frequency"):
     plot.home = (axes.get_xlim(), axes.get_ylim())
     plot.table = tracking.table
 
-    def describe(px, py):
+    def find(px, py):
+        """Mode, number of the identification and the point at a position"""
         low, high = axes.get_ylim()
         best = None
         for mode, cx, cy in plot.curves:
@@ -735,12 +736,19 @@ def draw_tracking(figure, tracking, quantity="Frequency"):
         if best is None or best[0] > .08:
             return None
         _, mode, bx, by = best
-        column = int(bx)
+        return mode, int(bx), (bx, by)
+
+    def describe(px, py):
+        found = find(px, py)
+        if found is None:
+            return None
+        mode, column, point = found
         row = tracking.modes.index(mode)
         return "{0}, {1}\nf = {2:.4f} Hz\nξ = {3:.3f} %".format(
             mode, tracking.names[column], tracking.f[row, column],
-            100*tracking.xi[row, column]), (bx, by)
+            100*tracking.xi[row, column]), point
     plot.describe = describe
+    plot.find = find
     return plot
 
 

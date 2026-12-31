@@ -215,6 +215,9 @@ The panel **Mode shapes** shows one picked mode:
   and rotated to be as real as possible, or a chosen channel is 1.
 - The table has amplitude, phase, real and imaginary part of each
   channel, and can be saved as CSV.
+- Hold the mouse over a point or a bar of the figure to see its channel.
+  A click on it, or on a row of the table, marks the sensor of the channel
+  in the 3D view.
 
 To the right, the mode shape is **animated in 3D**. Drag to turn, drag
 with the right button to move, scroll to zoom. The amplitude and the
@@ -292,7 +295,9 @@ The panel **Tracking** follows the modes with the same names through the
 identifications, in the order of the project. It shows the frequency, its
 change from the first identification, the damping ratio, or the MAC with
 the first mode shape. The table gives the mean and the spread of each
-mode, and *Values* saves every mode of every identification as CSV.
+mode, and *Values* saves every mode of every identification as CSV. Hold
+the mouse over a point to see its mode and identification, and click on
+it to select the mode in the table.
 
 ![The modes of six recordings](images/tracking.png)
 

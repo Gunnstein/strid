@@ -35,6 +35,8 @@ class ModelView(QWidget):
     amplitude : float
         Factor on the displacements
     show_sensors, show_undeformed, show_names : bool
+    marked : Optional[str]
+        Name of a sensor which is drawn darker, and always with its name
     """
     played = Signal(bool)
 
@@ -45,6 +47,7 @@ class ModelView(QWidget):
         self.phase, self.amplitude = 0., 1.
         self.show_sensors = self.show_undeformed = True
         self.show_names = True
+        self.marked = None  # Name of a sensor to draw in another colour
         self.labels = "Identified", "Reference"  # With two mode shapes
         self.azimuth, self.elevation = VIEWS["Isometric"]
         self.zoom, self.pan = 1., np.zeros(2)
@@ -225,7 +228,11 @@ class ModelView(QWidget):
         font.setPointSizeF(max(font.pointSizeF() - 1.5, 6.))
         painter.setFont(font)
         length = 26.
-        for index, direction, name in scene.sensors:
+        # The marked sensor is drawn last, above the others
+        sensors = sorted(scene.sensors, key=lambda x: x[2] == self.marked)
+        for index, direction, name in sensors:
+            is_marked = name == self.marked
+            color = QColor(INK if is_marked else ACCENT)
             tip, _ = project_points(direction[None], self.azimuth,
                                     self.elevation)
             tip = tip[0]*[1., -1.]
@@ -234,7 +241,7 @@ class ModelView(QWidget):
             tip = tip/(norm or 1.)*length
             start = xy[index]
             end = start + tip
-            painter.setPen(QPen(color, 2.))
+            painter.setPen(QPen(color, 3.2 if is_marked else 2.))
             painter.drawLine(QPointF(*start), QPointF(*end))
             size = np.linalg.norm(tip)
             if size > 4:
@@ -245,7 +252,7 @@ class ModelView(QWidget):
                 painter.drawPolygon(QPolygonF([
                     QPointF(*end), QPointF(*(end - 7*along + 3.5*across)),
                     QPointF(*(end - 7*along - 3.5*across))]))
-            if self.show_names:
+            if self.show_names or is_marked:
                 painter.setPen(color)
                 painter.drawText(QPointF(*(end + [4., -3.])), name)
 

@@ -70,6 +70,8 @@ class TrackingPanel(FigurePanel):
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
@@ -140,6 +142,15 @@ class TrackingPanel(FigurePanel):
                                           | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(i, column, item)
         self.redraw()
+
+    def on_click(self, event):
+        # A click on a point selects its mode in the table
+        find = getattr(self.plot, "find", None)
+        if find is None or event.xdata is None:
+            return
+        found = find(event.xdata, event.ydata)
+        if found is not None:
+            self.table.selectRow(self.tracking.modes.index(found[0]))
 
     def draw(self):
         if self.tracking is None:

@@ -3,9 +3,11 @@
 import json
 import numpy as np
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QHeaderView, QLabel, QMenu, QSlider, QSplitter,
-    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+    QAbstractItemView, QCheckBox, QComboBox, QHeaderView, QLabel, QMenu,
+    QSlider, QSplitter, QTableWidget, QTableWidgetItem, QToolButton,
+    QToolTip, QVBoxLayout, QWidget)
 from . import _figures
 from ._code import Code, format_call, format_path
 from ._files import save_file
@@ -213,6 +215,63 @@ class ModesPanel(FigurePanel):
         splitter.addWidget(right)
         splitter.setSizes([560, 640])
         self.layout().addWidget(splitter, 1)
+        self.table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.itemSelectionChanged.connect(self._on_selection)
+        self.canvas.mpl_connect("motion_notify_event", self._on_motion_over)
+        self.canvas.mpl_connect("button_press_event", self._on_press_over)
+
+    # The mouse in the complexity plot
+
+    def find_component(self, event):
+        """Number of the channel under the mouse, or None"""
+        if self.plot is None or self.plot.table is None or (
+                event.inaxes is None or len(self.figure.axes) < 2):
+            return None
+        rows = self.plot.table[1]
+        polar, bars = self.figure.axes[:2]
+        if event.inaxes is bars:
+            index = int(round(event.xdata))
+            return index if 0 <= index < len(rows) else None
+        if event.inaxes is not polar or not rows:
+            return None
+        # The closest end of a line, within reach of the mouse
+        points = polar.transData.transform(
+            [(np.radians(row[2]), row[1]) for row in rows])
+        distances = np.hypot(points[:, 0] - event.x, points[:, 1] - event.y)
+        index = int(np.argmin(distances))
+        return index if distances[index] < 12*self.figure.dpi/100 else None
+
+    def describe_component(self, index):
+        name, amplitude, phase = self.plot.table[1][index][:3]
+        return "{0}: amplitude {1:.4f}, phase {2:.1f}°".format(
+            name, amplitude, phase)
+
+    def _on_motion_over(self, event):
+        index = self.find_component(event)
+        if index is None:
+            QToolTip.hideText()
+        else:
+            QToolTip.showText(QCursor.pos(), self.describe_component(index),
+                              self.canvas)
+
+    def _on_press_over(self, event):
+        # A click on a component selects its channel in the table
+        index = self.find_component(event)
+        if index is not None and event.button == 1:
+            self.table.selectRow(index)
+
+    def _on_selection(self):
+        """Mark the sensor of the selected channel in the 3D view"""
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        name = None
+        if len(rows) == 1 and self.table.item(min(rows), 0) is not None:
+            name = self.table.item(min(rows), 0).text()
+        if name != self.view.marked:
+            self.view.marked = name
+            self.view.update()
 
     @staticmethod
     def _make_row(layout):
@@ -381,6 +440,7 @@ class ModesPanel(FigurePanel):
 
     def draw(self):
         item, picked = self._find()
+        rows = {index.row() for index in self.table.selectedIndexes()}
         self.table.setRowCount(0)
         self.summary.setText("")
         if picked is None:
@@ -408,6 +468,8 @@ class ModesPanel(FigurePanel):
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                       | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(i, j + 1, cell)
+        if len(rows) == 1 and min(rows) < self.table.rowCount():
+            self.table.selectRow(min(rows))  # The same channel as before
         return plot
 
     # Actions

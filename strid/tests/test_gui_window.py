@@ -383,6 +383,29 @@ class TestModeShapes(WindowTestCase):
         self.assertIsNotNone(panel.view.scene.deformation)
         self.assertEqual([s[2] for s in panel.view.scene.sensors],
                          ["ch1", "ch2", "ch3", "ch4", "ch5"])
+        # The mouse in the complexity plot, and the sensor in the 3D view
+        panel.canvas.draw()
+        self.process()
+        canvas, ratio = panel.canvas, panel.canvas.devicePixelRatioF()
+        shape = self.project.find_shape("ssi", "Mode 2")[0]
+        polar, bars = panel.figure.axes[:2]
+        for axes, position, row in (
+                (bars, (3, 0.), 3),
+                (polar, (np.angle(shape[1]), abs(shape[1])), 1)):
+            px, py = axes.transData.transform(position)
+            point = QPoint(int(round(px/ratio)),
+                           int(round(canvas.height() - py/ratio)))
+            QTest.mouseMove(canvas, point)
+            QTest.mouseClick(canvas, Qt.MouseButton.LeftButton,
+                             Qt.KeyboardModifier.NoModifier, point)
+            self.process()
+            self.assertEqual(panel.table.currentRow(), row)
+            self.assertEqual(panel.view.marked, "ch{0}".format(row + 1))
+        self.assertEqual(
+            panel.describe_component(1),
+            "ch2: amplitude {0:.4f}, phase {1:.1f}°".format(
+                abs(shape[1]), np.degrees(np.angle(shape[1]))))
+        panel.view.grab()
         # Turn it with the mouse, and animate
         view = panel.view
         azimuth = view.azimuth
@@ -404,7 +427,9 @@ class TestModeShapes(WindowTestCase):
         from PIL import Image
         with Image.open(path) as image:
             self.assertEqual(image.n_frames, 8)
-            self.assertEqual(image.size, (view.width(), view.height()))
+            # In the pixels of the screen, which may be scaled
+            size = view.grab().size()
+            self.assertEqual(image.size, (size.width(), size.height()))
         # A pickle is only opened after a warning
         import pickle
         path = os.path.join(self.folder.name, "model.pkl")
@@ -566,6 +591,9 @@ class TestTracking(WindowTestCase):
             (1, panel.tracking.f[1, 1]))
         text, _ = panel.plot.describe(1.02, panel.tracking.f[1, 1])
         self.assertTrue(text.startswith("Mode 2, ssi, second\nf = "))
+        # A click on the point selects the mode in the table
+        self.click(panel, 1, panel.tracking.f[1, 1])
+        self.assertEqual(panel.table.currentRow(), 1)
         for quantity in ("Change of frequency", "Damping ratio", "MAC"):
             panel.quantity.setCurrentText(quantity)
             self.process()
