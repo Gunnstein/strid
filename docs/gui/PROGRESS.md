@@ -13,12 +13,16 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Tests without a screen (`strid/tests/test_gui_*.py`), also with real mouse
   events, and a check without the optional packages.
 
+- All five identification methods, each tested against a plain script.
+- Core: `find_mac_matrix`, `normalize_mode_shape`, `save_modes` and
+  `load_modes` (JSON and CSV), `SpatialModel.save` and `SpatialModel.load`
+  (JSON).
+- Mode shapes: complexity plot, table, scaling, spatial model from a JSON
+  file, a pickle (after a warning) or a console variable, animation in 3D
+  with the sensors, GIF.
+
 ## Next
 
-1. Import dialog details, quality warnings and preprocessing views.
-2. All identification methods (data driven, combined, pLSCF from FRF and PSD).
-3. Mode shapes: complexity plot, MPC and MPD, normalisation, spatial model
-   and animation in 3D.
 4. Comparison with modes from another source, modes file format.
 5. Recovery, settings, report, exports (CSV, figures, GIF, session script).
 6. Verification against the shear frame and the Hell bridge data.

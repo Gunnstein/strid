@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""View of a mesh and a mode shape in 3D, drawn by Qt itself"""
+import numpy as np
+from PySide6.QtCore import QPointF, QTimer, Qt, Signal
+from PySide6.QtGui import (
+    QColor, QFont, QImage, QPainter, QPen, QPolygonF)
+from PySide6.QtWidgets import QWidget
+from ._figures import ACCENT, INK, TEXT
+from ._scene import project_points
+
+VIEWS = {"Isometric": (-60., 25.), "From the front (xz)": (-90., 0.),
+         "From the side (yz)": (0., 0.), "From above (xy)": (-90., 90.)}
+FRAMES = 40  # Of one period of the animation
+INTERVAL = 40  # Milliseconds between the frames
+
+
+class ModelView(QWidget):
+    """Draws a Scene, which is turned and zoomed with the mouse
+
+    * Drag with the left button to turn the model.
+    * Drag with the right button to move it.
+    * Scroll to zoom, double click to see everything.
+
+    Signals
+    -------
+    played(bool)
+        The animation was started or stopped
+
+    Attributes
+    ----------
+    scene : Scene or None
+    phase : float
+        Phase angle of the vibration which is shown (radians)
+    amplitude : float
+        Factor on the displacements
+    show_sensors, show_undeformed, show_names : bool
+    """
+    played = Signal(bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.scene = None
+        self.message = ""
+        self.phase, self.amplitude = 0., 1.
+        self.show_sensors = self.show_undeformed = True
+        self.show_names = True
+        self.azimuth, self.elevation = VIEWS["Isometric"]
+        self.zoom, self.pan = 1., np.zeros(2)
+        self._press = None
+        self._timer = QTimer(self, interval=INTERVAL)
+        self._timer.timeout.connect(self._advance)
+        self.setMinimumSize(200, 200)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setToolTip(
+            "Drag with the left button to turn the model, and with the "
+            "right button to move it. Scroll to zoom, double click to see "
+            "everything.")
+
+    # Content
+
+    def set_scene(self, scene, message=""):
+        """Show a scene, or a message if it is None"""
+        self.scene, self.message = scene, message
+        if scene is None or scene.deformation is None:
+            self.pause()
+        self.update()
+
+    def set_view(self, name):
+        self.azimuth, self.elevation = VIEWS[name]
+        self.zoom, self.pan = 1., np.zeros(2)
+        self.update()
+
+    def set_amplitude(self, amplitude):
+        self.amplitude = float(amplitude)
+        self.update()
+
+    # Animation
+
+    @property
+    def is_playing(self):
+        return self._timer.isActive()
+
+    def play(self):
+        if self.scene is not None and self.scene.deformation is not None \
+                and not self.is_playing:
+            self._timer.start()
+            self.played.emit(True)
+
+    def pause(self):
+        if self.is_playing:
+            self._timer.stop()
+            self.played.emit(False)
+
+    def _advance(self):
+        self.phase = (self.phase + 2*np.pi/FRAMES) % (2*np.pi)
+        if self.isVisible():
+            self.update()
+
+    def hideEvent(self, event):
+        self.pause()
+        super().hideEvent(event)
+
+    def render_frames(self, count=FRAMES):
+        """Pictures of one period of the vibration, as QImage"""
+        phase, frames = self.phase, []
+        for i in range(count):
+            self.phase = 2*np.pi*i/count
+            frames.append(self.grab().toImage())
+        self.phase = phase
+        self.update()
+        return frames
+
+    def save_animation(self, path, count=FRAMES):
+        """Save one period of the vibration as a GIF which repeats"""
+        from PIL import Image
+        images = []
+        for frame in self.render_frames(count):
+            frame = frame.convertToFormat(QImage.Format.Format_RGBA8888)
+            image = Image.frombuffer(
+                "RGBA", (frame.width(), frame.height()),
+                bytes(frame.constBits()), "raw", "RGBA",
+                frame.bytesPerLine(), 1)
+            images.append(image.convert("RGB").convert(
+                "P", palette=Image.Palette.ADAPTIVE))
+        images[0].save(path, save_all=True, append_images=images[1:],
+                       duration=INTERVAL, loop=0)
+
+    def save_picture(self, path):
+        self.grab().save(path)
+
+    # Drawing
+
+    def _to_screen(self, points):
+        """Positions in the widget, and the depth, of points in 3D"""
+        scene = self.scene
+        xy, depth = project_points(points - scene.center, self.azimuth,
+                                   self.elevation)
+        scale = self.zoom*.82*min(self.width(), self.height())/scene.size
+        middle = np.array([self.width()/2, self.height()/2]) + self.pan
+        return middle + scale*xy*[1., -1.], depth
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), QColor("white"))
+        scene = self.scene
+        if scene is None or len(scene.points) == 0:
+            painter.setPen(QColor("#777777"))
+            painter.drawText(self.rect().adjusted(20, 20, -20, -20),
+                             Qt.AlignmentFlag.AlignCenter
+                             | Qt.TextFlag.TextWordWrap, self.message)
+            painter.end()
+            return
+        deformed = scene.deformation is not None
+        base, _ = self._to_screen(scene.points)
+        moved, depth = self._to_screen(
+            scene.find_points(self.phase, self.amplitude))
+        if deformed and self.show_undeformed:
+            self._draw_lines(painter, base, QPen(QColor("#c4c4c4"), 1.))
+        fill = QColor(ACCENT)
+        fill.setAlpha(34)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(fill)
+        for face in sorted(scene.faces,
+                           key=lambda face: depth[list(face)].mean()):
+            painter.drawPolygon(QPolygonF(
+                [QPointF(*moved[i]) for i in face]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        self._draw_lines(painter, moved, QPen(QColor(INK), 1.6))
+        if len(scene.lines) == 0 or len(scene.points) <= 400:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(INK))
+            radius = 2.2 if len(scene.lines) else 3.5
+            for x, y in moved:
+                painter.drawEllipse(QPointF(x, y), radius, radius)
+        if self.show_sensors:
+            self._draw_sensors(painter, moved)
+        self._draw_axes(painter)
+        painter.end()
+
+    def _draw_lines(self, painter, xy, pen):
+        painter.setPen(pen)
+        for i, j in self.scene.lines:
+            painter.drawLine(QPointF(*xy[i]), QPointF(*xy[j]))
+
+    def _draw_sensors(self, painter, xy):
+        scene = self.scene
+        color = QColor(ACCENT)
+        font = QFont(self.font())
+        font.setPointSizeF(max(font.pointSizeF() - 1.5, 6.))
+        painter.setFont(font)
+        length = 26.
+        for index, direction, name in scene.sensors:
+            tip, _ = project_points(direction[None], self.azimuth,
+                                    self.elevation)
+            tip = tip[0]*[1., -1.]
+            norm = np.linalg.norm(direction)
+            # Shorter when the sensor points towards the viewer
+            tip = tip/(norm or 1.)*length
+            start = xy[index]
+            end = start + tip
+            painter.setPen(QPen(color, 2.))
+            painter.drawLine(QPointF(*start), QPointF(*end))
+            size = np.linalg.norm(tip)
+            if size > 4:
+                along = tip/size
+                across = np.array([-along[1], along[0]])
+                painter.setBrush(color)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawPolygon(QPolygonF([
+                    QPointF(*end), QPointF(*(end - 7*along + 3.5*across)),
+                    QPointF(*(end - 7*along - 3.5*across))]))
+            if self.show_names:
+                painter.setPen(color)
+                painter.drawText(QPointF(*(end + [4., -3.])), name)
+
+    def _draw_axes(self, painter):
+        """The directions of x, y and z, in the lower left corner"""
+        origin = np.array([34., self.height() - 34.])
+        font = QFont(self.font())
+        font.setPointSizeF(max(font.pointSizeF() - 1., 6.))
+        painter.setFont(font)
+        xy, _ = project_points(np.eye(3), self.azimuth, self.elevation)
+        for name, direction in zip("xyz", xy):
+            end = origin + 22*direction*[1., -1.]
+            painter.setPen(QPen(QColor(TEXT), 1.2))
+            painter.drawLine(QPointF(*origin), QPointF(*end))
+            painter.drawText(QPointF(*(end + 5*direction*[1., -1.]
+                                       + [-3., 4.])), name)
+
+    # Mouse
+
+    def mousePressEvent(self, event):
+        position = event.position()
+        self._press = (event.button(), position.x(), position.y(),
+                       self.azimuth, self.elevation, self.pan.copy())
+
+    def mouseMoveEvent(self, event):
+        if self._press is None:
+            return
+        button, x, y, azimuth, elevation, pan = self._press
+        dx, dy = event.position().x() - x, event.position().y() - y
+        if button == Qt.MouseButton.LeftButton:
+            self.azimuth = azimuth - .5*dx
+            self.elevation = float(np.clip(elevation + .5*dy, -90., 90.))
+        else:
+            self.pan = pan + [dx, dy]
+        self.update()
+
+    def mouseReleaseEvent(self, event):
+        self._press = None
+
+    def mouseDoubleClickEvent(self, event):
+        self.zoom, self.pan = 1., np.zeros(2)
+        self.update()
+
+    def wheelEvent(self, event):
+        steps = event.angleDelta().y()/120.
+        factor = 1.2**steps
+        # Zoom at the mouse
+        position = np.array([event.position().x(), event.position().y()])
+        middle = np.array([self.width()/2, self.height()/2])
+        self.pan = (self.pan + middle - position)*factor + position - middle
+        self.zoom *= factor
+        self.update()

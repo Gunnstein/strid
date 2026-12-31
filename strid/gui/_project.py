@@ -27,7 +27,7 @@ import zipfile
 import numpy as np
 import strid
 from ._identify import Identification
-from ._preprocess import Step, STEPS
+from ._preprocess import Step
 from ._readers import read_file
 from ._recording import Channel, Recording
 
@@ -36,6 +36,7 @@ __all__ = ["Project", "ProjectError", "FORMAT", "VERSION"]
 FORMAT = "strid-project"
 VERSION = 1
 MAX_HISTORY = 200
+NORMALIZATIONS = ("max", "unit", "real", "dof")
 logger = logging.getLogger("strid.gui")
 
 
@@ -60,6 +61,13 @@ class Project(object):
     ----------
     recordings : dict[str, Recording]
     identifications : dict[str, Identification]
+    spatial_model : strid.spatial.SpatialModel or None
+        Geometry to show the mode shapes on, see `set_spatial_model`
+    sensor_channels : list[str] or None
+        Name of the channel of each sensor of the spatial model. The
+        sensors are the outputs, in order, if it is None.
+    normalization : dict
+        How the mode shapes are scaled, see `set_normalization`
     path : str or None
         The file of the project
     warnings : list[str]
@@ -68,8 +76,12 @@ class Project(object):
     def __init__(self):
         self.recordings = OrderedDict()
         self.identifications = OrderedDict()
+        self.spatial_model = None
+        self.sensor_channels = None
+        self.normalization = {"method": "max", "channel": None}
         self.path = None
         self.warnings = []
+        self._spatial = None, None  # The model and its description
         self._labels = []  # What was done since the last call to `record`
         self._history, self._position = [], -1
         self._saved = None
@@ -494,6 +506,182 @@ class Project(object):
         picked.name = str(new_name)
         self._labels.append("Rename {0} to {1}".format(mode_name, new_name))
 
+    # Mode shapes and the spatial model
+
+    def set_normalization(self, method="max", channel=None):
+        """Choose how the mode shapes are scaled in tables and figures
+
+        Arguments
+        ---------
+        method : str
+            "max" (the largest component is 1), "unit" (the length is 1),
+            "real" (the length is 1, and the shape is rotated to be as real
+            as possible) or "dof" (the component of `channel` is 1), see
+            `strid.normalize_mode_shape`.
+        channel : Optional[str]
+            Name of the channel for the method "dof"
+        """
+        if method not in NORMALIZATIONS:
+            raise ProjectError("The normalisation is one of {0}".format(
+                ", ".join(map(repr, NORMALIZATIONS))))
+        if method == "dof" and channel is None:
+            raise ProjectError("Give the name of the channel which is 1")
+        self.normalization = {
+            "method": method,
+            "channel": None if method != "dof" else str(channel)}
+        self._labels.append("Change the normalisation of the mode shapes")
+
+    def find_shape(self, name, mode_name):
+        """The scaled mode shape of a picked mode
+
+        Arguments
+        ---------
+        name, mode_name : str
+            Names of the identification and the mode
+
+        Returns
+        -------
+        shape : 1darray
+            Mode shape, scaled as chosen by `set_normalization`
+        channels : list[str]
+            Name of the channel of each component
+        """
+        item = self._get_identification(name)
+        picked = item.find_mode(mode_name)
+        channels = list(item.result.channels) if item.result else []
+        if len(channels) != len(picked.eigenvector):
+            channels = ["ch{0}".format(i+1)
+                        for i in range(len(picked.eigenvector))]
+        method, channel = (self.normalization[key]
+                           for key in ("method", "channel"))
+        dof = None
+        if method == "dof":
+            if channel not in channels:
+                raise ProjectError(
+                    "The mode shape is scaled by the channel {0!r}, which "
+                    "is not among the channels of {1}".format(
+                        channel, item.name))
+            dof = channels.index(channel)
+        try:
+            shape = strid.normalize_mode_shape(
+                picked.eigenvector, method, dof)
+        except ValueError as error:
+            raise ProjectError(str(error)) from None
+        return shape, channels
+
+    def set_spatial_model(self, model, channels=None):
+        """Use a spatial model to show the mode shapes in 3D
+
+        The model is made with `strid.spatial`, see the examples of strid.
+        It is saved in the project file.
+
+        Arguments
+        ---------
+        model : strid.spatial.SpatialModel
+        channels : Optional[list[str]]
+            Name of the channel which is measured by each sensor of the
+            model, in the order of `model.sensors`. By default the sensors
+            are the outputs of the recording, in order.
+        """
+        if not isinstance(model, strid.spatial.SpatialModel):
+            raise ProjectError(
+                "The spatial model must be a strid.spatial.SpatialModel, "
+                "not {0}".format(type(model).__name__))
+        try:
+            description = model.to_dict()
+            model.check_consistency()
+        except Exception as error:
+            raise ProjectError(
+                "The spatial model is not valid: {0}".format(error)) from None
+        if channels is not None:
+            channels = [str(x) for x in channels]
+            if len(channels) != len(model.sensors):
+                raise ProjectError(
+                    "Give the name of one channel for each of the {0} "
+                    "sensors of the model".format(len(model.sensors)))
+        self.spatial_model, self.sensor_channels = model, channels
+        self._spatial = model, description
+        self._labels.append("Set the spatial model")
+        logger.info("Spatial model with %d nodes, %d elements and %d "
+                    "sensors", len(description["nodes"]),
+                    len(description["elements"]), len(model.sensors))
+
+    def load_spatial_model(self, path, channels=None, allow_pickle=False):
+        """Read a spatial model from a file, see `set_spatial_model`
+
+        Arguments
+        ---------
+        path : str
+            A JSON file written by `strid.spatial.SpatialModel.save`, or a
+            pickle of a model.
+        channels : Optional[list[str]]
+            See `set_spatial_model`
+        allow_pickle : bool
+            A pickle can run any code when it is opened. It is only read
+            if this is True, which you should only use for files you have
+            made yourself or trust. Save the model as JSON to share it:
+            `project.spatial_model.save("model.json")`.
+        """
+        with open(path, "rb") as file:
+            start = file.read(1)
+        if start in (b"{", b"[", b" ", b"\n", b"\r", b"\xef"):
+            try:
+                model = strid.spatial.SpatialModel.load(path)
+            except strid.spatial.StridError as error:
+                raise ProjectError(str(error)) from None
+        elif not allow_pickle:
+            raise ProjectError(
+                "{0} is not a JSON file. If it is a pickle, it can run any "
+                "code when it is opened: only open it if you trust where "
+                "it comes from, by allow_pickle=True. The safe format is "
+                "JSON, written by model.save(path).".format(
+                    os.path.basename(path)))
+        else:
+            import pickle
+            logger.warning("Opening the pickle %s", path)
+            with open(path, "rb") as file:
+                model = pickle.load(file)
+        self.set_spatial_model(model, channels)
+
+    def remove_spatial_model(self):
+        self.spatial_model, self.sensor_channels = None, None
+        self._spatial = None, None
+        self._labels.append("Remove the spatial model")
+
+    def set_sensor_channels(self, channels=None):
+        """Choose the channel of each sensor of the spatial model"""
+        if self.spatial_model is None:
+            raise ProjectError("There is no spatial model")
+        self.set_spatial_model(self.spatial_model, channels)
+        self._labels[-1] = "Change the channels of the sensors"
+
+    def find_sensor_shape(self, name, mode_name):
+        """The mode shape of a picked mode at the sensors of the model
+
+        Returns
+        -------
+        1darray
+            The scaled mode shape, in the order of the sensors of the
+            spatial model. It is given to `spatial_model.U`.
+        """
+        if self.spatial_model is None:
+            raise ProjectError("There is no spatial model")
+        shape, channels = self.find_shape(name, mode_name)
+        count = len(self.spatial_model.sensors)
+        if self.sensor_channels is None:
+            if len(channels) != count:
+                raise ProjectError(
+                    "The spatial model has {0} sensors, but the modes of "
+                    "{1} have {2} channels. Choose the channel of each "
+                    "sensor.".format(count, name, len(channels)))
+            return shape
+        missing = [x for x in self.sensor_channels if x not in channels]
+        if missing:
+            raise ProjectError(
+                "The channels {0} of the sensors are not among the "
+                "channels of {1}".format(", ".join(missing), name))
+        return shape[[channels.index(x) for x in self.sensor_channels]]
+
     # The description of the project, for the file and the history
 
     def _dump(self):
@@ -507,8 +695,20 @@ class Project(object):
             ("identifications", [
                 item.to_dict(arrays, "identifications/{0}/".format(i))
                 for i, item in enumerate(self.identifications.values())]),
+            ("normalization", self.normalization),
+            ("spatial_model", self._describe_spatial_model()),
+            ("sensor_channels", self.sensor_channels),
         ])
         return json.dumps(content), arrays
+
+    def _describe_spatial_model(self):
+        # The description of a large model takes time, it is made once
+        model = self.spatial_model
+        if model is None:
+            return None
+        if self._spatial[0] is not model:
+            self._spatial = model, model.to_dict()
+        return self._spatial[1]
 
     def _load(self, text, arrays, read=None):
         content = json.loads(text)
@@ -518,6 +718,18 @@ class Project(object):
         self.identifications = OrderedDict(
             (x["name"], Identification.from_dict(x, arrays))
             for x in content["identifications"])
+        self.normalization = dict(content.get(
+            "normalization", {"method": "max", "channel": None}))
+        self.sensor_channels = content.get("sensor_channels")
+        description = content.get("spatial_model")
+        if description is None:
+            self.spatial_model, self._spatial = None, (None, None)
+        elif description != self._spatial[1]:
+            self.spatial_model = strid.spatial.SpatialModel.from_dict(
+                description)
+            self._spatial = self.spatial_model, description
+        else:
+            self.spatial_model = self._spatial[0]
 
     @staticmethod
     def _is_same(a, b):
@@ -720,6 +932,8 @@ class Project(object):
         except KeyError as error:
             raise ProjectError("The project file is incomplete, {0} is "
                                "missing".format(error)) from error
+        except strid.spatial.StridError as error:
+            raise ProjectError(str(error)) from error
         for name, checksum in checksums.items():
             if project.recordings[name].checksum != checksum:
                 project.warnings.append(

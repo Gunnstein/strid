@@ -11,6 +11,7 @@ from ._icon import make_icon
 from ._jobs import JobList
 from ._log_panel import LogPanel
 from ._menus import make_menus
+from ._modes_panel import ModesPanel
 from ._panels import FigurePanel
 from ._program_log import ProgramLog
 from ._project import Project, ProjectError
@@ -20,7 +21,8 @@ from ._tree import ProjectTree
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QWidget)
+    QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow,
+    QMessageBox, QTabWidget, QWidget)
 import logging
 import numpy as np
 import os
@@ -55,7 +57,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.setWindowTitle("strid")
         self.setWindowIcon(make_icon())
         self.resize(1400, 880)
-        self._closed = False
+        self._closed = self._shown = self._restored = False
         self._error = None  # Shown in the status bar, from the last command
         self._project_path = None  # The last one in the recent files
         self._last_project = None
@@ -65,6 +67,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.tree = ProjectTree()
         self.data = DataPanel()
         self.stabilization = StabilizationPanel()
+        self.modes = ModesPanel()
         self.data.nperseg = self.stabilization.nperseg = (
             settings["spectra"]["nperseg"])
         self.data.segment.setCurrentText(str(self.data.nperseg))
@@ -112,16 +115,19 @@ class MainWindow(ConfigActions, QMainWindow):
                        self.data.setFocus)
         self._add_dock("Stabilization", self.stabilization, right, 1100,
                        "Alt+S", self.stabilization.setFocus)
+        self._add_dock("Mode shapes", self.modes, right, 1100, "Alt+M",
+                       self.modes.setFocus)
         self._add_dock("Console", self.console, right, 1100, "Alt+X",
                        self.console.focus)
         self._add_dock("Log", self.log_panel, right, 1100, "Alt+L",
                        self.log_panel.setFocus)
         first, *others = (self.findChild(QDockWidget, name) for name in (
-            "Data", "Stabilization", "Console", "Log"))
+            "Data", "Stabilization", "Mode shapes", "Console", "Log"))
         for dock in others:
             self.tabifyDockWidget(first, dock)
         first.raise_()
-        self.setTabPosition(right, self.tabPosition(right).North)
+        self.setTabPosition(Qt.DockWidgetArea.AllDockWidgetAreas,
+                            QTabWidget.TabPosition.North)
 
     def _add_dock(self, title, widget, area, size, shortcut, focus):
         """Add a panel, and a shortcut which moves the keyboard to it"""
@@ -148,14 +154,17 @@ class MainWindow(ConfigActions, QMainWindow):
     def _connect(self):
         self.console.command_finished.connect(self._on_command_finished)
         self.console.command_failed.connect(self._on_command_failed)
-        for panel in (self.tree, self.data, self.stabilization):
+        for panel in (self.tree, self.data, self.stabilization, self.modes):
             panel.command_requested.connect(self.run_command)
-        for panel in (self.data, self.stabilization):
+        for panel in (self.data, self.stabilization, self.modes):
             panel.failed.connect(self.set_notice)
+        self.modes.variable_requested.connect(self.choose_spatial_model)
+        self.stabilization.mode_selected.connect(
+            lambda mode: self.modes.update_content(
+                self.project, self.stabilization.identification, mode))
         self.tree.recording_chosen.connect(self.show_item)
         self.tree.identification_chosen.connect(self.show_item)
-        self.tree.mode_chosen.connect(
-            lambda name, mode: self.show_item(name))
+        self.tree.mode_chosen.connect(self.show_mode)
         self.tree.identification_requested.connect(
             lambda name: self.open_identification_dialog(recording=name))
         self.tree.edit_requested.connect(
@@ -182,6 +191,28 @@ class MainWindow(ConfigActions, QMainWindow):
             raise ProjectError(
                 "There is no recording or identification named {0!r}".format(
                     name))
+
+    def show_mode(self, identification, mode):
+        """Show the shape of a picked mode"""
+        self.modes.update_content(self.project, identification, mode)
+        self.show_panel("Mode shapes")
+
+    def choose_spatial_model(self):
+        """Use a spatial model which is a variable of the console"""
+        names = [name for name, value in self.shell.user_ns.items()
+                 if isinstance(value, strid.spatial.SpatialModel)
+                 and not name.startswith("_")]
+        if not names:
+            QMessageBox.information(
+                self, "Spatial model", "There is no spatial model among "
+                "the variables of the console. Make one with strid.spatial "
+                "there, or run the script which makes it by File > Open.")
+            return
+        name, accepted = QInputDialog.getItem(
+            self, "Spatial model", "Variable of the console", names, 0,
+            False)
+        if accepted:
+            self.run_command("project.set_spatial_model({0})".format(name))
 
     # Commands
 
@@ -228,6 +259,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.tree.update_content(project, running)
         self.data.update_content(project)
         self.stabilization.update_content(project)
+        self.modes.update_content(project)
         self._update_actions()
         self._update_title()
         self._remember_project()
@@ -249,6 +281,9 @@ class MainWindow(ConfigActions, QMainWindow):
         for name in ("change", "run", "run_all", "save_modes"):
             actions[name].setEnabled(has_items)
         actions["cancel"].setEnabled(bool(self.jobs.running))
+        has_model = getattr(project, "spatial_model", None) is not None
+        for name in ("sensors", "save_model"):
+            actions[name].setEnabled(has_model)
 
     def _update_title(self):
         """The name of the file, with a mark if there are changes"""
@@ -350,7 +385,7 @@ class MainWindow(ConfigActions, QMainWindow):
             self.run_command(dialog.command)
 
     def save_figure(self):
-        for panel in (self.stabilization, self.data):
+        for panel in (self.stabilization, self.modes, self.data):
             if isinstance(panel, FigurePanel) and panel.is_shown:
                 panel.save_figure()
                 return
@@ -435,6 +470,7 @@ class MainWindow(ConfigActions, QMainWindow):
             self.log.on_error = None
             self._save_layout()
             self.jobs.cancel_all()
+            self.modes.view.pause()
             self.log_panel.stop()
             self.console.stop()
         super().closeEvent(event)

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Tree with the recordings, identifications and picked modes of a project"""
 import json
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QInputDialog, QMenu, QTreeWidget, QTreeWidgetItem
 from ._code import format_call
@@ -57,6 +57,9 @@ class ProjectTree(QTreeWidget):
     @staticmethod
     def _key(item):
         return json.dumps(item.data(0, _ROLE))
+
+    def sizeHint(self):
+        return QSize(250, 400)  # Narrow beside the other panels
 
     def focus(self):
         self.setFocus()

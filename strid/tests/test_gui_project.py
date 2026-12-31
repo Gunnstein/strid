@@ -390,6 +390,172 @@ class TestProject(unittest.TestCase):
             project.add_recording("frame", self.y, self.fs)
 
 
+def make_spatial_model(n=5):
+    """Two columns with `n` storeys, sensors in x on the left column"""
+    spatial = strid.spatial
+    left = [spatial.Node([0., 0., 3.*i]) for i in range(n+1)]
+    right = [spatial.Node([4., 0., 3.*i]) for i in range(n+1)]
+    elements = [spatial.LineElement(a, b)
+                for nodes in (left, right) for a, b in zip(nodes, nodes[1:])]
+    elements += [spatial.LineElement(a, b)
+                 for a, b in zip(left[1:], right[1:])]
+    constraints = [spatial.LinearConstraint([node.dofs[i]], [1.])
+                   for node in left + right for i in (1, 2)]
+    constraints += [spatial.LinearConstraint([nodes[0].dofs[0]], [1.])
+                    for nodes in (left, right)]
+    constraints += [spatial.LinearConstraint([a.dofs[0], b.dofs[0]],
+                                             [1., -1.])
+                    for a, b in zip(left[1:], right[1:])]
+    return spatial.SpatialModel(
+        spatial.Mesh(nodes=left + right, elements=elements),
+        [node.dofs[0] for node in left[1:]], constraints)
+
+
+class TestShapes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.y, cls.fs, cls.f_true = simulate(120.)
+
+    def setUp(self):
+        project = self.project = Project()
+        project.add_recording("frame", self.y, self.fs)
+        project.add_identification("ssi", "frame", orders=range(20, 31, 2))
+        project.run("ssi")
+        project.pick("ssi", order=30, f=self.f_true[0])
+        project.record()
+        self.mode = project.identifications["ssi"].picked[0]
+
+    def test_normalization(self):
+        project = self.project
+        shape, channels = project.find_shape("ssi", "Mode 1")
+        self.assertEqual(channels, ["ch1", "ch2", "ch3", "ch4", "ch5"])
+        np.testing.assert_allclose(shape, strid.normalize_mode_shape(
+            self.mode.eigenvector, "max"))
+        self.assertAlmostEqual(np.abs(shape).max(), 1.)
+        project.set_normalization("dof", "ch2")
+        shape, _ = project.find_shape("ssi", "Mode 1")
+        self.assertAlmostEqual(shape[1], 1.)
+        self.assertTrue(project.record())
+        project.set_normalization("real")
+        shape, _ = project.find_shape("ssi", "Mode 1")
+        self.assertAlmostEqual(np.linalg.norm(shape), 1.)
+        self.assertLess(np.abs(shape.imag).max(), .05)
+        with self.assertRaises(ProjectError):
+            project.set_normalization("other")
+        with self.assertRaises(ProjectError):
+            project.set_normalization("dof")
+        project.set_normalization("dof", "none")
+        with self.assertRaises(ProjectError):
+            project.find_shape("ssi", "Mode 1")
+
+    def test_spatial_model(self):
+        project, model = self.project, make_spatial_model()
+        with self.assertRaises(ProjectError):
+            project.find_sensor_shape("ssi", "Mode 1")
+        project.set_spatial_model(model)
+        shape = project.find_sensor_shape("ssi", "Mode 1")
+        np.testing.assert_array_equal(
+            shape, project.find_shape("ssi", "Mode 1")[0])
+        project.set_sensor_channels(["ch5", "ch4", "ch3", "ch2", "ch1"])
+        np.testing.assert_array_equal(
+            project.find_sensor_shape("ssi", "Mode 1"), shape[::-1])
+        with self.assertRaises(ProjectError):
+            project.set_sensor_channels(["ch1"])
+        project.set_sensor_channels(["a", "ch4", "ch3", "ch2", "ch1"])
+        with self.assertRaises(ProjectError):
+            project.find_sensor_shape("ssi", "Mode 1")
+        with self.assertRaises(ProjectError):
+            project.set_spatial_model("model")
+        with self.assertRaises(ProjectError):
+            project.set_spatial_model(strid.spatial.SpatialModel(
+                model.mesh, model.sensors))  # No constraints
+
+    def test_spatial_model_is_saved(self):
+        project, model = self.project, make_spatial_model()
+        project.set_spatial_model(model, ["ch1", "ch2", "ch3", "ch4", "ch5"])
+        project.set_normalization("unit")
+        self.assertTrue(project.record())
+        self.assertFalse(project.record())
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.strid")
+            project.save(path)
+            other = Project.open(path)
+        self.assertEqual(other.normalization["method"], "unit")
+        self.assertEqual(other.sensor_channels, project.sensor_channels)
+        np.testing.assert_array_equal(other.spatial_model.X0, model.X0)
+        np.testing.assert_allclose(
+            other.spatial_model.U(other.find_sensor_shape("ssi", "Mode 1")),
+            model.U(project.find_sensor_shape("ssi", "Mode 1")))
+        project.undo()
+        self.assertIsNone(project.spatial_model)
+        project.redo()
+        np.testing.assert_array_equal(project.spatial_model.X0, model.X0)
+        project.remove_spatial_model()
+        self.assertIsNone(project.spatial_model)
+
+    def test_load_spatial_model(self):
+        import pickle
+        project, model = self.project, make_spatial_model()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "model.json")
+            model.save(path)
+            project.load_spatial_model(path)
+            np.testing.assert_array_equal(project.spatial_model.X0, model.X0)
+            path = os.path.join(folder, "model.pkl")
+            with open(path, "wb") as file:
+                pickle.dump(model, file)
+            project.remove_spatial_model()
+            with self.assertRaises(ProjectError) as context:
+                project.load_spatial_model(path)
+            self.assertIn("can run any code", str(context.exception))
+            self.assertIsNone(project.spatial_model)
+            project.load_spatial_model(path, allow_pickle=True)
+            np.testing.assert_array_equal(project.spatial_model.X0, model.X0)
+
+    def test_scene(self):
+        from strid.gui._scene import Scene, project_points
+        model = make_spatial_model()
+        scene = Scene.from_model(model, ["a", "b", "c", "d", "e"])
+        self.assertEqual(scene.points.shape, (12, 3))
+        self.assertEqual(len(scene.lines), 15)
+        self.assertEqual([s[2] for s in scene.sensors], list("abcde"))
+        self.assertEqual([s[0] for s in scene.sensors], [1, 2, 3, 4, 5])
+        np.testing.assert_array_equal(scene.find_points(), model.X0)
+        self.assertAlmostEqual(scene.size, np.hypot(4., 15.))
+        shape = np.array([1., 2., 3., 4., 5.])*1j
+        scene.set_shape(shape)
+        moved = scene.find_points(-np.pi/2) - model.X0
+        self.assertAlmostEqual(np.abs(moved).max(), .1*scene.size)
+        np.testing.assert_allclose(moved[5], moved[11])  # Both columns
+        np.testing.assert_allclose(moved[:, 1:], 0., atol=1e-12)
+        np.testing.assert_allclose(scene.find_points(0.), model.X0,
+                                   atol=1e-12)
+        np.testing.assert_allclose(
+            scene.find_points(-np.pi/2, 2.) - model.X0, 2*moved)
+        # Seen along the x-axis, y is to the right and z is up
+        xy, depth = project_points([[1., 2., 3.]], 0., 0.)
+        np.testing.assert_allclose(xy, [[2., 3.]], atol=1e-12)
+        np.testing.assert_allclose(depth, [1.])
+        xy, depth = project_points([[1., 2., 3.]], 0., 90.)
+        np.testing.assert_allclose(depth, [3.])
+
+    def test_scene_from_channels(self):
+        from strid.gui._scene import Scene
+        project = self.project
+        channels = project.recordings["frame"].channels
+        self.assertIsNone(Scene.from_channels(channels))
+        for i in (1, 3):
+            project.set_channel("frame", "ch{0}".format(i+1),
+                                position=[0., 0., 3.*i],
+                                direction=[2., 0., 0.])
+        scene = Scene.from_channels(channels)
+        self.assertEqual(len(scene.points), 2)
+        scene.set_shape(np.array([9., 1., 9., -2., 9.]))
+        moved = scene.find_points() - scene.points
+        np.testing.assert_allclose(
+            moved, np.array([[.5, 0., 0.], [-1., 0., 0.]])*.1*scene.size)
+
+
 class TestMethods(unittest.TestCase):
     """Each method gives the same modes as strid in a plain script"""
     @classmethod

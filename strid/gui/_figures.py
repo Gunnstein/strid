@@ -487,3 +487,59 @@ def draw_stabilization(figure, identification, recording=None,
     axes.patch.set_visible(False)
     plot.home = (0., fs/2), axes.get_ylim()
     return plot
+
+
+def draw_complexity(figure, shape, channels, title=""):
+    """Complexity plot: the components of a mode shape in the complex plane
+
+    The components of a real mode lie on one line through the origin. The
+    bars to the right show the real and the imaginary part of each channel.
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    shape : 1darray
+        Scaled mode shape
+    channels : list[str]
+        Name of each component
+    title : str
+    """
+    figure.clear()
+    shape = np.asarray(shape, dtype=complex)
+    grid = figure.add_gridspec(1, 2, width_ratios=[1, 1.25])
+    polar = figure.add_subplot(grid[0], projection="polar")
+    angles, radii = np.angle(shape), np.abs(shape)
+    for i, (angle, radius) in enumerate(zip(angles, radii)):
+        color = COLORS[i % len(COLORS)]
+        polar.plot([angle, angle], [0., radius], color=color, lw=1.4,
+                   marker="o", markevery=[1], ms=4)
+        if len(shape) <= 16:
+            polar.annotate(
+                channels[i], (angle, radius), (3, 3),
+                textcoords="offset points", fontsize=7, color=TEXT)
+    polar.set_rlim(0., 1.1*max(radii.max(), 1e-12))
+    polar.set_rlabel_position(22.5)
+    polar.tick_params(colors=TEXT, labelsize=7)
+    polar.grid(True, color=GRID, lw=.6)
+    polar.spines["polar"].set_color("#888888")
+    set_title(polar, title)
+
+    axes = figure.add_subplot(grid[1])
+    style_axes(axes)
+    x = np.arange(len(shape))
+    axes.bar(x - .2, shape.real, .4, color=INK, label="Real part")
+    axes.bar(x + .2, shape.imag, .4, color=ACCENT, label="Imaginary part")
+    axes.axhline(0., color="#888888", lw=.8)
+    if len(shape) <= 30:
+        axes.set_xticks(x)
+        axes.set_xticklabels(channels, rotation=90 if len(shape) > 8 else 0)
+    axes.set_xlabel("Channel")
+    axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=2,
+                frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK)
+    plot = Plot()
+    plot.table = (["Channel", "Amplitude", "Phase [deg]", "Real",
+                   "Imaginary"],
+                  [(name, abs(value), np.degrees(np.angle(value)),
+                    value.real, value.imag)
+                   for name, value in zip(channels, shape)])
+    return plot

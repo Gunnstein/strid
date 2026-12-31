@@ -103,6 +103,28 @@ def make_menus(window):
     add(menu, "cancel", "Canc&el", "Stop the work in the background",
         lambda: window.jobs.cancel_all(wait=False))
 
+    menu = window.menuBar().addMenu("&Mode shapes")
+    add(menu, "load_model", "&Load spatial model...",
+        "Read the geometry to show the mode shapes on, from a JSON file "
+        "written by strid.spatial.SpatialModel.save",
+        window.modes.load_spatial_model, icon="view_3d")
+    add(menu, "use_model", "&Use spatial model from the console...",
+        "Use a strid.spatial.SpatialModel which is a variable of the "
+        "console", window.choose_spatial_model)
+    add(menu, "sensors", "&Channels of the sensors...",
+        "Choose the channel which each sensor of the spatial model "
+        "measures", window.modes.open_sensor_dialog)
+    add(menu, "save_model", "&Save spatial model as JSON...",
+        "Save the spatial model in a format which is safe to share",
+        window.modes.save_spatial_model)
+    menu.addSeparator()
+    add(menu, "save_shape", "Save &table of the mode shape...",
+        "Save the components of the mode shape as CSV",
+        window.modes.save_table)
+    add(menu, "save_animation", "Save &animation...",
+        "Save one period of the vibration as a GIF, or the view as a "
+        "picture", window.modes.save_animation)
+
     menu = window.menuBar().addMenu("&View")
     for dock in window.findChildren(QDockWidget):
         menu.addAction(dock.toggleViewAction())

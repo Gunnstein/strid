@@ -3,10 +3,10 @@
 import csv
 import numpy as np
 from matplotlib.patches import Rectangle
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QToolButton, QVBoxLayout, QWidget)
+    QComboBox, QLayout, QToolButton, QVBoxLayout, QWidget)
 from ._figures import GRID, INK
 from ._files import save_file
 from ._icons import get_icon
@@ -48,6 +48,79 @@ def write_csv(path, headers, rows):
         writer.writerows(rows)
 
 
+class FlowLayout(QLayout):
+    """Row of widgets which continues on a new line when it is full"""
+    def __init__(self, spacing=6):
+        super().__init__()
+        self._items = []
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(spacing)
+
+    def addItem(self, item):
+        self._items.append(item)
+
+    def addStretch(self, stretch=1):
+        """Nothing, the widgets are not spread out"""
+
+    def count(self):
+        return len(self._items)
+
+    def itemAt(self, index):
+        return self._items[index] if 0 <= index < len(self._items) else None
+
+    def takeAt(self, index):
+        return self._items.pop(index) if 0 <= index < len(
+            self._items) else None
+
+    def expandingDirections(self):
+        return Qt.Orientation(0)
+
+    def hasHeightForWidth(self):
+        return True
+
+    def heightForWidth(self, width):
+        return self._place(QRect(0, 0, width, 0), False)
+
+    def setGeometry(self, rect):
+        super().setGeometry(rect)
+        self._place(rect, True)
+
+    def sizeHint(self):
+        return self.minimumSize()
+
+    def minimumSize(self):
+        size = QSize()
+        for item in self._items:
+            size = size.expandedTo(item.minimumSize())
+        return size
+
+    def _place(self, rect, move):
+        """Place the widgets, returns the height which is used"""
+        rows, x = [[]], rect.x()
+        for item in self._items:
+            widget = item.widget()
+            if widget is not None and not widget.isVisibleTo(
+                    self.parentWidget()):
+                continue
+            width = item.sizeHint().width()
+            if rows[-1] and x + width > rect.right() + 1:
+                rows.append([])
+                x = rect.x()
+            rows[-1].append((item, x))
+            x += width + self.spacing()
+        y = rect.y()
+        for row in rows:
+            height = max([item.sizeHint().height() for item, _ in row],
+                         default=0)
+            for item, x in row:
+                size = item.sizeHint()
+                if move:  # In the middle of the line
+                    item.setGeometry(QRect(QPoint(
+                        x, y + (height - size.height())//2), size))
+            y += height + self.spacing()
+        return y - self.spacing() - rect.y()
+
+
 class Panel(QWidget):
     """A row of controls above the content
 
@@ -67,7 +140,7 @@ class Panel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(3)
-        self.controls = QHBoxLayout()
+        self.controls = FlowLayout()
         layout.addLayout(self.controls)
 
     @property

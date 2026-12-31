@@ -234,6 +234,107 @@ class TestThinPath(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
 
 
+class TestModeShapes(WindowTestCase):
+    def test_mode_shapes(self):
+        from .test_gui_project import make_spatial_model
+        window, panel = self.window, self.window.modes
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(20, 31, 2))')
+        self.run_command('project.run("ssi")')
+        for f in self.f_true[:2]:
+            self.run_command('project.pick("ssi", order=30, f={0})'.format(f))
+        window.show_mode("ssi", "Mode 2")
+        self.process()
+        self.assertTrue(panel.is_shown)
+        self.assertEqual(panel.modes.currentText(), "Mode 2")
+        self.assertEqual(panel.table.rowCount(), 5)
+        self.assertIn("Mode 2", panel.summary.text())
+        self.assertIsNone(panel.view.scene)
+        shape = self.project.find_shape("ssi", "Mode 2")[0]
+        self.assertAlmostEqual(float(panel.table.item(0, 1).text()),
+                               abs(shape[0]), 4)
+        # The scale
+        panel.normalization.setCurrentIndex(
+            panel.normalization.findData("unit"))
+        self.process()
+        self.assertEqual(self.project.normalization["method"], "unit")
+        shape = self.project.find_shape("ssi", "Mode 2")[0]
+        self.assertAlmostEqual(np.linalg.norm(shape), 1.)
+        self.assertAlmostEqual(float(panel.table.item(0, 1).text()),
+                               abs(shape[0]), 4)
+        panel.normalization.setCurrentIndex(
+            panel.normalization.findData("dof"))
+        panel.channel.setCurrentText("ch3")
+        self.process()
+        self.assertEqual(self.project.normalization,
+                         {"method": "dof", "channel": "ch3"})
+        self.assertEqual(panel.table.item(2, 1).text(), "1.0000")
+        # The sensors alone, from the positions of the channels
+        self.run_command(
+            'project.set_channel("frame", "ch1", position=[0, 0, 3], '
+            'direction=[1, 0, 0])')
+        self.assertEqual(len(panel.view.scene.points), 1)
+        # The spatial model, from a file
+        path = os.path.join(self.folder.name, "model.json")
+        make_spatial_model().save(path)
+        panel.load_spatial_model(path)
+        self.process()
+        self.assertIsNotNone(self.project.spatial_model)
+        self.assertEqual(len(panel.view.scene.points), 12)
+        self.assertIsNotNone(panel.view.scene.deformation)
+        self.assertEqual([s[2] for s in panel.view.scene.sensors],
+                         ["ch1", "ch2", "ch3", "ch4", "ch5"])
+        # Turn it with the mouse, and animate
+        view = panel.view
+        azimuth = view.azimuth
+        QTest.mousePress(view, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
+        QTest.mouseMove(view, QPoint(140, 100))
+        QTest.mouseRelease(view, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, QPoint(140, 100))
+        self.assertAlmostEqual(view.azimuth, azimuth - 20.)
+        panel.toggle_animation()
+        self.assertTrue(view.is_playing)
+        phase = view.phase
+        QTest.qWait(150)
+        self.assertNotEqual(view.phase, phase)
+        panel.toggle_animation()
+        self.assertFalse(view.is_playing)
+        path = os.path.join(self.folder.name, "mode.gif")
+        view.save_animation(path, 8)
+        from PIL import Image
+        with Image.open(path) as image:
+            self.assertEqual(image.n_frames, 8)
+            self.assertEqual(image.size, (view.width(), view.height()))
+        # A pickle is only opened after a warning
+        import pickle
+        path = os.path.join(self.folder.name, "model.pkl")
+        with open(path, "wb") as file:
+            pickle.dump(make_spatial_model(3), file)
+        answers = [QMessageBox.StandardButton.Cancel,
+                   QMessageBox.StandardButton.Open]
+        warning = QMessageBox.warning
+        QMessageBox.warning = lambda *args: (
+            self.assertIn("can run any code", args[2]), answers.pop(0))[1]
+        try:
+            panel.load_spatial_model(path)
+            self.process()
+            self.assertEqual(len(self.project.spatial_model.sensors), 5)
+            panel.load_spatial_model(path)
+            self.process()
+            self.assertEqual(len(self.project.spatial_model.sensors), 3)
+        finally:
+            QMessageBox.warning = warning
+        # The model does not fit the channels until they are chosen
+        self.assertIn("3 sensors", window.notice.text())
+        self.window.run_command(
+            'project.set_sensor_channels(["ch1", "ch3", "ch5"])')
+        self.process()
+        self.assertIsNotNone(panel.view.scene.deformation)
+        window.set_notice("")
+
+
 class TestDialogs(WindowTestCase):
     def test_import_dialog(self):
         from strid.gui._dialogs import ImportDialog

@@ -25,7 +25,7 @@ class ConfigActions(object):
         geometry, layout = (QByteArray.fromBase64(window[name].encode())
                             for name in ("geometry", "layout"))
         if not layout.isEmpty():
-            self.restoreState(layout, LAYOUT_VERSION)
+            self._restored = self.restoreState(layout, LAYOUT_VERSION)
         return not geometry.isEmpty() and self.restoreGeometry(geometry)
 
     def reset_layout(self):
