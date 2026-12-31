@@ -14,8 +14,8 @@ import tomllib
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 MAX_RECENT = 10
 
-# The settings which the user chooses, in config.toml. The extensions have their
-# own sections, see Config.add_section
+# The settings which the user chooses, in config.toml. The extensions have
+# their own sections, see Config.add_section
 DEFAULTS = {
     "data": {"embed": True},
     "spectra": {"nperseg": 2048, "background": "Singular values"},
@@ -28,8 +28,15 @@ DEFAULTS = {
 STATE = {"files": {"recent": [], "folder": "", "data_folder": ""},
          "window": {"geometry": "", "layout": ""}}
 BACKGROUNDS = ("Singular values", "PSD (trace)", "None")
+METHOD_NAMES = ("ssi-cov", "ssi-data", "csi", "plscf-frf", "plscf-psd")
 _CHOICES = {("log", "level"): LEVELS,
-            ("spectra", "background"): BACKGROUNDS}
+            ("spectra", "background"): BACKGROUNDS,
+            ("identification", "method"): METHOD_NAMES}
+_LOWEST = {("spectra", "nperseg"): 16, ("identification", "first_order"): 1,
+           ("identification", "last_order"): 1,
+           ("identification", "order_step"): 1,
+           ("identification", "block_rows"): 2, ("stability", "frequency"): 0.,
+           ("stability", "damping"): 0., ("stability", "mac"): 0.}
 
 
 def find_directory():
@@ -71,6 +78,9 @@ def _is_valid(section, name, value, default, choices):
         return False
     if isinstance(value, list):
         return all(isinstance(x, str) for x in value)
+    lowest = _LOWEST.get((section, name))
+    if lowest is not None and not lowest <= value < float("inf"):
+        return False
     return value in choices.get((section, name), (value,))
 
 
@@ -125,6 +135,8 @@ class Config(object):
     def _update(self, name, section, values, items):
         """Use the items which are valid"""
         for key, value in items.items():
+            if type(value) is int and type(values.get(key)) is float:
+                value = float(value)  # Written by hand, e.g. 1 for 1.0
             if key in values and _is_valid(
                     section, key, value, values[key], self._choices):
                 values[key] = value

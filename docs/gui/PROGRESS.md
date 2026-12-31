@@ -165,6 +165,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - *Pick the same modes* uses the frequencies only to tell the modes apart, and
   not to choose the pole of a mode, which would hide a change of one mode.
 
+- Tests of the file dialogs, the menu of the channels, failed and cancelled
+  work, the settings files, the log file and MATLAB files of version 7.3.
+  Found by them: names with a dot got no extension, a message of failed work
+  could vanish at once, and wrong values in `config.toml` were used.
+
 ## Next
 
 What is found by using the program.

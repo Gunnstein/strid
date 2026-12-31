@@ -13,11 +13,13 @@ try:
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
-        QApplication, QInputDialog, QLineEdit, QMenu, QMessageBox)
+        QApplication, QFileDialog, QInputDialog, QLineEdit, QMenu,
+        QMessageBox)
     import qtconsole  # noqa: F401
 except ImportError:
     QApplication = None
 
+import strid
 from strid.gui import Project, STEPS
 from .test_gui_project import make_parts_project, simulate
 
@@ -100,6 +102,39 @@ class TestThinPath(WindowTestCase):
             window.data.canvas.draw()
             self.assertIsNotNone(window.data.plot.axes, view)
         self.assertEqual(window.notice.text(), "")
+
+    def test_1_menu_of_channels(self):
+        """Every action of the menu, for two selected channels"""
+        window, table = self.window, self.window.data.channels
+        channels = lambda: self.project.recordings["frame"].channels
+        titles = []
+
+        def choose(number):
+            class Menu(QMenu):
+                def exec(self, position):
+                    actions = self.actions()
+                    titles.append(actions[number].text())
+                    actions[number].trigger()
+            table.clearSelection()
+            for row, keys in ((1, Qt.KeyboardModifier.NoModifier),
+                              (3, Qt.KeyboardModifier.ControlModifier)):
+                point = table.visualItemRect(table.item(row, 1)).center()
+                QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton,
+                                 keys, point)
+            with mock.patch("strid.gui._data_panel.QMenu", Menu):
+                table.customContextMenuRequested.emit(point)
+            self.process()
+            self.assertEqual(window.notice.text(), "")
+
+        for number, key, value in (
+                (1, "enabled", False), (0, "enabled", True),
+                (2, "reference", True), (3, "reference", False),
+                (5, "kind", "input"), (4, "kind", "output")):
+            before = getattr(channels()[0], key)
+            choose(number)
+            self.assertEqual([getattr(x, key) for x in channels()],
+                             [before, value, before, value, before])
+        self.assertEqual(len(set(titles)), 6)
 
     def test_1_type_in_channel_table(self):
         window = self.window
@@ -561,6 +596,129 @@ class TestTree(WindowTestCase):
         self.run_command("project = backup")
         self.assertIs(self.project, project)
         self.assertIsNotNone(window.tree.find_item("recording", "a"))
+
+
+class TestFiles(WindowTestCase):
+    """The menus which ask for a file, and what they write"""
+    def answer(self, path, chosen=""):
+        """The user types this path in the next dialog"""
+        return mock.patch.multiple(
+            QFileDialog, getSaveFileName=lambda *args: (path, chosen),
+            getOpenFileName=lambda *args: (path, chosen))
+
+    def trigger(self, name, path, chosen=""):
+        with self.answer(path, chosen):
+            self.window.actions_by_name[name].trigger()
+        self.process()
+        self.assertEqual(self.window.notice.text(), "")
+
+    def test_files(self):
+        window = self.window
+        folder = self.folder.name
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        self.run_command("project.add_identification('ssi', 'a', "
+                         "orders=range(4, 13, 2), block_rows=10)")
+        self.run_command("project.run('ssi')")
+        self.run_command("project.pick('ssi', 12, {0})".format(
+            float(self.f_true[0])))
+        window.show_item("ssi")
+        # The names have a dot, and no extension
+        path = os.path.join(folder, "test 1.5 Hz")
+        self.trigger("save_as", path)
+        self.assertEqual(self.project.path, path + ".strid")
+        self.assertTrue(os.path.exists(path + ".strid"))
+        self.trigger("save_picked", path, "Modes as CSV (*.csv)")
+        self.assertEqual(len(strid.load_modes(path + ".csv")[0]), 1)
+        self.trigger("save_picked", path, "Modes as JSON (*.json)")
+        self.assertEqual(len(strid.load_modes(path + ".json")[0]), 1)
+        self.trigger("script", path, "Python script (*.py)")
+        self.assertTrue(os.path.exists(path + ".py"))
+        with mock.patch("strid.gui._window.QDesktopServices") as services:
+            self.trigger("report", path, "Report as HTML (*.html)")
+            services.openUrl.assert_called_once()
+        with open(path + ".html", encoding="utf-8") as fp:
+            self.assertIn("<html", fp.read())
+        # Nothing happens when a dialog is cancelled
+        before = sorted(os.listdir(folder))
+        for name in ("save_as", "save_picked", "script", "report", "open",
+                     "import"):
+            self.trigger(name, "")
+        self.assertEqual(sorted(os.listdir(folder)), before)
+        # A file is only replaced when the user agrees
+        project = self.project
+        for button, count in ((QMessageBox.StandardButton.No, 1),
+                              (QMessageBox.StandardButton.Yes, 0)):
+            self.run_command("project.unpick_all('ssi')" if count else "1")
+            with mock.patch.object(QMessageBox, "question",
+                                   lambda *args, button=button: button):
+                self.trigger("save_as", path)
+            self.assertEqual(len(Project.open(
+                path + ".strid").identifications["ssi"].picked), count)
+        # Open the project, and run the script
+        self.trigger("new", "")
+        self.assertEqual(len(self.project.recordings), 0)
+        self.trigger("open", path + ".strid")
+        self.assertIsNot(self.project, project)
+        self.assertEqual(list(self.project.recordings), ["a"])
+        name = os.path.join(folder, "with {fs} $fs.py")
+        with open(name, "w", encoding="utf-8") as fp:
+            fp.write("from_script = fs\n")
+        self.trigger("open", name)
+        self.assertEqual(window.shell.user_ns["from_script"], self.fs)
+        # Files which can not be read
+        with self.answer(os.path.join(folder, "missing.strid")):
+            window.actions_by_name["open"].trigger()
+        self.process()
+        self.assertIn("missing.strid", window.notice.text())
+        self.assertIsNotNone(self.project)
+
+    def test_background_work_which_fails(self):
+        window = self.window
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y[:, :60], fs)")
+        self.run_command("project.add_identification('long', 'a', "
+                         "orders=range(4, 13, 2), block_rows=40)")
+        window.run_command("gui.run(); gui.wait()")
+        self.process()
+        self.assertIn("long failed", window.notice.text())
+        self.assertEqual(window.jobs.running, [])
+        self.assertEqual(len(window.jobs._rows), 1)
+        _, text, bar, button = next(iter(window.jobs._rows.values()))
+        self.assertIn("failed", text.text())
+        self.assertFalse(bar.isVisible())
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.process()
+        self.assertEqual(len(window.jobs._rows), 0)
+        # Cancel with the button
+        self.run_command("project.add_recording('b', y, fs)")
+        self.run_command("project.add_identification('slow', 'b', "
+                         "'ssi-data', orders=range(2, 100), block_rows=40)")
+        window.start_identification("slow")
+        _, _, _, button = next(iter(window.jobs._rows.values()))
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        self.run_command("gui.wait()")
+        self.assertIsNone(self.project.identifications["slow"].result)
+        self.assertEqual(len(window.jobs._rows), 0)
+        # An identification which is removed while it runs
+        window.start_identification("slow")
+        self.run_command("project.remove_identification('slow')")
+        self.run_command("gui.cancel(); gui.wait()")
+        self.assertEqual(list(self.project.identifications), ["long"])
+
+    def test_typed_text_is_kept(self):
+        """Commands of the menus do not remove what the user is typing"""
+        console = self.window.console
+        console.input_buffer = "a = 1 +"
+        self.run_command("b = 2")
+        self.assertEqual(console.input_buffer, "a = 1 +")
+        self.assertFalse(console.suggest_command("x", "3"))
+        console.input_buffer = ""
+        self.assertTrue(console.suggest_command("x", "3"))
+        self.assertEqual(console.input_buffer, "x = 3")
+        self.assertTrue(console.suggest_command("x", "4"))
+        self.assertEqual(console.input_buffer, "x = 4")
+        console.input_buffer = ""
 
 
 class TestBrokenStep(WindowTestCase):

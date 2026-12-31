@@ -441,6 +441,26 @@ class TestReaders(unittest.TestCase):
         with self.assertRaisesRegex(ReadError, "complex"):
             read_file(self.path("a.npy"), fs=50.)
 
+    def test_mat_of_version_73(self):
+        """The arrays of these files are transposed, as MATLAB writes them"""
+        try:
+            import h5py
+        except ImportError:
+            self.skipTest("h5py is not installed")
+        path = self.path("a.mat")
+        # The first 512 bytes are a header, and the version is in it
+        with h5py.File(path, "w", userblock_size=512) as fp:
+            fp["data/acc"] = self.y  # One column for each channel in MATLAB
+            fp["data/fs"] = np.array([[50.]])
+            fp["name"] = np.array([[98, 114]], dtype="uint16")
+            fp["name"].attrs["MATLAB_class"] = np.bytes_("char")
+            fp["#refs#/a"] = np.zeros((9, 900))
+        with open(path, "r+b") as fp:
+            fp.write(b"MATLAB 7.3 MAT-file".ljust(124) + b"\x00\x02IM")
+        self.check(path, ["acc1", "acc2", "acc3"], time_column=None)
+        with self.assertRaisesRegex(ReadError, "it has: data.acc, data.fs$"):
+            read_file(path, variable="acc")
+
     def test_excel_with_dates(self):
         try:
             import openpyxl
@@ -1371,6 +1391,133 @@ class TestSuggest(unittest.TestCase):
         suggestions = project.suggest_modes("ssi")
         self.assertEqual(len(suggestions), 4)
         self.assertGreater(min(x.f for _, x, _ in suggestions), 2.)
+
+
+class TestConfig(unittest.TestCase):
+    """The settings files, which can be changed by hand"""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(folder.name, "not made yet")
+
+    def write(self, text, name="config.toml"):
+        os.makedirs(self.folder, exist_ok=True)
+        with open(os.path.join(self.folder, name), "wb") as fp:
+            fp.write(text)
+
+    def test_save_and_read(self):
+        from strid.gui._config import Config, DEFAULTS
+        config = Config(self.folder)
+        self.assertEqual(config.settings, DEFAULTS)
+        config.settings["log"]["folder"] = 'C:\\ø "x"\n\t\x7f\u2028'
+        config.settings["stability"]["mac"] = 1e-05
+        config.settings["data"]["embed"] = False
+        self.assertTrue(config.save_settings())
+        other = Config(self.folder)
+        self.assertEqual(other.settings, config.settings)
+        self.assertEqual(other.problems, [])
+        self.assertEqual(os.listdir(self.folder), ["config.toml"])
+        # Nothing is written without a folder
+        self.assertFalse(Config().save_settings())
+
+    def test_wrong_values(self):
+        from strid.gui._config import Config, DEFAULTS
+        self.write(b"""[spectra]
+nperseg = 0
+background = "Red"
+[identification]
+method = "magic"
+last_order = 40
+block_rows = 2.5
+[stability]
+frequency = 2
+damping = nan
+mac = -1.0
+[unknown]
+x = 1
+[data]
+embed = "yes"
+""")
+        config = Config(self.folder)
+        expected = {key: dict(x) for key, x in DEFAULTS.items()}
+        expected["identification"]["last_order"] = 40
+        expected["stability"]["frequency"] = 2.
+        self.assertEqual(config.settings, expected)
+        self.assertEqual(len(config.problems), 7)
+        self.assertIn("spectra.nperseg in config.toml", config.problems[0])
+        # The file is kept beside the new one, for the user to correct
+        config.save_settings()
+        self.assertEqual(sorted(os.listdir(self.folder)),
+                         ["config.toml", "config.toml.old"])
+        self.assertEqual(Config(self.folder).problems, [])
+        self.assertEqual(Config(self.folder)._others, {"unknown": {"x": 1}})
+
+    def test_damaged_files(self):
+        from strid.gui._config import Config, DEFAULTS, STATE
+        for text in (b"[spectra\nnperseg", b"\xff\xfe\x00", b"spectra = 3",
+                     b"\x00"*100):
+            self.write(text)
+            self.write(text, "state.toml")
+            config = Config(self.folder)
+            self.assertEqual(config.settings, DEFAULTS)
+            self.assertEqual(config.state, STATE)
+            self.assertEqual(len(config.problems), 2)
+
+    def test_recent_files(self):
+        from strid.gui._config import Config, MAX_RECENT
+        os.makedirs(self.folder)
+        paths = [os.path.join(self.folder, "{0}.strid".format(i))
+                 for i in range(MAX_RECENT + 2)]
+        first, second = Config(self.folder), Config(self.folder)
+        for path in paths:
+            open(path, "w").close()
+            first.add_recent(path)
+        self.assertEqual(first.find_recent(), paths[:1:-1])
+        # Another window keeps the files of the first
+        second.add_recent(paths[5])
+        self.assertEqual(second.find_recent()[:2], [paths[5], paths[-1]])
+        self.assertEqual(len(second.find_recent()), MAX_RECENT)
+        os.remove(paths[5])
+        self.assertNotIn(paths[5], second.find_recent())
+
+    def test_names_of_methods(self):
+        from strid.gui._config import METHOD_NAMES
+        from strid.gui._identify import METHODS
+        self.assertEqual(sorted(METHOD_NAMES), sorted(METHODS))
+
+
+class TestProgramLog(unittest.TestCase):
+    def test_log(self):
+        import logging
+        import sys
+        from strid.gui._program_log import ProgramLog
+        hook, shown = sys.excepthook, []
+        with tempfile.TemporaryDirectory() as folder:
+            log = ProgramLog(os.path.join(folder, "log"), "WARNING")
+            self.addCleanup(log.close)
+            logging.getLogger("strid.gui.x").info("not important")
+            logging.getLogger("strid.gui.x").warning("important")
+            log.on_error = shown.append
+            sys.excepthook = lambda *args: None  # Keep the output clean
+            log.catch_errors()
+            try:
+                raise ZeroDivisionError("here")
+            except ZeroDivisionError:
+                sys.excepthook(*sys.exc_info())
+            with open(log.path, encoding="utf-8") as fp:
+                text = fp.read()
+            log.close()
+            sys.excepthook = hook
+            self.assertNotIn("not important", text)
+            self.assertIn("important", text)
+            self.assertIn("ZeroDivisionError: here", text)
+            self.assertIn("Show log: ZeroDivisionError: here", shown[0])
+            # A folder which can not be made
+            path = os.path.join(folder, "file")
+            open(path, "w").close()
+            log = ProgramLog(os.path.join(path, "log"))
+            self.assertIn("can not be written", log.problem)
+            self.assertIsNone(log.path)
 
 
 class TestTracking(unittest.TestCase):

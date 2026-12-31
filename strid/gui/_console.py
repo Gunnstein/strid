@@ -37,6 +37,7 @@ class Console(RichJupyterWidget):
     shell : InteractiveShell
         The variables are in `shell.user_ns`.
     """
+    command_started = Signal()
     command_finished = Signal()
     command_failed = Signal(str)  # Short description, before command_finished
 
@@ -86,8 +87,8 @@ class Console(RichJupyterWidget):
     def focus(self):
         self._control.setFocus()
 
-    @staticmethod
-    def _on_command_started(info):
+    def _on_command_started(self, info):
+        self.command_started.emit()
         command = (getattr(info, "raw_cell", "") or "").strip()
         if command:
             logger.info("Command: %s", command)

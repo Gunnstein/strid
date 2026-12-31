@@ -10,6 +10,7 @@ from ._code import Code, format_call, format_path
 from ._console import Console
 from ._data_panel import DataPanel
 from ._dialogs import IdentificationDialog, ImportDialog
+from ._files import choose_file
 from ._icon import make_icon
 from ._jobs import JobList
 from ._log_panel import LogPanel
@@ -64,7 +65,7 @@ class MainWindow(ConfigActions, QMainWindow):
         self.setWindowIcon(make_icon())
         self.resize(1400, 880)
         self._closed = self._shown = self._restored = False
-        self._error = False  # True if the command which runs has failed
+        self._is_old_notice = False  # Was shown before the last command
         self._project_path = None  # The last one in the recent files
         self._last_project = None
 
@@ -295,7 +296,8 @@ class MainWindow(ConfigActions, QMainWindow):
 
     def _connect(self):
         self.console.command_finished.connect(self._on_command_finished)
-        self.console.command_failed.connect(self._on_command_failed)
+        self.console.command_started.connect(self._on_command_started)
+        self.console.command_failed.connect(self.set_notice)
         for panel in (self.tree, self.data, self.stabilization, self.modes,
                       self.compare, self.tracking):
             panel.command_requested.connect(self.run_command)
@@ -369,22 +371,19 @@ class MainWindow(ConfigActions, QMainWindow):
     def set_notice(self, text, details=None):
         """Show a message in the status bar until the next command"""
         text = text.strip()
+        self._is_old_notice = False
         first = text.split("\n")[0]
         self.notice.setText(first if len(first) < 160 else first[:157] + "...")
         self.notice.setToolTip(details or text)
 
-    def _on_command_failed(self, text):
-        self.set_notice(text)
-        self._error = True
+    def _on_command_started(self):
+        # A notice is shown until the next command is finished
+        self._is_old_notice = True
 
     def _on_command_finished(self):
-        # A notice is shown until the next command is finished
-        before = self.notice.text()
         self.refresh()
-        if (before and not self._error and self.notice.text() == before
-                and self.project is not None):
+        if self._is_old_notice:
             self.set_notice("")
-        self._error = False
 
     def refresh(self):
         """Show the project as it is now, and add the change to its history"""
@@ -575,7 +574,7 @@ class MainWindow(ConfigActions, QMainWindow):
                                and name not in project.references):
             self.set_notice("There is no identification with picked modes")
             return
-        path, _ = QFileDialog.getSaveFileName(
+        path = choose_file(
             self, "Save picked modes", self.config.state["files"]["folder"],
             "Modes as JSON (*.json);;Modes as CSV (*.csv)")
         if path:
@@ -587,8 +586,7 @@ class MainWindow(ConfigActions, QMainWindow):
         project = self.project
         if getattr(project, "path", None):
             folder = os.path.splitext(project.path)[0] + suffix
-        path, _ = QFileDialog.getSaveFileName(self, title, folder, filters)
-        return path
+        return choose_file(self, title, folder, filters)
 
     def save_report(self, path=None):
         """Save the report, and show it"""
@@ -700,13 +698,11 @@ class MainWindow(ConfigActions, QMainWindow):
             return False
         path = None
         if ask or project.path is None:
-            path, _ = QFileDialog.getSaveFileName(
+            path = choose_file(
                 self, "Save project", project.path
                 or self.config.state["files"]["folder"], PROJECT_FILTER)
             if not path:
                 return False
-            if not os.path.splitext(path)[1]:
-                path += ".strid"
             self.config.state["files"]["folder"] = os.path.dirname(path)
         if not wait:
             self.run_command(format_call("project.save", *(
