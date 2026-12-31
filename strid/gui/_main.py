@@ -20,6 +20,7 @@ def run(argv=None):
     from ._extensions import load_extensions
     from ._icon import set_application_icon
     from ._program_log import ProgramLog
+    from ._threads import limit_threads
     from ._window import MainWindow
     if sys.platform == "win32":
         # Show the icon of the window in the taskbar, instead of Python's
@@ -29,6 +30,7 @@ def run(argv=None):
     set_application_icon(app)
     config = Config(find_directory())
     log = ProgramLog(config.log_directory, config.settings["log"]["level"])
+    limit_threads()
     window = MainWindow(config=config, log=log)
     log.catch_errors()
     load_extensions(window)

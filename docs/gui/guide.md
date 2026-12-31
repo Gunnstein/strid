@@ -161,14 +161,20 @@ Several identifications are kept in the project, e.g. with different
 methods or settings, and an identification is marked as outdated when the
 data or the settings were changed after it was run.
 
-If an identification is much slower than expected, the linear algebra may
-use too many threads: with one for each logical processor, it can be a
-hundred times slower when another program is busy. Try about half of them,
-set before the program starts, e.g. in PowerShell:
+The program limits the threads of the linear algebra to half of the logical
+processors, and at most 8. With one thread for each of them, an
+identification can be a hundred times slower when another program is busy.
+A number which you set yourself before the program starts is used instead,
+e.g. in PowerShell:
 
 ```powershell
-$env:OPENBLAS_NUM_THREADS = "6"; strid-gui
+$env:OPENBLAS_NUM_THREADS = "4"; strid-gui
 ```
+
+The limit works with numpy and scipy from PyPI (`pip install`). With other
+builds, e.g. from conda, set the number yourself. A script is not limited,
+so set it there too if an identification is slow. The last digits of a
+result can differ between two numbers of threads.
 
 ## 4. Stabilization diagram and picking of modes
 

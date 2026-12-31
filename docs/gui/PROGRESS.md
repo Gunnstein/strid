@@ -76,11 +76,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   another program was busy. pLSCF of 35 channels, orders 10 to 40, takes
   29 s with 6 threads, nearly all of it for the eigenvalues.
 
-## Open question
-
-Should `strid-gui` limit the threads by itself? It does not now, the guide
-tells how to do it by `OPENBLAS_NUM_THREADS`. It would need the package
-`threadpoolctl` in `strid[gui]`.
+- `strid-gui` limits the threads of the linear algebra (`_threads.py`), by
+  the functions of the OpenBLAS inside numpy and scipy. `threadpoolctl` was
+  tried first, but version 3.8 does not find the OpenBLAS of numpy 2.6 on
+  Windows.
 
 ## Next
 

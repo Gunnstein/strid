@@ -63,6 +63,40 @@ class TestCommand(unittest.TestCase):
         self.assertIn("Unknown option: --unknown", str(raised.exception))
 
 
+class TestThreads(unittest.TestCase):
+    def test_limit_threads(self):
+        from unittest import mock
+        from strid.gui import _threads
+        names = _threads._VARIABLES
+        libraries = _threads.find_libraries()
+        before = [library.threads for library in libraries]
+
+        def restore():
+            for library, threads in zip(libraries, before):
+                library.threads = threads
+        self.addCleanup(restore)
+        with mock.patch.dict(os.environ):
+            for name in names:
+                os.environ.pop(name, None)
+            limit = _threads.find_default_threads()
+            self.assertIn(limit, range(1, 9))
+            self.assertEqual(_threads.limit_threads(),
+                             limit if libraries else None)
+            self.assertEqual([library.threads for library in libraries],
+                             [min(limit, threads) for threads in before])
+            # Never more than there are, and the choice of the user is kept
+            for library in libraries:
+                library.threads = 1
+            _threads.limit_threads()
+            self.assertEqual([library.threads for library in libraries],
+                             [1]*len(libraries))
+            restore()
+            os.environ[names[0]] = "3"
+            self.assertIsNone(_threads.limit_threads())
+            self.assertEqual([library.threads for library in libraries],
+                             before)
+
+
 class TestPreprocess(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(0)
