@@ -63,7 +63,7 @@ and openpyxl), and `import strid` never loads them.
 | --- | --- |
 | Text, CSV (`.csv`, `.txt`, `.dat`) | Columns separated by comma, semicolon, tab or spaces, with decimal point or comma |
 | NumPy (`.npy`, `.npz`) | An array with channels by samples, or samples by channels |
-| MATLAB (`.mat`) | A matrix of the file |
+| MATLAB (`.mat`) | A matrix of the file, also inside a structure, or one array for each channel |
 | Excel (`.xlsx`) | A sheet with one column for each channel |
 
 ![The import dialog](images/import.png)
@@ -74,19 +74,22 @@ mark, the row with the names, rows to skip, the sheet or the variable, and
 if the channels are rows or columns.
 
 - **Time column**: the number of the column with the time, counted from 1.
-  The sampling rate is found from it, and a warning is given if the samples
-  are not evenly spaced. Leave it empty and give the **sampling rate** when
+  It has seconds, or the date and time, e.g. `2024-05-01 12:00:00.02` or
+  `01.05.2024 12:00:00,02`. The sampling rate is found from it, and a
+  warning is given if the samples are not evenly spaced. Leave it empty and give the **sampling rate** when
   there is no time column. In the command and in scripts, the columns are
   counted from 0 as in Python: `time_column=0` is the first column.
 - **Scale** multiplies all values, e.g. 9.81 for data in g. **Unit** is the
-  unit after scaling. A unit in the names, as `a1 [m/s2]`, is found by
-  itself.
+  unit after scaling. A unit in the names, as `a1 [m/s2]`, or in a row
+  below the names, is found by itself.
 - **Keep the data in the project file**: the measurements are saved inside
   the project. Otherwise the project remembers the file, and reads it again
   when it is opened.
 
 Warnings are shown for missing values, uneven sampling, clipping (many
-samples at the largest value) and dead channels (no variation). Several
+samples at the largest value) and dead channels (no variation). Text in a
+cell is read as a missing value, and columns of text and an unfinished last
+row are left out, also with a warning. Several
 recordings can be imported in one project.
 
 ## 2. Channels and preprocessing

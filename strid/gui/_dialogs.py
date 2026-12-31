@@ -114,8 +114,9 @@ class ImportDialog(FormDialog):
         self.time_column = QLineEdit()
         self.time_column.setPlaceholderText("None")
         self.time_column.setToolTip(
-            "Number of the column (or row) with the time in seconds, where "
-            "the first is 1. The sampling rate is found from it.")
+            "Number of the column (or row) with the time, where the first is "
+            "1. It has seconds, or date and time. The sampling rate is found "
+            "from it.")
         self.fs = QLineEdit()
         self.fs.setToolTip("Sampling rate in Hz, needed without a time "
                            "column")
@@ -176,9 +177,10 @@ class ImportDialog(FormDialog):
         if self._suggested or len(data) < 2 or data.shape[1] < 3:
             return False
         self._suggested = True  # Only once, the user may remove it
-        steps = np.diff(data[0])
-        if not (np.all(np.isfinite(steps)) and steps.min() > 0 and (
-                steps.max() - steps.min() < 1e-3*steps.mean())):
+        try:
+            if not _readers.find_sampling(data[0])[1]:
+                return False
+        except ValueError:
             return False
         self.time_column.setText("1")
         return True

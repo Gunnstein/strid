@@ -262,6 +262,155 @@ class TestReaders(unittest.TestCase):
         np.testing.assert_allclose(data.data, self.y)
         self.assertAlmostEqual(data.fs, 50.)
 
+    def write(self, header, times=None, delimiter=",", decimal=".",
+              footer="", encoding="utf-8", change=None):
+        rows = []
+        for i in range(200):
+            row = ["{0:.8f}".format(x) for x in self.y[:, i]]
+            if times is None:
+                row.insert(0, "{0:.2f}".format(self.t[i]))
+            row = [x.replace(".", decimal) for x in row]
+            if times is not None:
+                row.insert(0, times[i])
+            rows.append(row)
+        if change is not None:
+            change(rows)
+        path = self.path("file.csv")
+        with open(path, "w", encoding=encoding) as file:
+            file.write(header + "".join(
+                delimiter.join(row) + "\n" for row in rows) + footer)
+        return path
+
+    def check(self, path, names=("a", "b", "c"), units=("", "", ""),
+              warnings=0, **options):
+        data = read_file(path, **dict(dict(time_column=0), **options))
+        np.testing.assert_allclose(data.data, self.y, atol=1e-7)
+        self.assertAlmostEqual(data.fs, 50.)
+        self.assertEqual(data.names, list(names))
+        self.assertEqual(data.units, list(units))
+        self.assertEqual(len(data.warnings), warnings, data.warnings)
+        return data
+
+    def test_headers(self):
+        units = ["m/s2", "m/s2", "g"]
+        for header in (
+                "a file, from a logger\nRate: 50 Hz\n\nt,a,b,c\n"
+                "s,m/s2,m/s2,g\n", "t,a,b,c\n[s],[m/s2],[m/s2],[g]\n",
+                "t [s],a [m/s2],b (m/s2),c [g]\n"):
+            self.check(self.write(header), units=units)
+        self.check(self.write("# from a logger\n# t a b c\n", None, " "))
+        self.check(self.write("t [s] a [m/s2] b [m/s2] c [g]\n", None, " "),
+                   units=units)
+        self.check(self.write('t,"a, x",b,c\n'), names=["a, x", "b", "c"])
+        # The names are not used when they do not fit the columns
+        self.check(self.write("a,b,c,d,e,f\n"), names=["ch1", "ch2", "ch3"])
+        self.check(self.write("t,a,b,c\n", encoding="utf-16"))
+        self.check(self.write("t,a,b,c\n" + "\n"*300))
+
+    def test_cells(self):
+        def quote(rows):
+            rows[:] = [['"{0}"'.format(x) for x in row] for row in rows]
+        self.check(self.write('"t","a","b","c"\n', change=quote))
+        self.check(self.write("t,a,b,c\n", decimal=",", change=quote))
+
+        def separate(rows):
+            rows[:] = [row + [""] for row in rows]
+        self.check(self.write("t,a,b,c,\n", change=separate))
+        self.check(self.write("t,a,b,c\n", change=separate))
+
+        def add_status(rows):
+            rows[:] = [row[:2] + ["OK"] + row[2:] for row in rows]
+        data = self.check(self.write("t,a,status,b,c\n", change=add_status),
+                          warnings=1)
+        self.assertIn("status", data.warnings[0])
+        # An unfinished row or text at the end
+        for footer in ("4.0,0.1\n", "End of file\n", "4.0\n\nstop, x\n"):
+            self.check(self.write("t,a,b,c\n", footer=footer), warnings=1)
+
+        def add_text(rows):
+            rows[1][2] = rows[100][3] = "OVER"
+        data = read_file(self.write("t,a,b,c\n", change=add_text),
+                         time_column=0)
+        self.assertEqual(data.data.shape, (3, 200))
+        self.assertEqual(data.names, ["a", "b", "c"])
+        self.assertEqual(np.argwhere(np.isnan(data.data)).tolist(),
+                         [[1, 1], [2, 100]])
+        self.assertIn("2 values are text", data.warnings[0])
+
+        def remove(rows):
+            rows[100].pop()
+        with self.assertRaisesRegex(ReadError, "line 102 has 3"):
+            read_file(self.write("t,a,b,c\n", change=remove), time_column=0)
+
+    def test_date_and_time(self):
+        import datetime
+        start = datetime.datetime(2024, 1, 31, 23, 59, 58)  # Past midnight
+        times = [start + datetime.timedelta(seconds=float(t))
+                 for t in self.t]
+        for form in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S.%fZ",
+                     "%d.%m.%Y %H:%M:%S,%f", "%m/%d/%Y %I:%M:%S.%f PM"):
+            texts = [x.strftime(form) for x in (
+                times if "PM" not in form else
+                [x - datetime.timedelta(hours=3) for x in times])]
+            self.check(self.write("t;a;b;c\n", texts, ";", ","))
+            if "," not in form:
+                self.check(self.write("t,a,b,c\n", texts))
+        # The date in another column
+        texts = [x.strftime("%Y-%m-%d %H:%M:%S.%f") for x in [
+            x - datetime.timedelta(hours=3) for x in times]]
+        path = self.write("d t a b c\n", texts, " ")
+        self.check(path, time_column=1, warnings=1)
+
+    def test_sampling_from_time(self):
+        from strid.gui._readers import find_sampling
+        t = np.arange(1000)/128.
+        for digits in (2, 3, 6):
+            fs, is_even = find_sampling(np.round(t, digits))
+            self.assertAlmostEqual(fs, 128., delta=.1)
+            self.assertTrue(is_even)
+        for gap in (10, 500, 990):  # Missing samples
+            fs, is_even = find_sampling(np.delete(t, gap))
+            self.assertAlmostEqual(fs, 128.)
+            self.assertFalse(is_even)
+        for wrong in (t[::-1], np.zeros(9), np.array([0., np.nan, 2.])):
+            with self.assertRaises(ReadError):
+                find_sampling(wrong)
+
+    def test_mat_with_structure(self):
+        import scipy.io
+        path = self.path("a.mat")
+        scipy.io.savemat(path, {"data": {"acc": self.y.T, "fs": 50.,
+                                         "name": "bridge"}})
+        self.check(path, ["acc1", "acc2", "acc3"], time_column=None)
+        self.check(path, ["acc1", "acc2", "acc3"], time_column=None,
+                   variable="data.acc")
+        # One array for each channel, and the time
+        scipy.io.savemat(path, dict(zip("abct", [*self.y, self.t])))
+        self.check(path, time_column=None)
+        np.save(self.path("a.npy"), self.y + 1j)
+        with self.assertRaisesRegex(ReadError, "complex"):
+            read_file(self.path("a.npy"), fs=50.)
+
+    def test_excel_with_dates(self):
+        try:
+            import openpyxl
+        except ImportError:
+            self.skipTest("openpyxl is not installed")
+        import datetime
+        start = datetime.datetime(2024, 5, 1, 12)
+        book = openpyxl.Workbook()
+        sheet = book.active
+        for row in (["Logger 1"], [], ["t", "a", "b", "c"],
+                    ["s", "m/s2", "m/s2", "g"]):
+            sheet.append(row)
+        for i in range(200):
+            sheet.append([start + datetime.timedelta(seconds=i/50),
+                          *map(float, self.y[:, i])])
+        sheet.append(["Mean", "=AVERAGE(B5:B204)"])
+        path = self.path("a.xlsx")
+        book.save(path)
+        self.check(path, units=["m/s2", "m/s2", "g"], warnings=1)
+
     def test_warnings(self):
         y = self.y.copy()
         y[0, 10] = np.nan

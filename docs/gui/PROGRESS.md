@@ -81,6 +81,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   tried first, but version 3.8 does not find the OpenBLAS of numpy 2.6 on
   Windows.
 
+- Every menu entry was used in seven states of a project. A preprocessing
+  step which can not be used is refused by its dialog.
+- Import of 30 awkward files: names in a comment, a row with units, date
+  and time, UTF-16, quoted numbers, text in the cells, an unfinished last
+  row, MATLAB structures, and a time with few digits.
+
 ## Next
 
 What is found by using the program.

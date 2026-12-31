@@ -3,9 +3,12 @@
 
 This module does not depend on Qt.
 """
+import collections
 import csv
-import io
+import datetime
+import itertools
 import os
+import re
 import numpy as np
 
 __all__ = ["ReadError", "detect_options", "preview_file", "read_file"]
@@ -22,6 +25,10 @@ DEFAULTS = dict(
     format=None, delimiter=None, decimal=None, skip_rows=0, header=None,
     time_column=None, fs=None, orientation=None, variable=None, sheet=None,
     columns=None, scale=1., unit="")
+
+
+_UNEVEN = ("Uneven sampling: the time step varies between {0:.4g} and {1:.4g} s. "
+           "The data is used as if it was sampled evenly at {2:.4g} Hz.")
 
 
 class ReadError(ValueError):
@@ -60,21 +67,206 @@ def find_format(path, format=None):
     return FORMATS.get(suffix, "text")
 
 
+# Cells of text files and Excel sheets
+
+# Date and time, only a date, or only a time of the day. The day is before the
+# month when the year is last, unless that is not possible.
+_DATE = re.compile(
+    r"(?:(?:(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})"
+    r"|(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2}))(?:[T\s]+|$))?"
+    r"(?:(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?\s*([AaPp][Mm])?"
+    r"(?:Z|[+-]\d{2}:?\d{2})?)?")
+_UNIT = re.compile(
+    r"(-|%|°?c|g|m?gal|m?v|k?hz|m?rad|deg|°|[kmµu]?s|sec|seconds|min|"
+    r"[kmµuc]?m|[kmµuc]?m/s|[kmµuc]?m/s(\^|\*\*)?[2²]|[kmµuc]?m/s/s|"
+    r"[mµu]g|m/sec2|(deg|m?rad)/s|[km]?n|[km]?nm|[kmg]?pa|[µu]?(strain|e|ε))",
+    re.IGNORECASE)
+_MISSING = ("nan", "na", "n/a", "null", "-")
+
+
+class _Cells(object):
+    """Values of the cells of a table
+
+    Date and time become seconds, from the first day which is met.
+    """
+    def __init__(self, decimal="."):
+        self.decimal, self._day = decimal, None
+
+    def find_seconds(self, cell):
+        """Seconds of a cell with date or time, None if it has not"""
+        if isinstance(cell, datetime.datetime):
+            cell = cell.isoformat(" ")
+        elif isinstance(cell, (datetime.date, datetime.time)):
+            cell = cell.isoformat()
+        elif not isinstance(cell, str):
+            return None
+        match = _DATE.fullmatch(cell.strip())
+        if match is None or not match.group(0):
+            return None
+        y, m, d, d2, m2, y2, hour, minute, second, part, half = match.groups()
+        day = 0
+        if y is None and y2 is not None:
+            y, m, d = y2 if len(y2) == 4 else "20" + y2, m2, d2
+            if int(m) > 12:
+                m, d = d, m
+        try:
+            if y is not None:
+                day = datetime.date(int(y), int(m), int(d)).toordinal()
+                self._day = day if self._day is None else self._day
+                day -= self._day
+        except ValueError:  # Not a date
+            return None
+        hour = int(hour or 0)
+        if half:
+            hour = hour % 12 + (12 if half.lower() == "pm" else 0)
+        return (86400*day + 3600*hour + 60*int(minute or 0)
+                + int(second or 0) + float("0." + (part or "0")))
+
+    def to_number(self, cell):
+        """The value, nan if it is missing. Raises a ValueError for text"""
+        if cell is None:
+            return np.nan
+        if isinstance(cell, (int, float)):
+            return float(cell)
+        text = str(cell).strip().strip('"').strip()
+        if text == "" or text.lower() in _MISSING:
+            return np.nan
+        try:
+            return float(text.replace(",", ".") if self.decimal == ","
+                         else text)
+        except ValueError:
+            seconds = self.find_seconds(cell)
+            if seconds is None:
+                raise
+            return seconds
+
+    def is_value(self, cell):
+        """True for a number, a date or a time, also nan"""
+        try:
+            return not np.isnan(self.to_number(cell)) or (
+                str(cell).strip().lower() in _MISSING)
+        except ValueError:
+            return False
+
+    def is_data(self, row):
+        """True for a row with measurements, which may have some text"""
+        filled = [x for x in row if not _is_empty(x)]
+        values = [x for x in filled if self.is_value(x)]
+        return (len(values) > 0 and 2*len(values) >= len(filled)
+                and (_is_empty(row[0]) or self.is_value(row[0]))
+                and any(not np.isnan(self.to_number(x)) for x in values))
+
+    def find_start(self, rows, width=None):
+        """Number of the first of two rows with data, None without any"""
+        filled = [i for i, row in enumerate(rows)
+                  if not all(map(_is_empty, row))]
+        good = [self.is_data(rows[i]) and (
+            width is None or len(rows[i]) == width) for i in filled]
+        for k, i in enumerate(filled):
+            if all(good[k:k+2]):
+                return i
+        return None
+
+
+def _is_empty(cell):
+    return cell is None or (isinstance(cell, str) and not cell.strip())
+
+
+def _is_units(row):
+    """True for a row such as "s, m/s2, m/s2" below the names"""
+    cells = [str(x).strip().strip("[]()").strip() for x in row
+             if not _is_empty(x)]
+    return len(cells) > 0 and all(map(_UNIT.fullmatch, cells))
+
+
+def _find_header(rows, start):
+    """Number of the row with the names, above the data, None without one"""
+    above = [i for i in range(start) if not all(map(_is_empty, rows[i]))]
+    if not above:
+        return None
+    if len(above) > 1 and _is_units(rows[above[-1]]) and (
+            len(rows[above[-2]]) == len(rows[above[-1]])
+            and not _is_units(rows[above[-2]])):
+        return above[-2]
+    return above[-1]
+
+
+def _find_names(header, below, width):
+    """Names from the header, with the units from a row below it
+
+    There are no names if their number does not fit the data, since they could
+    belong to other channels.
+    """
+    names = ["" if x is None else str(x).strip() for x in header]
+    while len(names) > width and not names[-1]:
+        names.pop()
+    if len(names) == width - 1:  # A separator after the values only
+        names.append("")
+    if len(names) != width:
+        return None
+    for row in below:
+        if _is_units(row) and len(row) <= width:
+            units = ["" if x is None else str(x).strip().strip("[]()")
+                     for x in row]
+            names = [name if not unit or not name or _split_unit(name)[1]
+                     else "{0} [{1}]".format(name, unit)
+                     for name, unit in zip(
+                         names, units + [""]*(width - len(units)))]
+            break
+    return names
+
+
+def _make_table(rows, numbers, width, cells, warnings):
+    """Array from the cells, where text is missing values"""
+    table, texts = np.full((len(rows), width), np.nan), []
+    for i, row in enumerate(rows):
+        for j, cell in enumerate(row):
+            try:
+                table[i, j] = cells.to_number(cell)
+            except ValueError:
+                texts.append((i, j))
+    # A column of only text is left out later
+    is_text = np.isnan(table).all(axis=0)
+    texts = [(i, j) for i, j in texts if not is_text[j]]
+    if texts:
+        i, j = texts[0]
+        warnings.append(
+            "{0} values are text and are read as missing, the first is {1!r} "
+            "in row {2}.".format(len(texts), str(rows[i][j]), numbers[i]+1))
+    return table
+
+
+def _drop_last_rows(rows, is_complete, warnings):
+    """Leave out text after the data, or a last row which was cut off"""
+    count = len(rows)
+    while count > 1 and len(rows) - count < 20 and not is_complete(
+            rows[count-1]):
+        count -= 1
+    dropped = len(rows) - count
+    if dropped == 0 or not is_complete(rows[count-1]):
+        return len(rows)
+    warnings.append(
+        "The last row is not complete, and is left out." if dropped == 1 else
+        "The last {0} rows are not complete, and are left out.".format(
+            dropped))
+    return count
+
+
 # Text files
 
 def _read_lines(path, limit=None):
-    for encoding in ("utf-8-sig", "latin-1"):
+    with open(path, "rb") as fp:
+        start = fp.read(2)
+    encodings = ("utf-16",) if start in (b"\xff\xfe", b"\xfe\xff") else (
+        "utf-8-sig", "latin-1")
+    for encoding in encodings:
         try:
-            with open(path, encoding=encoding, newline="") as fp:
+            with open(path, encoding=encoding) as fp:
                 if limit is None:
-                    return fp.read().splitlines()
-                lines = []
-                for line in fp:
-                    lines.append(line.rstrip("\r\n"))
-                    if len(lines) >= limit:
-                        break
-                return lines
-        except UnicodeDecodeError:
+                    return fp.read().split("\n")
+                return [line.rstrip("\n")
+                        for line in itertools.islice(fp, limit)]
+        except UnicodeError:
             continue
     raise ReadError("The file is not a text file")
 
@@ -82,24 +274,38 @@ def _read_lines(path, limit=None):
 def _split(line, delimiter):
     if delimiter == " ":
         return line.split()
-    return [x.strip() for x in next(csv.reader([line], delimiter=delimiter))]
+    return [x.strip() for x in next(csv.reader(
+        [line], delimiter=delimiter, skipinitialspace=True), [])]
 
 
-def _to_number(text, decimal):
-    text = text.strip().strip('"')
-    if decimal == ",":
-        text = text.replace(",", ".")
-    if text == "" or text.lower() in ("nan", "na", "n/a", "null", "-"):
-        return np.nan
-    return float(text)
+def _find_width(rows):
+    """The most common number of cells in a row, and how common it is"""
+    if not rows:
+        return 0, 0.
+    width, count = collections.Counter(map(len, rows)).most_common(1)[0]
+    return width, count/len(rows)
 
 
-def _is_number(text, decimal):
-    try:
-        _to_number(text, decimal)
-    except ValueError:
-        return False
-    return text.strip() != ""
+def _find_decimal(rows):
+    cells = [x for row in rows for x in row
+             if _Cells().find_seconds(x) is None]
+    return "," if any("," in x for x in cells) and not any(
+        "." in x for x in cells) else "."
+
+
+def _find_delimiter(lines, decimal):
+    for limit in (.9, .3):  # The lowest part of the cells with values
+        for delimiter in (";", "\t", ",", " "):
+            rows = [_split(line, delimiter) for line in lines]
+            width, common = _find_width(rows)
+            if width < 2 or common < .8:
+                continue
+            cells = _Cells(decimal or _find_decimal(rows))
+            values = [_is_empty(x) or cells.is_value(x)
+                      for row in rows for x in row if len(row) == width]
+            if np.mean(values) >= limit:
+                return delimiter
+    return " "
 
 
 def detect_text_options(lines, delimiter=None, decimal=None, skip_rows=None,
@@ -118,87 +324,142 @@ def detect_text_options(lines, delimiter=None, decimal=None, skip_rows=None,
     dict
         With "delimiter", "decimal", "skip_rows" and "header"
     """
-    rows = [line for line in lines if line.strip()]
-    sample = rows[-min(len(rows), 20):]
+    sample = [line for line in lines if line.strip()][-20:]
     if delimiter is None:
-        best = (0, " ")
-        for candidate in (";", "\t", ",", " "):
-            counts = [len(_split(line, candidate)) for line in sample]
-            if counts and min(counts) == max(counts) and counts[0] > best[0]:
-                # A comma may be the decimal mark, when another delimiter fits
-                if candidate == "," and best[0] > 1:
-                    continue
-                best = (counts[0], candidate)
-        delimiter = best[1]
+        delimiter = _find_delimiter(sample, decimal)
+    rows = [_split(line, delimiter) for line in sample]
     if decimal is None:
-        decimal = "."
-        if delimiter != "," and sample and any(
-                "," in line for line in sample) and not any(
-                    "." in line for line in sample):
-            decimal = ","
-
-    def is_data(line):
-        fields = _split(line, delimiter)
-        return bool(fields) and all(_is_number(x, decimal) or x == ""
-                                    for x in fields) and any(
-                                        _is_number(x, decimal) for x in fields)
+        decimal = _find_decimal(rows)
+    cells, width = _Cells(decimal), _find_width(rows)[0]
     if skip_rows is None:
-        # The data starts after the last line which is not numbers, the line
-        # before it is the header
-        first = 0
-        for number, line in enumerate(lines):
-            if line.strip() and not is_data(line):
-                first = number + 1
-        skip_rows = first
+        rows = [_split(line, delimiter) for line in lines]
+        first = cells.find_start(rows, width)
+        first = len(rows) if first is None else first
+        names = None if header is False else _find_header(rows, first)
         if header is None:
-            header = first > 0 and len(_split(
-                lines[first-1], delimiter)) > 0
-        if header:
-            skip_rows = first - 1
+            header = names is not None
+        skip_rows = first if names is None else names
     elif header is None:
-        header = skip_rows < len(lines) and not is_data(lines[skip_rows])
+        header = skip_rows < len(lines) and not cells.is_data(
+            _split(lines[skip_rows], delimiter) or [""])
     return dict(delimiter=delimiter, decimal=decimal, skip_rows=skip_rows,
                 header=bool(header))
 
 
-def _read_text(path, options):
+def _split_header(line, delimiter, width):
+    """Names in a line, which may be a comment"""
+    match = re.match(r"\s*[#%]+\s*", line)
+    if match and not re.search("[#%]", line[match.end():]):
+        line = line[match.end():]
+    if delimiter != " ":
+        return _split(line, delimiter)
+    # Names with spaces, or with the unit after a space
+    for pattern in (r"\s+", r"\s+(?=[^\[(])", r"\s{2,}|\t"):
+        names = re.split(pattern, line.strip())
+        if len(names) == width:
+            return names
+    return line.split()
+
+
+def _read_text(path, options, warnings):
     lines = _read_lines(path)
-    options.update(detect_text_options(
-        lines[:200], options["delimiter"], options["decimal"],
-        options["skip_rows"] or None, options["header"]))
-    rows = [line for line in lines[options["skip_rows"]:] if line.strip()]
-    names = None
-    if options["header"] and rows:
-        names = _split(rows[0], options["delimiter"])
-        rows = rows[1:]
-    if not rows:
-        raise ReadError("There are no rows with numbers in the file")
+    known = [options[key] for key in ("delimiter", "decimal", "skip_rows",
+                                      "header")]
+    known[2] = known[2] or None
+    for count in (200, 5000):  # The text before the data may be long
+        found = detect_text_options(lines[:count], *known)
+        if _Cells(found["decimal"]).find_start(
+                [_split(x, found["delimiter"]) for x in lines[:count]]
+                ) is not None:
+            break
+    options.update(found)
     decimal, delimiter = options["decimal"], options["delimiter"]
-    if decimal == "." and delimiter != " ":
-        try:
-            table = np.genfromtxt(
-                io.StringIO("\n".join(rows)), delimiter=delimiter,
-                dtype=float, ndmin=2)
-        except ValueError as error:
-            raise ReadError("The rows do not have the same number of "
-                            "columns: {0}".format(error)) from error
-    else:
-        try:
-            values = [[_to_number(x, decimal) for x in _split(row, delimiter)]
-                      for row in rows]
-        except ValueError as error:
-            raise ReadError(
-                "A value is not a number: {0}".format(error)) from error
-        if len(set(map(len, values))) != 1:
-            raise ReadError("The rows do not have the same number of columns")
-        table = np.array(values, dtype=float)
-    return table, names
+    cells = _Cells(decimal)
+    numbers = [i for i in range(options["skip_rows"], len(lines))
+               if lines[i].strip()]
+    header = None
+    if options["header"] and numbers:
+        header, numbers = lines[numbers[0]], numbers[1:]
+    head = [_split(lines[i], delimiter) for i in numbers[:200]]
+    width = _find_width(head[-20:])[0]
+    start = cells.find_start(head, width)
+    if start is None:
+        raise ReadError("There are no rows with numbers in the file")
+    below, numbers = head[:start], numbers[start:]
+    names = None if header is None else _find_names(
+        _split_header(header, delimiter, width), below, width)
+
+    def is_complete(number):
+        row = _split(lines[number], delimiter)
+        return len(row) == width and cells.is_data(row)
+    numbers = numbers[:_drop_last_rows(numbers, is_complete, warnings)]
+    rows = [lines[i] for i in numbers]
+    if delimiter != " " and all(
+            row.rstrip(" ").endswith(delimiter) for row in rows) and (
+                names is None or not names[-1]):
+        # A separator after the last value
+        rows, width = [row.rstrip(" ")[:-1] for row in rows], width - 1
+        names = names and names[:-1]
+    first = _split(rows[0], delimiter)
+    dates = [i for i, x in enumerate(first)
+             if cells.find_seconds(x) is not None]
+    try:
+        # Fast, but only when all cells have values
+        if decimal == "," and delimiter == ",":
+            raise ValueError
+        table = np.loadtxt(
+            [row.replace(",", ".") for row in rows] if decimal == ","
+            else rows, delimiter=None if delimiter == " " else delimiter,
+            quotechar='"', comments=None, ndmin=2,
+            converters={i: cells.to_number for i in dates} or None)
+    except ValueError:
+        rows = [_split(row, delimiter) for row in rows]
+        for number, row in zip(numbers, rows):
+            while len(row) > width and not row[-1]:
+                row.pop()
+            if len(row) != width:
+                raise ReadError(
+                    "The rows do not have the same number of columns: line "
+                    "{0} has {1}, and the others {2}".format(
+                        number+1, len(row), width))
+        table = _make_table(rows, numbers, width, cells, warnings)
+    return table, names, dates
 
 
 # Arrays in numpy and MATLAB files
 
+def _find_fields(name, value):
+    """The numeric arrays in a MATLAB variable, also inside structures"""
+    if not isinstance(value, np.ndarray):
+        return {}
+    if value.dtype.names and value.size == 1:
+        out = {}
+        for field in value.dtype.names:
+            out.update(_find_fields("{0}.{1}".format(name, field),
+                                    value.ravel()[0][field]))
+        return out
+    return {name: value} if value.dtype.kind in "fiubc" else {}
+
+
+def _find_datasets(group):
+    """The same for a file of version 7.3"""
+    import h5py
+    out = {}
+
+    def visit(name, item):
+        if isinstance(item, h5py.Dataset) and item.dtype.kind in "fiu" and (
+                not name.startswith("#")):  # The cells of cell arrays
+            # MATLAB stores the arrays with the axes in the opposite order
+            out[name.replace("/", ".")] = np.array(item).T
+    group.visititems(visit)
+    return out
+
+
 def _find_variables(path, format):
-    """The numeric arrays in a file, by name"""
+    """The numeric arrays in a file, by name
+
+    The fields of a MATLAB structure have names such as "data.acc".
+    """
     if format == "npy":
         return {"": np.load(path, allow_pickle=False)}
     if format == "npz":
@@ -221,13 +482,19 @@ def _find_variables(path, format):
                 "This is a MATLAB file of version 7.3, which needs the "
                 "package h5py: pip install h5py") from error
         with h5py.File(path, "r") as fp:
-            # MATLAB stores the arrays with the axes in the opposite order
-            return {name: np.array(item).T for name, item in fp.items()
-                    if isinstance(item, h5py.Dataset)
-                    and item.dtype.kind in "fiu"}
-    return {name: value for name, value in content.items()
-            if not name.startswith("__") and isinstance(value, np.ndarray)
-            and value.dtype.kind in "fiub"}
+            return _find_datasets(fp)
+    out = {}
+    for name, value in content.items():
+        if not name.startswith("__"):
+            out.update(_find_fields(name, value))
+    return out
+
+
+def _last_part(name):
+    return name.split(".")[-1]
+
+
+_TIMES = ("t", "time")  # Names of arrays with the time
 
 
 def _choose_variables(variables, chosen):
@@ -247,20 +514,28 @@ def _choose_variables(variables, chosen):
     # The names which are used in the examples of strid
     if "y" in arrays:
         return ["u", "y"] if "u" in arrays else ["y"]
-    return [max(arrays, key=lambda name: arrays[name].size)]
+    largest = max(arrays, key=lambda name: arrays[name].size)
+    size = arrays[largest].size
+    if max(arrays[largest].shape) < size:
+        return [largest]
+    # One array for each channel
+    names = [name for name, value in arrays.items()
+             if value.size == max(value.shape) == size
+             and _last_part(name).lower() not in _TIMES]
+    return names or [largest]
 
 
 def _find_scalar(variables, names):
     for name in names:
-        value = variables.get(name)
-        if value is not None and np.size(value) == 1:
-            return float(np.ravel(value)[0])
+        for key, value in variables.items():
+            if _last_part(key) == name and np.size(value) == 1:
+                return float(np.real(np.ravel(value)[0]))
     return None
 
 
 # Excel
 
-def _read_excel(path, options):
+def _read_excel(path, options, warnings):
     try:
         import openpyxl
     except ImportError as error:
@@ -278,31 +553,31 @@ def _read_excel(path, options):
             values_only=True)]
     finally:
         book.close()
-    rows = rows[options["skip_rows"]:]
-    rows = [row for row in rows if any(x is not None for x in row)]
+    cells = _Cells()
+    numbers = [i for i in range(options["skip_rows"], len(rows))
+               if not all(map(_is_empty, rows[i]))]
+    rows = [rows[i] for i in numbers]
+    width = max((max((j+1 for j, x in enumerate(row) if not _is_empty(x)),
+                     default=0) for row in rows), default=0)
+    rows = [(row + [None]*width)[:width] for row in rows]
+    start = cells.find_start(rows)
+    if start is None:
+        raise ReadError("There are no rows with numbers in the sheet")
+    header = None if options["header"] is False else _find_header(rows, start)
+    if options["header"] and header is None:  # Names which are numbers
+        header, start = 0, 1
+    options["header"] = header is not None
+    names = None if header is None else _find_names(
+        rows[header], rows[header+1:start], width)
+    rows, numbers = rows[start:], numbers[start:]
+    count = _drop_last_rows(rows, cells.is_data, warnings)
+    rows, numbers = rows[:count], numbers[:count]
     if not rows:
-        raise ReadError("The sheet is empty")
-
-    def is_data(row):
-        return all(x is None or isinstance(x, (int, float)) for x in row)
-    if options["header"] is None:
-        options["header"] = not is_data(rows[0])
-    names = None
-    if options["header"]:
-        names = ["" if x is None else str(x) for x in rows[0]]
-        rows = rows[1:]
-    width = max(map(len, rows)) if rows else 0
-    try:
-        table = np.array([[np.nan if x is None else float(x)
-                           for x in row + [None]*(width - len(row))]
-                          for row in rows], dtype=float)
-    except (TypeError, ValueError) as error:
-        raise ReadError("A cell is not a number: {0}".format(error)) from error
-    # Columns without any numbers, e.g. after the last channel
-    keep = ~np.isnan(table).all(axis=0)
-    if names is not None:
-        names = [name for name, k in zip(names, keep) if k]
-    return table[:, keep], names
+        raise ReadError("There are no rows with numbers in the sheet")
+    table = _make_table(rows, numbers, width, cells, warnings)
+    dates = [i for i, x in enumerate(rows[0])
+             if cells.find_seconds(x) is not None]
+    return table, names, dates
 
 
 def list_sheets(path):
@@ -326,6 +601,47 @@ def list_variables(path, format=None):
         return {}
     return {name: value.shape for name, value in _find_variables(
         path, format).items()}
+
+
+def find_sampling(time):
+    """Sampling rate (Hz) from the time of the samples
+
+    Returns
+    -------
+    fs : float
+    is_even : bool
+        False if the time step varies, apart from few digits in the time
+
+    Raises
+    ------
+    ReadError
+        If the time does not increase
+    """
+    dt = np.diff(time)
+    if not np.isfinite(dt).all():
+        raise ReadError("The time column has missing values")
+    mean, median = dt.mean(), np.median(dt)
+    # The deviation is at least half a step if samples are missing. It can be
+    # larger when the time has few digits, but then many of the steps differ.
+    grid = time[0] + mean*np.arange(len(time))
+    many = np.mean(np.abs(dt - median) > .01*mean) > .05
+    is_grid = mean > 0 and dt.min() >= 0 and (
+        np.abs(time - grid).max() < (1.5 if many else .25)*mean)
+    if not is_grid and median <= 0:
+        raise ReadError(
+            "The time column does not increase, or has too few digits. Give "
+            "the sampling rate instead, without a time column.")
+    is_even = is_grid and (
+        np.abs(dt - mean).max() <= .01*mean
+        or len(np.unique(np.round(dt/mean, 3))) <= 2)
+    # The mean step is more exact when the time has few digits, the median is
+    # not disturbed by gaps
+    return float("{0:.6g}".format(1/(mean if is_grid else median))), is_even
+
+
+def _find_steps(time):
+    dt = np.diff(time)
+    return dt.min(), dt.max()
 
 
 def _split_unit(name):
@@ -363,7 +679,8 @@ def read_file(path, **options):
         "acc1 [m/s2]". It is detected by default.
     time_column : Optional[int]
         Number of the column (or row) with the time in seconds, from 0. The
-        sampling rate is found from it, and it is not a channel.
+        sampling rate is found from it, and it is not a channel. It can also
+        have the date and time, e.g. "2024-05-01 12:00:00.02".
     fs : Optional[float]
         Sampling rate (Hz), needed without a time column. A numpy or MATLAB
         file may have it as a variable named "fs".
@@ -373,7 +690,9 @@ def read_file(path, **options):
         time in arrays.
     variable : Optional[str or list[str]]
         Names of the arrays in a numpy or MATLAB file. By default "y", and
-        "u" as inputs if it exists, else the largest array.
+        "u" as inputs if it exists, else the largest array, or all the
+        arrays with one channel each. An array in a MATLAB structure is
+        named by both, e.g. "data.acc".
     sheet : Optional[str]
         Name of the sheet in an Excel file, by default the first
     columns : Optional[list[int]]
@@ -404,11 +723,11 @@ def read_file(path, **options):
     if not os.path.exists(path):
         raise ReadError("The file {0} does not exist".format(path))
     format = options["format"] = find_format(path, options["format"])
-    fs, names, kinds = options["fs"], None, None
+    fs, names, kinds, dates, warnings = options["fs"], None, None, [], []
     try:
         if format in ("text", "excel"):
-            table, names = (_read_text if format == "text" else _read_excel)(
-                path, options)
+            read = _read_text if format == "text" else _read_excel
+            table, names, dates = read(path, options, warnings)
             if options["orientation"] is None:
                 options["orientation"] = "columns"
             if options["orientation"] == "columns":
@@ -417,12 +736,18 @@ def read_file(path, **options):
             variables = _find_variables(path, format)
             chosen = _choose_variables(variables, options["variable"])
             options["variable"] = chosen if len(chosen) > 1 else chosen[0]
+            if any(np.iscomplexobj(variables[name]) for name in chosen):
+                raise ReadError("The values are complex numbers, and "
+                                "measurements must be real")
             arrays = [np.atleast_2d(np.asarray(variables[name], dtype=float))
                       for name in chosen]
             if options["orientation"] is None:
                 options["orientation"] = (
                     "rows" if arrays[0].shape[1] >= arrays[0].shape[0]
                     else "columns")
+                if all(min(x.shape) == 1 for x in arrays):
+                    arrays = [x.reshape(1, -1) for x in arrays]
+                    options["orientation"] = "rows"
             if options["orientation"] == "columns":
                 arrays = [x.T for x in arrays]
             if len(set(x.shape[1] for x in arrays)) != 1:
@@ -432,14 +757,25 @@ def read_file(path, **options):
             if len(chosen) > 1 or chosen[0]:
                 names, kinds = [], []
                 for name, x in zip(chosen, arrays):
-                    names += ["{0}{1}".format(name, i+1)
-                              for i in range(len(x))]
+                    name = _last_part(name)
+                    names += [name] if len(x) == 1 and name not in (
+                        "u", "y") else ["{0}{1}".format(name, i+1)
+                                        for i in range(len(x))]
                     kinds += ["input" if name == "u" else "output"]*len(x)
             if fs is None:
                 fs = _find_scalar(variables, ("fs", "Fs", "sampling_rate"))
                 if fs is None:
                     dt = _find_scalar(variables, ("dt", "Ts"))
                     fs = None if not dt else 1/dt
+            if fs is None and options["time_column"] is None:
+                for name, value in variables.items():
+                    if (_last_part(name).lower() in _TIMES and name not in
+                            chosen and np.size(value) == table.shape[1]):
+                        fs, is_even = find_sampling(
+                            np.ravel(value).astype(float))
+                        if not is_even:
+                            warnings.append(_UNEVEN.format(
+                                *_find_steps(np.ravel(value)), fs))
     except ReadError:
         raise
     except (OSError, ValueError, KeyError, IndexError) as error:
@@ -447,7 +783,6 @@ def read_file(path, **options):
             error)) from error
     if table.ndim != 2 or table.shape[1] < 2:
         raise ReadError("There must be at least two samples in the file")
-    warnings = []
     time_column = options["time_column"]
     if time_column is not None:
         if not -len(table) <= time_column < len(table):
@@ -461,24 +796,30 @@ def read_file(path, **options):
             names = [names[i] for i in keep if i < len(names)]
         if kinds is not None:
             kinds = [kinds[i] for i in keep]
-        dt = np.diff(time)
-        median = np.median(dt)
-        if not np.isfinite(dt).all() or median <= 0:
-            raise ReadError("The time column does not increase")
-        is_even = np.abs(dt - median).max() <= .01*median
+        rate, is_even = find_sampling(time)
         if options["fs"] is None:
-            # The mean step is more exact when the time has few digits, the
-            # median is not disturbed by gaps
-            fs = float("{0:.6g}".format(1/(dt.mean() if is_even else median)))
+            fs = rate
         if not is_even:
-            warnings.append(
-                "Uneven sampling: the time step varies between {0:.4g} and "
-                "{1:.4g} s. The data is used as if it was sampled evenly at "
-                "{2:.4g} Hz.".format(dt.min(), dt.max(), fs))
+            warnings.append(_UNEVEN.format(*_find_steps(time), fs))
+    else:
+        keep = range(len(table))
     if fs is None:
         raise ReadError("Give the sampling rate, or the column with the time")
     if not fs > 0:
         raise ReadError("The sampling rate must be positive")
+    if format in ("text", "excel") and options["orientation"] == "columns":
+        # Columns without numbers, and another column with date or time
+        used = [k for k, i in enumerate(keep) if np.isfinite(table[k]).any()
+                and (time_column is None or i not in dates)]
+        lost = [names[k] for k in range(len(keep))
+                if names is not None and len(names) == len(table)
+                and k not in used and names[k]]
+        if lost and used:
+            warnings.append("Left out, since they are not measurements: "
+                            "{0}.".format(", ".join(lost)))
+        if names is not None:
+            names = [names[k] for k in used if k < len(names)]
+        table = table[used]
     if len(table) == 0:
         raise ReadError("There are no channels in the file")
     count = len(table)
