@@ -193,3 +193,34 @@ class Scene(object):
         if deformation is None:
             return self.points
         return self.points + amplitude*(deformation*np.exp(1j*phase)).real
+
+
+def find_line_width(xy, lines, widest=1.6, thinnest=.2, share=.5, cell=12.):
+    """Width of the lines (pixels) which leaves room between them
+
+    Arguments
+    ---------
+    xy : 2darray
+        Positions of the points on the screen
+    lines : 2darray
+        Numbers of the points at the ends of each line
+    widest, thinnest : float
+        Limits of the width
+    share : float
+        Largest share of the area of the model which the lines cover
+    cell : float
+        The area is found by the squares of this size which have a line
+    """
+    if len(lines) == 0:
+        return widest
+    start, stop = xy[lines[:, 0]], xy[lines[:, 1]]
+    lengths = np.linalg.norm(stop - start, axis=1)
+    # Points along the lines, a limited number when it is zoomed far in
+    counts = np.clip(lengths/cell, 1, 100).astype(int) + 1
+    first = np.cumsum(counts) - counts
+    index = np.repeat(np.arange(len(lines)), counts)
+    t = (np.arange(counts.sum()) - first[index])/(counts[index] - 1)
+    points = start[index] + t[:, None]*(stop - start)[index]
+    area = cell**2*len(np.unique(np.floor(points/cell), axis=0))
+    width = share*area/max(lengths.sum(), 1e-9)
+    return float(np.clip(width, thinnest, widest))

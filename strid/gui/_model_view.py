@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """View of a mesh and a mode shape in 3D, drawn by Qt itself"""
 import numpy as np
-from PySide6.QtCore import QPointF, QTimer, Qt, Signal
+from PySide6.QtCore import QLineF, QPointF, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor, QFont, QImage, QPainter, QPen, QPolygonF)
 from PySide6.QtWidgets import QWidget
 from ._figures import ACCENT, INK, TEXT
-from ._scene import project_points
+from ._scene import find_line_width, project_points
 
 VIEWS = {"Isometric": (-60., 25.), "From the front (xz)": (-90., 0.),
          "From the side (yz)": (0., 0.), "From above (xy)": (-90., 90.)}
@@ -52,6 +52,7 @@ class ModelView(QWidget):
         self.azimuth, self.elevation = VIEWS["Isometric"]
         self.zoom, self.pan = 1., np.zeros(2)
         self._press = None
+        self._line_width, self._width_key = 1.6, None
         self._timer = QTimer(self, interval=INTERVAL)
         self._timer.timeout.connect(self._advance)
         self.setMinimumSize(200, 200)
@@ -159,10 +160,12 @@ class ModelView(QWidget):
             return
         deformed = scene.deformation is not None
         base, _ = self._to_screen(scene.points)
+        width = self._find_line_width(base)
         moved, depth = self._to_screen(
             scene.find_points(self.phase, self.amplitude))
         if deformed and self.show_undeformed:
-            self._draw_lines(painter, base, QPen(QColor("#c4c4c4"), 1.))
+            self._draw_lines(painter, base, QPen(
+                QColor("#c4c4c4"), min(width, 1.)))
             if len(scene.lines) == 0:
                 # Only points: where they were, and how they have moved
                 painter.setPen(QPen(QColor("#c4c4c4"), 1.))
@@ -183,7 +186,7 @@ class ModelView(QWidget):
         if scene.overlay is not None:
             other, _ = self._to_screen(
                 scene.find_points(self.phase, self.amplitude, True))
-            pen = QPen(QColor(OVERLAY), 1.6)
+            pen = QPen(QColor(OVERLAY), width)
             self._draw_lines(painter, other, pen)
             if len(scene.lines) == 0:
                 for (x, y), (u, v) in zip(base, other):
@@ -195,7 +198,7 @@ class ModelView(QWidget):
                     painter.drawEllipse(QPointF(x, y), 2.5, 2.5)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
             self._draw_legend(painter)
-        self._draw_lines(painter, moved, QPen(QColor(INK), 1.6))
+        self._draw_lines(painter, moved, QPen(QColor(INK), width))
         if len(scene.lines) == 0 or len(scene.points) <= 400:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(INK))
@@ -217,10 +220,22 @@ class ModelView(QWidget):
             painter.setPen(QColor(TEXT))
             painter.drawText(QPointF(42., y + 4), text)
 
+    def _find_line_width(self, xy):
+        """Thinner lines when they are close, to see through a dense model"""
+        key = (self.scene, self.azimuth, self.elevation, self.zoom,
+               self.width(), self.height())
+        if key != self._width_key:
+            self._width_key = key
+            self._line_width = find_line_width(xy, self.scene.lines)
+        return self._line_width
+
     def _draw_lines(self, painter, xy, pen):
+        lines = self.scene.lines
+        if len(lines) == 0:
+            return
         painter.setPen(pen)
-        for i, j in self.scene.lines:
-            painter.drawLine(QPointF(*xy[i]), QPointF(*xy[j]))
+        painter.drawLines([QLineF(*ends) for ends in np.hstack(
+            [xy[lines[:, 0]], xy[lines[:, 1]]]).tolist()])
 
     def _draw_sensors(self, painter, xy):
         scene = self.scene
@@ -254,8 +269,13 @@ class ModelView(QWidget):
                     QPointF(*end), QPointF(*(end - 7*along + 3.5*across)),
                     QPointF(*(end - 7*along - 3.5*across))]))
             if self.show_names or is_marked:
+                position = QPointF(*(end + [4., -3.]))
+                if len(scene.lines):  # To read the name on the lines
+                    box = painter.fontMetrics().tightBoundingRect(name)
+                    painter.fillRect(QRectF(box).translated(position).adjusted(
+                        -2, -2, 2, 2), QColor(255, 255, 255, 200))
                 painter.setPen(color)
-                painter.drawText(QPointF(*(end + [4., -3.])), name)
+                painter.drawText(position, name)
 
     def _draw_axes(self, painter):
         """The directions of x, y and z, in the lower left corner"""

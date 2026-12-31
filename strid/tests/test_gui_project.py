@@ -782,6 +782,28 @@ def make_spatial_model(n=5):
         [node.dofs[0] for node in left[1:]], constraints)
 
 
+class TestLineWidth(unittest.TestCase):
+    def test_dense_lines_are_thin(self):
+        from strid.gui._scene import find_line_width
+        def make_ladder(count):  # With 500 pixels from end to end
+            y = np.linspace(0, 500, count)
+            xy = np.vstack([np.c_[0*y, y], np.c_[0*y + 100, y]])
+            i = np.arange(count - 1)
+            return xy, np.vstack([
+                np.c_[i, i+1], np.c_[i, i+1] + count,
+                np.c_[np.arange(count), np.arange(count) + count]])
+        sparse, dense, denser = (
+            find_line_width(*make_ladder(n)) for n in (6, 250, 5000))
+        self.assertEqual(sparse, 1.6)
+        self.assertTrue(.5 < dense < 1.3)
+        self.assertEqual(denser, .2)
+        # The view along the lines, one point, and nothing
+        xy, lines = make_ladder(6)
+        self.assertEqual(find_line_width(xy*[0., 1.], lines), 1.6)
+        self.assertEqual(find_line_width(xy*0., lines), 1.6)
+        self.assertEqual(find_line_width(xy, lines[:0]), 1.6)
+
+
 class TestShapes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

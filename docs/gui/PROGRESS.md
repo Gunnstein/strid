@@ -190,6 +190,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   is much faster, and the guide shows how the stiffness matrix gives the
   shape between the sensors.
 
+- The 3D view draws models with thousands of elements more than twice as
+  fast, with thinner lines when they are close, and names which can be read
+  on the lines.
+
 ## Next
 
 What is found by using the program.

@@ -912,7 +912,7 @@ def draw_scenes(figure, scenes, titles, azimuth=-60., elevation=25.):
         Direction to the viewer, see `project_points`
     """
     from matplotlib.collections import LineCollection
-    from ._scene import project_points
+    from ._scene import find_line_width, project_points
     figure.clear()
     columns = min(len(scenes), 4)
     rows = int(np.ceil(len(scenes)/columns))
@@ -924,10 +924,19 @@ def draw_scenes(figure, scenes, titles, azimuth=-60., elevation=25.):
         still, _ = project_points(scene.points, azimuth, elevation)
         moved, _ = project_points(scene.find_points(), azimuth, elevation)
         if len(scene.lines):
+            # The size of the picture in points, as the width of the lines
+            box = axes.get_position()
+            size = 72*min(figure.get_figwidth()*box.width,
+                          figure.get_figheight()*box.height)
+            length = max(np.ptp(still, axis=0).max(), 1e-12)
+            width = find_line_width(
+                still*size/length, scene.lines, widest=1.1,
+                thinnest=.08, cell=6.)
             axes.add_collection(LineCollection(
-                still[scene.lines], colors="#bbbbbb", linewidths=.6))
+                still[scene.lines], colors="#bbbbbb",
+                linewidths=min(width, .6)))
             axes.add_collection(LineCollection(
-                moved[scene.lines], colors=INK, linewidths=1.1))
+                moved[scene.lines], colors=INK, linewidths=width))
         else:
             axes.plot(still[:, 0], still[:, 1], "o", color="#bbbbbb", ms=3)
         for index, direction, _ in scene.sensors:

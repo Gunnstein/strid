@@ -88,6 +88,8 @@ def main():
 
     def save(widget, name):
         process()
+        while isinstance(widget, FormDialog) and widget._fits > 0:
+            QTest.qWait(10)  # The height follows the wrapped texts
         widget.grab().save(os.path.join(FOLDER, name + ".png"))
         print(name)
 
