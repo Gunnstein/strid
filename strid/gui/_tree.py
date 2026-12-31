@@ -1,0 +1,233 @@
+# -*- coding: utf-8 -*-
+"""Tree with the recordings, identifications and picked modes of a project"""
+import json
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QBrush, QColor
+from PySide6.QtWidgets import QInputDialog, QMenu, QTreeWidget, QTreeWidgetItem
+from ._code import format_call
+from ._preprocess import STEPS
+
+_ROLE = Qt.ItemDataRole.UserRole
+_GREY = QBrush(QColor("#888888"))
+_WARNING = QBrush(QColor("#a8520b"))
+
+
+class ProjectTree(QTreeWidget):
+    """Shows what the project has, and chooses what the panels show
+
+    Signals
+    -------
+    recording_chosen(str), identification_chosen(str)
+        The name of the item which was clicked
+    mode_chosen(str, str)
+        Names of the identification and the picked mode
+    command_requested(str)
+        Python code to run in the console
+    identification_requested(str)
+        Open the form for a new identification of a recording
+    edit_requested(str)
+        Open the form of an identification
+    run_requested(str)
+        Run an identification
+    """
+    recording_chosen = Signal(str)
+    identification_chosen = Signal(str)
+    mode_chosen = Signal(str, str)
+    command_requested = Signal(str)
+    identification_requested = Signal(str)
+    edit_requested = Signal(str)
+    run_requested = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setHeaderHidden(True)
+        self.setMinimumWidth(220)
+        self._project = None
+        self._shown = None
+        self._collapsed = set()
+        self.itemClicked.connect(self._on_clicked)
+        self.itemDoubleClicked.connect(self._on_double_clicked)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._open_menu)
+        self.itemCollapsed.connect(
+            lambda item: self._collapsed.add(self._key(item)))
+        self.itemExpanded.connect(
+            lambda item: self._collapsed.discard(self._key(item)))
+
+    @staticmethod
+    def _key(item):
+        return json.dumps(item.data(0, _ROLE))
+
+    def focus(self):
+        self.setFocus()
+
+    def update_content(self, project, running=()):
+        """Show the project
+
+        Arguments
+        ---------
+        project : Project
+        running : list[str]
+            Names of the identifications which are running
+        """
+        self._project = project
+        state = (id(project), project._dump()[0], tuple(running), tuple(
+            id(x.result) for x in project.identifications.values()))
+        if state == self._shown:
+            return
+        self._shown = state
+        current = self.currentItem()
+        current = None if current is None else self._key(current)
+        self.blockSignals(True)
+        self.clear()
+        group = self._add(None, "Recordings", ("group", "recordings"))
+        group.setToolTip(0, "The measurements. Add them by File > Import "
+                         "data, or project.add_recording in the console.")
+        for recording in project.recordings.values():
+            samples = recording.data.shape[1]
+            item = self._add(group, recording.name,
+                             ("recording", recording.name))
+            item.setToolTip(0, "{0} channels, {1} samples at {2:g} Hz, "
+                            "{3:.4g} s".format(len(recording.channels),
+                                               samples, recording.fs,
+                                               recording.duration))
+            if recording.check():
+                item.setForeground(0, _WARNING)
+                item.setToolTip(0, item.toolTip(0) + "\n" + "\n".join(
+                    recording.check()))
+            for number, step in enumerate(recording.steps):
+                child = self._add(item, step.describe(),
+                                  ("step", recording.name, number))
+                child.setToolTip(0, STEPS[step.kind].doc)
+                if not step.enabled:
+                    child.setForeground(0, _GREY)
+                    child.setText(0, step.describe() + " (off)")
+        group = self._add(None, "Identifications",
+                          ("group", "identifications"))
+        group.setToolTip(0, "Each identification is one method with its "
+                         "settings, and has its own picked modes.")
+        for name, x in project.identifications.items():
+            recording = project.recordings.get(x.recording)
+            if name in running:
+                status = "running"
+            elif x.result is None:
+                status = "not run"
+            elif recording is not None and x.is_outdated(recording):
+                status = "outdated"
+            else:
+                status = "{0} modes".format(len(x.picked))
+            item = self._add(group, "{0}  ({1})".format(name, status),
+                             ("identification", name))
+            item.setToolTip(0, "{0} of {1}, orders {2}".format(
+                x.title, x.recording, x.describe_orders()))
+            if status in ("not run", "outdated"):
+                item.setForeground(0, _WARNING)
+            for picked in x.picked:
+                self._add(item, "{0}   {1:.3f} Hz   {2:.2f} %".format(
+                    picked.name, picked.mode.f, picked.mode.xi*100),
+                    ("mode", name, picked.name))
+        self.expandAll()
+        for item in self._all_items():
+            key = self._key(item)
+            if key in self._collapsed:
+                item.setExpanded(False)
+            if key == current:
+                self.setCurrentItem(item)
+        self.blockSignals(False)
+
+    def _add(self, parent, text, data):
+        item = QTreeWidgetItem([text])
+        item.setData(0, _ROLE, list(data))
+        if parent is None:
+            self.addTopLevelItem(item)
+            font = item.font(0)
+            font.setBold(True)
+            item.setFont(0, font)
+        else:
+            parent.addChild(item)
+        return item
+
+    def _all_items(self):
+        stack = [self.topLevelItem(i)
+                 for i in range(self.topLevelItemCount())]
+        while stack:
+            item = stack.pop()
+            yield item
+            stack += [item.child(i) for i in range(item.childCount())]
+
+    def find_item(self, *data):
+        """The item with this data, e.g. ("recording", name), or None"""
+        return next((item for item in self._all_items()
+                     if item.data(0, _ROLE) == list(data)), None)
+
+    def _on_clicked(self, item):
+        kind, *names = item.data(0, _ROLE)
+        if kind in ("recording", "step"):
+            self.recording_chosen.emit(names[0])
+        elif kind == "identification":
+            self.identification_chosen.emit(names[0])
+        elif kind == "mode":
+            self.mode_chosen.emit(*names)
+
+    def _on_double_clicked(self, item):
+        kind, *names = item.data(0, _ROLE)
+        if kind == "identification":
+            self.edit_requested.emit(names[0])
+
+    def _rename(self, kind, name):
+        new, accepted = QInputDialog.getText(
+            self, "Rename", "New name of {0}".format(name), text=name)
+        new = new.strip()
+        if accepted and new and new != name:
+            self.command_requested.emit(format_call(
+                "project.rename_" + kind, name, new))
+
+    def _open_menu(self, position):
+        item = self.itemAt(position)
+        if item is None:
+            return
+        kind, *names = item.data(0, _ROLE)
+        menu = QMenu(self)
+        run = self.command_requested.emit
+        if kind == "recording":
+            name = names[0]
+            menu.addAction("New identification...",
+                           lambda: self.identification_requested.emit(name))
+            steps = menu.addMenu("Add preprocessing step")
+            for key, description in STEPS.items():
+                if not description.parameters:
+                    steps.addAction(description.title, lambda key=key: run(
+                        format_call("project.add_step", name, key)))
+            menu.addSeparator()
+            menu.addAction("Rename...",
+                           lambda: self._rename("recording", name))
+            menu.addAction("Remove", lambda: run(format_call(
+                "project.remove_recording", name)))
+        elif kind == "step":
+            name, number = names
+            step = self._project.recordings[name].steps[number]
+            menu.addAction(
+                "Switch on" if not step.enabled else "Switch off",
+                lambda: run(format_call("project.set_step", name, number,
+                                        enabled=not step.enabled)))
+            menu.addAction("Remove", lambda: run(format_call(
+                "project.remove_step", name, number)))
+        elif kind == "identification":
+            name = names[0]
+            menu.addAction("Run", lambda: self.run_requested.emit(name))
+            menu.addAction("Change...",
+                           lambda: self.edit_requested.emit(name))
+            menu.addSeparator()
+            menu.addAction("Rename...",
+                           lambda: self._rename("identification", name))
+            menu.addAction("Remove all picked modes", lambda: run(
+                format_call("project.unpick_all", name)))
+            menu.addAction("Remove", lambda: run(format_call(
+                "project.remove_identification", name)))
+        elif kind == "mode":
+            name, mode = names
+            menu.addAction("Remove", lambda: run(format_call(
+                "project.unpick", name, mode)))
+        else:
+            return
+        menu.exec(self.viewport().mapToGlobal(position))

@@ -1,0 +1,206 @@
+# -*- coding: utf-8 -*-
+"""Forms for the parameters of preprocessing steps and methods"""
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
+    QLineEdit, QVBoxLayout, QWidget)
+
+_HINT = "color: #666666; font-size: 11px;"
+
+
+class Hint(QLabel):
+    """A small grey text which explains a field
+
+    The lines are wrapped. The label asks for the height of its lines, since
+    the layouts of forms do not find it by themselves.
+    """
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setWordWrap(True)
+        self.setStyleSheet(_HINT)
+        self.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse)
+
+    def _fit(self):
+        if self.isVisible():
+            height = self.heightForWidth(self.width())
+            if height > 0 and height != self.minimumHeight():
+                self.setMinimumHeight(height)
+
+    def setText(self, text):
+        super().setText(text)
+        self._fit()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+
+def make_hint(text):
+    """A small grey text which explains a field"""
+    return Hint(text)
+
+
+def parse_number(text, kind=float, optional=False, name="The value"):
+    """The number in a text field
+
+    Raises a ValueError with a message for the user if it is not a number.
+    """
+    text = text.strip().replace(",", ".")
+    if text == "":
+        if optional:
+            return None
+        raise ValueError("{0} is missing".format(name))
+    try:
+        if kind is int:
+            value = float(text)
+            if value != int(value):
+                raise ValueError
+            return int(value)
+        return float(text)
+    except ValueError:
+        raise ValueError("{0} must be {1}, not {2!r}".format(
+            name, "a whole number" if kind is int else "a number",
+            text)) from None
+
+
+def parse_integers(text, name="The value"):
+    """A list of whole numbers separated by commas or spaces, or None"""
+    parts = text.replace(",", " ").split()
+    if not parts:
+        return None
+    return [parse_number(part, int, name=name) for part in parts]
+
+
+class ParameterForm(QWidget):
+    """Fields for a list of parameters, each with an explanation
+
+    Arguments
+    ---------
+    parameters : list[Parameter]
+        See strid.gui._preprocess.Parameter
+    values : Optional[dict]
+        The values to start with, by default the default values
+
+    Properties
+    ----------
+    values : dict
+        The values in the fields. A ValueError with a message for the user
+        is raised if a field is not valid.
+    """
+    def __init__(self, parameters, values=None, parent=None):
+        super().__init__(parent)
+        self._parameters = parameters
+        self._fields = {}
+        layout = QFormLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        values = values or {}
+        for p in parameters:
+            value = values.get(p.name, p.default)
+            if p.choices is not None:
+                field = QComboBox()
+                for choice in p.choices:
+                    field.addItem(str(choice), choice)
+                field.setCurrentIndex(max(field.findData(value), 0))
+            elif isinstance(p.default, bool):
+                field = QCheckBox()
+                field.setChecked(bool(value))
+            else:
+                if isinstance(value, (list, tuple)):
+                    text = ", ".join(map(str, value))
+                else:
+                    text = "" if value is None else "{0:g}".format(
+                        value) if isinstance(value, float) else str(value)
+                field = QLineEdit(text)
+                if p.optional:
+                    field.setPlaceholderText("None")
+            field.setToolTip(p.doc)
+            self._fields[p.name] = field
+            layout.addRow(p.label, field)
+            layout.addRow("", make_hint(p.doc))
+
+    def field(self, name):
+        return self._fields[name]
+
+    @property
+    def values(self):
+        out = {}
+        for p in self._parameters:
+            field = self._fields[p.name]
+            if p.choices is not None:
+                out[p.name] = field.currentData()
+            elif isinstance(p.default, bool):
+                out[p.name] = field.isChecked()
+            elif p.name == "channels":
+                out[p.name] = parse_integers(field.text(), p.label)
+            else:
+                kind = int if isinstance(p.default, int) else float
+                out[p.name] = parse_number(
+                    field.text(), kind, p.optional, p.label)
+        return out
+
+
+class FormDialog(QDialog):
+    """Dialog with fields, which shows what is wrong instead of closing
+
+    The subclasses add their fields to `self.form` (a QVBoxLayout) and
+    implement `make_command`, which returns the Python code to run or raises
+    a ValueError with a message for the user.
+
+    Properties
+    ----------
+    command : str
+        The code, after the dialog is accepted
+    """
+    def __init__(self, title, parent=None):
+        super().__init__(parent, windowTitle=title)
+        self.command = ""
+        self.fits_content = True  # False to keep the height which is set
+        layout = QVBoxLayout(self)
+        self.form = QVBoxLayout()
+        layout.addLayout(self.form)
+        self.message = QLabel()
+        self.message.setWordWrap(True)
+        self.message.setStyleSheet("color: #c0392b;")
+        self.message.hide()
+        layout.addWidget(self.message)
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+    def make_command(self):
+        raise NotImplementedError
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Twice, the hints find their heights after the first layout
+        QTimer.singleShot(0, self._fit)
+        QTimer.singleShot(50, self._fit)
+
+    def _fit(self):
+        """Make room for the wrapped lines of the hints"""
+        self.layout().activate()
+        height = self.minimumSizeHint().height()
+        if height > self.height() or self.fits_content:
+            self.resize(self.width(), height)
+
+    def show_message(self, text):
+        self.message.setText(text)
+        self.message.setVisible(bool(text))
+
+    def accept(self):
+        try:
+            self.command = self.make_command()
+        except (ValueError, KeyError) as error:
+            self.show_message(str(error).strip("'\""))
+            return
+        self.show_message("")
+        super().accept()

@@ -29,12 +29,25 @@ dynamic = ["version"]
 [project.optional-dependencies]
 # Interactive figures, for picking modes in the stabilization diagram
 jupyter = ["ipympl"]
+# The graphical user interface, started by the command strid-gui
+gui = [
+    "pyside6-essentials>=6.6",
+    "qtconsole>=5.5",
+    "ipykernel>=6",
+    "openpyxl",
+]
+
+[project.scripts]
+strid-gui = "strid.gui:main"
 
 [project.urls]
 repository = "https://github.com/gunnstein/strid"
 
 [tool.setuptools]
-packages = ["strid", "strid.tests"]
+packages = ["strid", "strid.gui", "strid.tests"]
+
+[tool.setuptools.package-data]
+"strid.gui" = ["*.svg", "icons/*.svg"]
 
 [tool.setuptools.dynamic]
 version = {attr = "strid.__version__"}

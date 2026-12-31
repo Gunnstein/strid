@@ -9,6 +9,11 @@
 !hell.gif
 !strid/
 !strid/*.py
+!strid/gui/
+!strid/gui/*.py
+!strid/gui/*.svg
+!strid/gui/icons/
+!strid/gui/icons/*.svg
 !strid/tests/
 !strid/tests/*.py
 !examples/
@@ -29,6 +34,12 @@
 !docs/
 !docs/logo/
 !docs/logo/*.svg
+!docs/gui/
+!docs/gui/*.md
+!docs/gui/*.py
+!docs/gui/images/
+!docs/gui/images/*.png
+!CHANGELOG.md
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml

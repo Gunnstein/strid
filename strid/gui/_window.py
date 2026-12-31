@@ -1,0 +1,440 @@
+# -*- coding: utf-8 -*-
+"""The main window"""
+from ._commands import Commands
+from ._config import Config
+from ._config_actions import ConfigActions, LAYOUT_VERSION
+from ._code import Code, format_call, format_path
+from ._console import Console
+from ._data_panel import DataPanel
+from ._dialogs import IdentificationDialog, ImportDialog
+from ._icon import make_icon
+from ._jobs import JobList
+from ._log_panel import LogPanel
+from ._menus import make_menus
+from ._panels import FigurePanel
+from ._program_log import ProgramLog
+from ._project import Project, ProjectError
+from ._readers import FILTERS
+from ._stabilization import StabilizationPanel
+from ._tree import ProjectTree
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QDockWidget, QFileDialog, QLabel, QMainWindow, QMessageBox, QWidget)
+import logging
+import numpy as np
+import os
+import strid
+
+logger = logging.getLogger(__name__)
+PROJECT_FILTER = "strid project (*.strid)"
+
+
+class MainWindow(ConfigActions, QMainWindow):
+    """Window which shows the variable `project` of its console
+
+    Arguments
+    ---------
+    config : Optional[strid.gui._config.Config]
+        Settings, nothing is remembered without it
+    log : Optional[strid.gui._program_log.ProgramLog]
+
+    Attributes
+    ----------
+    console : Console
+        Everything which changes the project is run here
+    tree, data, stabilization, log_panel
+        The panels
+    jobs : JobList
+        The work in the background
+    """
+    def __init__(self, config=None, log=None):
+        super().__init__()
+        self.config = config or Config()
+        self.log = log or ProgramLog()
+        self.setWindowTitle("strid")
+        self.setWindowIcon(make_icon())
+        self.resize(1400, 880)
+        self._closed = False
+        self._error = None  # Shown in the status bar, from the last command
+        self._project_path = None  # The last one in the recent files
+        self._last_project = None
+
+        settings = self.config.settings
+        self.log_panel = LogPanel()
+        self.tree = ProjectTree()
+        self.data = DataPanel()
+        self.stabilization = StabilizationPanel()
+        self.data.nperseg = self.stabilization.nperseg = (
+            settings["spectra"]["nperseg"])
+        self.data.segment.setCurrentText(str(self.data.nperseg))
+        self.stabilization.background.setCurrentText(
+            settings["spectra"]["background"])
+        self.jobs = JobList()
+        self.console = Console({
+            "project": Project(), "Project": Project, "gui": Commands(self),
+            "strid": strid, "np": np})
+        self.shell = self.console.shell
+        self._make_docks()
+        self.actions_by_name = make_menus(self)
+        self._first_layout = self.saveState(LAYOUT_VERSION)
+
+        self.notice = QLabel()
+        self.notice.setStyleSheet("color: #c0392b;")
+        self.statusBar().addPermanentWidget(self.jobs)
+        self.statusBar().addPermanentWidget(self.notice)
+        self._connect()
+        self.refresh()
+        problems = self.config.problems + [self.log.problem or ""]
+        if any(problems):
+            self.set_notice("\n".join(problems).strip())
+        self.log.on_error = self.set_notice
+
+    @property
+    def project(self):
+        """The variable `project` of the console, None if it is not one"""
+        project = self.shell.user_ns.get("project")
+        return project if isinstance(project, Project) else None
+
+    # Panels
+
+    def _make_docks(self):
+        # The panels fill the window, as tabs which can be moved
+        center = QWidget()
+        center.setMaximumSize(0, 0)
+        self.setCentralWidget(center)
+        self.setDockNestingEnabled(True)
+        left = Qt.DockWidgetArea.LeftDockWidgetArea
+        right = Qt.DockWidgetArea.RightDockWidgetArea
+        self._add_dock("Project", self.tree, left, 250, "Alt+P",
+                       self.tree.focus)
+        self._add_dock("Data", self.data, right, 1100, "Alt+D",
+                       self.data.setFocus)
+        self._add_dock("Stabilization", self.stabilization, right, 1100,
+                       "Alt+S", self.stabilization.setFocus)
+        self._add_dock("Console", self.console, right, 1100, "Alt+X",
+                       self.console.focus)
+        self._add_dock("Log", self.log_panel, right, 1100, "Alt+L",
+                       self.log_panel.setFocus)
+        first, *others = (self.findChild(QDockWidget, name) for name in (
+            "Data", "Stabilization", "Console", "Log"))
+        for dock in others:
+            self.tabifyDockWidget(first, dock)
+        first.raise_()
+        self.setTabPosition(right, self.tabPosition(right).North)
+
+    def _add_dock(self, title, widget, area, size, shortcut, focus):
+        """Add a panel, and a shortcut which moves the keyboard to it"""
+        dock = QDockWidget(title, self)
+        dock.setObjectName(title)
+        dock.setWidget(widget)
+        if hasattr(widget, "set_in_front"):
+            dock.visibilityChanged.connect(widget.set_in_front)
+        self.addDockWidget(area, dock)
+        self.resizeDocks([dock], [size], Qt.Orientation.Horizontal)
+
+        def activate():
+            dock.show()  # It may be closed
+            dock.raise_()
+            focus()
+        QShortcut(QKeySequence(shortcut), self, activated=activate)
+        return activate
+
+    def show_panel(self, title):
+        dock = self.findChild(QDockWidget, title)
+        dock.show()
+        dock.raise_()
+
+    def _connect(self):
+        self.console.command_finished.connect(self._on_command_finished)
+        self.console.command_failed.connect(self._on_command_failed)
+        for panel in (self.tree, self.data, self.stabilization):
+            panel.command_requested.connect(self.run_command)
+        for panel in (self.data, self.stabilization):
+            panel.failed.connect(self.set_notice)
+        self.tree.recording_chosen.connect(self.show_item)
+        self.tree.identification_chosen.connect(self.show_item)
+        self.tree.mode_chosen.connect(
+            lambda name, mode: self.show_item(name))
+        self.tree.identification_requested.connect(
+            lambda name: self.open_identification_dialog(recording=name))
+        self.tree.edit_requested.connect(
+            lambda name: self.open_identification_dialog(name, change=True))
+        self.tree.run_requested.connect(
+            lambda name: self.run_command(format_call("gui.run", name)))
+        self.stabilization.run_requested.connect(
+            lambda name: self.run_command(format_call("gui.run", name)))
+        self.jobs.finished.connect(self._on_job_finished)
+        self.jobs.failed.connect(self._on_job_failed)
+
+    def show_item(self, name):
+        """Show a recording or an identification, see Commands.show"""
+        project = self.project
+        if project is None:
+            return
+        if name in project.identifications:
+            self.stabilization.update_content(project, name)
+            self.show_panel("Stabilization")
+        elif name in project.recordings:
+            self.data.update_content(project, name)
+            self.show_panel("Data")
+        else:
+            raise ProjectError(
+                "There is no recording or identification named {0!r}".format(
+                    name))
+
+    # Commands
+
+    def run_command(self, command):
+        """Run a command in the console, see Console.run_command"""
+        self.console.run_command(command)
+
+    def set_notice(self, text, details=None):
+        """Show a message in the status bar until the next command"""
+        text = text.strip()
+        first = text.split("\n")[0]
+        self.notice.setText(first if len(first) < 160 else first[:157] + "...")
+        self.notice.setToolTip(details or text)
+
+    def _on_command_failed(self, text):
+        self.set_notice(text)
+        self._error = self.notice.text(), False
+
+    def _on_command_finished(self):
+        self.refresh()
+        if self._error is not None:
+            text, is_old = self._error
+            if is_old and self.notice.text() == text:
+                self.set_notice("")
+            self._error = None if is_old else (text, True)
+
+    def refresh(self):
+        """Show the project as it is now, and add the change to its history"""
+        if self._closed:
+            return
+        project = self.project
+        if project is None:
+            self.set_notice("The variable `project` is not a Project, make "
+                            "a new one by: project = Project()")
+        else:
+            project.record()
+            if project is not self._last_project:
+                if self._last_project is not None:
+                    self.jobs.cancel_all(wait=False)
+                self._last_project = project
+                if project.warnings:
+                    self.set_notice("\n".join(project.warnings))
+        running = [job.identification for job in self.jobs.running]
+        self.tree.update_content(project, running)
+        self.data.update_content(project)
+        self.stabilization.update_content(project)
+        self._update_actions()
+        self._update_title()
+        self._remember_project()
+
+    def _update_actions(self):
+        project, actions = self.project, self.actions_by_name
+        for name in ("undo", "redo"):
+            label = getattr(project, name + "_label", None)
+            title = name.capitalize()
+            actions[name].setEnabled(label is not None)
+            actions[name].setText("&{0}{1}".format(
+                title, "" if label is None else ": " + label))
+            actions[name].setToolTip("<b>{0}</b><br>{1}".format(
+                title, label or "Nothing to {0}".format(name)))
+        has_data = bool(getattr(project, "recordings", None))
+        has_items = bool(getattr(project, "identifications", None))
+        for name in ("steps", "identify"):
+            actions[name].setEnabled(has_data)
+        for name in ("change", "run", "run_all", "save_modes"):
+            actions[name].setEnabled(has_items)
+        actions["cancel"].setEnabled(bool(self.jobs.running))
+
+    def _update_title(self):
+        """The name of the file, with a mark if there are changes"""
+        project = self.project
+        path = getattr(project, "path", None)
+        name = "New project" if path is None else os.path.basename(path)
+        self.setWindowTitle("{0}[*] - strid".format(name))
+        self.setWindowModified(project is not None and project.is_changed)
+
+    # Background work
+
+    def start_identification(self, name):
+        """Run an identification in the background, see Commands.run"""
+        project = self.project
+        if project is None:
+            raise ProjectError("There is no project")
+        item = project._get_identification(name)
+        recording = project._get_recording(item.recording)
+        if item.name in [job.identification for job in self.jobs.running]:
+            raise ProjectError("{0} is already running".format(item.name))
+        job = self.jobs.submit(
+            "Identification {0}".format(item.name),
+            lambda on_progress, is_cancelled: item.compute(
+                recording, on_progress, is_cancelled))
+        job.identification, job.project = item.name, project
+        logger.info("Started identification %s", item.name)
+        self.refresh()
+        return job
+
+    def _on_job_finished(self, job):
+        project = self.project
+        if project is not job.project or (
+                job.identification not in project.identifications):
+            logger.info("The result of %s is not used, the identification "
+                        "is gone", job.identification)
+        else:
+            project.set_result(job.identification, job.result)
+            self.stabilization.update_content(project, job.identification)
+            self.show_panel("Stabilization")
+        self.refresh()
+
+    def _on_job_failed(self, job):
+        logger.error("%s failed: %s", job.name, job.error)
+        self.set_notice("{0} failed: {1}".format(
+            job.name, job.error.strip().split("\n")[-1]), job.error)
+        self.refresh()
+
+    def run_current(self):
+        name = self.stabilization.identification
+        if name is not None:
+            self.run_command(format_call("gui.run", name))
+
+    # Dialogs
+
+    def import_data(self, path=None):
+        """Choose a file with measurements, and how to read it"""
+        project = self.project
+        if project is None:
+            return
+        files = self.config.state["files"]
+        if path is None:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Import data", files["data_folder"], FILTERS)
+        if not path:
+            return
+        files["data_folder"] = os.path.dirname(os.path.abspath(path))
+        try:
+            dialog = ImportDialog(
+                path, list(project.recordings),
+                self.config.settings["data"]["embed"], self)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Import data", str(error))
+            return
+        if dialog.exec() and dialog.command:
+            self.run_command(dialog.command)
+            self.show_panel("Data")
+
+    def add_step(self, kind):
+        self.show_panel("Data")
+        self.data.side.setCurrentWidget(self.data.steps)
+        self.data.steps.add_step(kind)
+
+    def open_identification_dialog(self, name=None, change=False,
+                                   recording=None):
+        project = self.project
+        if project is None or not project.recordings:
+            self.set_notice("Import data first: File > Import data")
+            return
+        old = None
+        if change:
+            old = project.identifications.get(
+                name or self.stabilization.identification)
+            if old is None:
+                return
+        dialog = IdentificationDialog(
+            project, recording or self.data.recording, old,
+            self.config.settings["identification"], self)
+        if dialog.exec() and dialog.command:
+            self.run_command(dialog.command)
+
+    def save_figure(self):
+        for panel in (self.stabilization, self.data):
+            if isinstance(panel, FigurePanel) and panel.is_shown:
+                panel.save_figure()
+                return
+        self.set_notice("Show the panel with the figure first")
+
+    # Files
+
+    def _confirm(self, action):
+        """Ask to save the changes, returns False to cancel the action"""
+        project = self.project
+        if project is None or not project.is_changed:
+            return True
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self, action, "The project has changes which are not saved. "
+            "Save them?", buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save)
+        if answer == buttons.Save:
+            return self.save_project(wait=True)
+        return answer == buttons.Discard
+
+    def new_project(self):
+        if self._confirm("New project"):
+            self.run_command("project = Project()")
+
+    def select_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open", self.config.state["files"]["folder"],
+            "Projects and scripts (*.strid *.py);;All files (*)")
+        if path:
+            self.open_file(path)
+
+    def open_file(self, path):
+        """Open a project file, or run a Python script in the console"""
+        path = os.path.abspath(path)
+        self.config.state["files"]["folder"] = os.path.dirname(path)
+        if path.lower().endswith(".py"):
+            self.run_command("%run -i {0}".format(
+                '"{0}"'.format(path.replace("\\", "/"))))
+        elif self._confirm("Open"):
+            self.run_command("project = Project.open({0})".format(
+                format_path(path)))
+
+    def save_project(self, ask=False, wait=False):
+        """Save the project, returns False if it was not saved
+
+        The command is written to the console, except when the window waits
+        for the file before it closes or opens another project.
+        """
+        project = self.project
+        if project is None:
+            return False
+        path = None
+        if ask or project.path is None:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Save project", project.path
+                or self.config.state["files"]["folder"], PROJECT_FILTER)
+            if not path:
+                return False
+            if not os.path.splitext(path)[1]:
+                path += ".strid"
+            self.config.state["files"]["folder"] = os.path.dirname(path)
+        if not wait:
+            self.run_command(format_call("project.save", *(
+                [] if path is None else [Code(format_path(path))])))
+            return True
+        try:
+            project.save(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Save project", "The project was not "
+                                "saved: {0}".format(error))
+            return False
+        self.refresh()
+        return True
+
+    def closeEvent(self, event):
+        if not self._closed:
+            if not self._confirm("Close"):
+                event.ignore()
+                return
+            self._closed = True
+            self.log.on_error = None
+            self._save_layout()
+            self.jobs.cancel_all()
+            self.log_panel.stop()
+            self.console.stop()
+        super().closeEvent(event)

@@ -1,0 +1,394 @@
+# -*- coding: utf-8 -*-
+"""The project of the user interface, which does not need Qt"""
+import json
+import numpy as np
+import os
+import scipy.signal
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+import strid
+from strid.gui import (
+    Project, ProjectError, ReadError, Step, check_data, read_file)
+from strid.gui._preprocess import process
+
+
+def simulate(duration=300., fs=30., seed=1):
+    """Noisy accelerations of a shear frame with five storeys"""
+    rng = np.random.default_rng(seed)
+    frame = strid.utils.ShearFrame(5, 1e3, 1e6)
+    w = np.array([frame.get_natural_frequency(i) for i in range(1, 6)])
+    frame.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
+    t = np.arange(0., duration, 1/fs)
+    acc, _, _ = frame.simulate(t, rng.normal(size=(frame.n, t.size)))
+    y = acc + .1 * acc.std() * rng.normal(size=acc.shape)
+    return y, fs, strid.w2f(w)
+
+
+class TestImport(unittest.TestCase):
+    def test_strid_does_not_import_qt(self):
+        code = ("import sys, strid, strid.gui; "
+                "assert 'PySide6' not in sys.modules; "
+                "assert 'qtconsole' not in sys.modules")
+        subprocess.run([sys.executable, "-c", code], check=True)
+
+    def test_message_without_packages(self):
+        code = ("import sys; sys.modules['PySide6'] = None; "
+                "import strid.gui; strid.gui.main([])")
+        result = subprocess.run([sys.executable, "-c", code],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('pip install "strid[gui]"', result.stderr)
+
+
+class TestPreprocess(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        self.y = rng.normal(size=(3, 2000)) + 5.
+        self.fs = 100.
+
+    def test_raw_data_is_kept(self):
+        y = self.y.copy()
+        process(self.y, self.fs, [Step("detrend"), Step("scale", factor=2.)])
+        np.testing.assert_array_equal(y, self.y)
+
+    def test_detrend(self):
+        y, fs = process(self.y, self.fs, [Step("detrend")])
+        np.testing.assert_allclose(y, scipy.signal.detrend(self.y))
+        self.assertEqual(fs, self.fs)
+
+    def test_switched_off(self):
+        y, fs = process(self.y, self.fs, [Step("detrend", enabled=False)])
+        np.testing.assert_array_equal(y, self.y)
+
+    def test_order_matters(self):
+        a = process(self.y, self.fs, [
+            Step("scale", factor=2.), Step("cut", start=1., stop=5.)])[0]
+        b = process(self.y, self.fs, [
+            Step("cut", start=1., stop=5.), Step("scale", factor=2.)])[0]
+        np.testing.assert_allclose(a, b)
+        self.assertEqual(a.shape, (3, 400))
+
+    def test_decimate(self):
+        y, fs = process(self.y, self.fs, [Step("decimate", factor=4)])
+        self.assertEqual(fs, 25.)
+        np.testing.assert_allclose(y, scipy.signal.decimate(
+            self.y, 4, ftype="fir", zero_phase=True))
+
+    def test_resample(self):
+        y, fs = process(self.y, self.fs, [Step("resample", new_fs=40.)])
+        self.assertEqual(fs, 40.)
+        self.assertEqual(y.shape[1], 800)
+
+    def test_filter(self):
+        t = np.arange(4000)/self.fs
+        y = np.sin(2*np.pi*2*t) + np.sin(2*np.pi*30*t)
+        out, _ = process(y[None], self.fs, [
+            Step("filter", type="lowpass", high=10.)])
+        np.testing.assert_allclose(
+            out[0, 500:-500], np.sin(2*np.pi*2*t)[500:-500], atol=1e-3)
+
+    def test_integrate_and_differentiate(self):
+        t = np.arange(2000)/self.fs
+        y = np.sin(2*np.pi*t)[None]
+        out, _ = process(y, self.fs, [Step("integrate"),
+                                      Step("differentiate")])
+        np.testing.assert_allclose(out[0, 5:-5], y[0, 5:-5], atol=1e-2)
+
+    def test_code_gives_the_same(self):
+        steps = [Step("detrend"), Step("filter", type="bandpass", low=1.,
+                                       high=20.),
+                 Step("decimate", factor=2), Step("cut", start=1.)]
+        expected, fs_expected = process(self.y, self.fs, steps)
+        variables = {"y": self.y.copy(), "fs": self.fs, "np": np,
+                     "scipy": scipy}
+        fs = self.fs
+        for step in steps:
+            exec("import scipy.signal\n" + step.to_code(fs), variables)
+            fs = variables["fs"]
+        np.testing.assert_allclose(variables["y"], expected)
+        self.assertEqual(variables["fs"], fs_expected)
+
+    def test_unknown_parameter(self):
+        with self.assertRaises(ValueError):
+            Step("detrend", factor=2)
+
+
+class TestReaders(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        rng = np.random.default_rng(0)
+        self.y = rng.normal(size=(3, 200))
+        self.t = np.arange(200)/50.
+
+    def path(self, name):
+        return os.path.join(self.folder.name, name)
+
+    def test_csv_with_time_and_units(self):
+        path = self.path("a.csv")
+        with open(path, "w") as file:
+            file.write("Measured on the bridge\n")
+            file.write("time [s];a1 [m/s2];a2 [m/s2];a3 [m/s2]\n")
+            for i in range(200):
+                file.write(";".join(repr(float(x)) for x in (
+                    self.t[i], *self.y[:, i])) + "\n")
+        data = read_file(path, time_column=0)
+        np.testing.assert_allclose(data.data, self.y)
+        self.assertAlmostEqual(data.fs, 50.)
+        self.assertEqual(data.names, ["a1", "a2", "a3"])
+        self.assertEqual(data.units, ["m/s2"]*3)
+
+    def test_decimal_comma(self):
+        path = self.path("a.txt")
+        with open(path, "w") as file:
+            for i in range(200):
+                file.write("\t".join("{0:.8f}".format(x).replace(".", ",")
+                                     for x in self.y[:, i]) + "\n")
+        data = read_file(path, fs=50.)
+        np.testing.assert_allclose(data.data, self.y, atol=1e-7)
+
+    def test_sampling_rate_is_needed(self):
+        path = self.path("a.npy")
+        np.save(path, self.y)
+        with self.assertRaises(ReadError):
+            read_file(path)
+        data = read_file(path, fs=50., scale=2., unit="g")
+        np.testing.assert_allclose(data.data, 2*self.y)
+        self.assertEqual(data.units, ["g"]*3)
+
+    def test_orientation(self):
+        path = self.path("a.npy")
+        np.save(path, self.y.T)
+        np.testing.assert_allclose(read_file(path, fs=50.).data, self.y)
+
+    def test_npz_with_input(self):
+        path = self.path("a.npz")
+        np.savez(path, y=self.y, u=self.y[:1], fs=50.)
+        data = read_file(path)
+        self.assertEqual(data.data.shape, (4, 200))
+        self.assertEqual(sorted(data.kinds), ["input"] + ["output"]*3)
+        self.assertEqual(data.fs, 50.)
+
+    def test_mat(self):
+        import scipy.io
+        path = self.path("a.mat")
+        scipy.io.savemat(path, {"acc": self.y, "fs": 50.})
+        data = read_file(path)
+        np.testing.assert_allclose(data.data, self.y)
+        self.assertEqual(data.fs, 50.)
+
+    def test_excel(self):
+        try:
+            import openpyxl
+        except ImportError:
+            self.skipTest("openpyxl is not installed")
+        path = self.path("a.xlsx")
+        book = openpyxl.Workbook()
+        sheet = book.active
+        sheet.append(["t", "a1", "a2", "a3"])
+        for i in range(200):
+            sheet.append([float(self.t[i]), *map(float, self.y[:, i])])
+        book.save(path)
+        data = read_file(path, time_column=0)
+        np.testing.assert_allclose(data.data, self.y)
+        self.assertAlmostEqual(data.fs, 50.)
+
+    def test_warnings(self):
+        y = self.y.copy()
+        y[0, 10] = np.nan
+        y[1] = 1.
+        y[2] = np.clip(y[2], -.5, .5)
+        t = self.t.copy()
+        t[100:] += .3
+        text = " ".join(check_data(y, ["a", "b", "c"], t)).lower()
+        for word in ("missing", "uneven", "constant", "clipp"):
+            self.assertIn(word, text)
+        self.assertEqual(check_data(self.y, ["a", "b", "c"], self.t), [])
+
+
+class TestProject(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.y, cls.fs, cls.f_true = simulate()
+        cls.orders = range(2, 41, 2)
+        project = Project()
+        project.add_recording("frame", cls.y, cls.fs)
+        project.add_step("frame", "detrend")
+        project.add_identification(
+            "ssi", "frame", orders=cls.orders, block_rows=20)
+        project.run("ssi")
+        project.record()
+        cls.base = project
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        path = os.path.join(self.folder.name, "base.strid")
+        self.base.save_copy(path)
+        self.project = Project.open(path)
+
+    def test_same_as_script(self):
+        y = scipy.signal.detrend(self.y)
+        ssi = strid.CovarianceDrivenStochasticSID(y, self.fs)
+        modes = self.base.identifications["ssi"].result.modes
+        for order in self.orders:
+            A, C, G, R0 = ssi.perform(order, 20)
+            expected = strid.Mode.find_modes_from_ss(A, C, self.fs)
+            self.assertEqual(len(modes[order]), len(expected))
+            for a, b in zip(modes[order], expected):
+                self.assertEqual(a.eigenvalue, b.eigenvalue)
+                np.testing.assert_array_equal(a.eigenvector, b.eigenvector)
+
+    def test_pick(self):
+        project = self.project
+        for f in self.f_true:
+            project.pick("ssi", order=40, f=f)
+        picked = project.identifications["ssi"].picked
+        self.assertEqual([m.name for m in picked],
+                         ["Mode {0}".format(i) for i in range(1, 6)])
+        np.testing.assert_allclose([m.f for m in picked], self.f_true,
+                                   rtol=.02)
+        project.rename_mode("ssi", "Mode 2", "Second")
+        project.unpick("ssi", "Mode 1")
+        self.assertEqual([m.name for m in picked][:2], ["Second", "Mode 3"])
+        with self.assertRaises(ValueError):
+            project.pick("ssi", order=41, f=1.)
+
+    def test_stability_is_from_strid(self):
+        item = self.project.identifications["ssi"]
+        modes, levels = item.find_poles()
+        expected = strid.stabdiag.find_stability_levels(
+            strid.stabdiag.filter_modes(item.result.modes))
+        self.assertEqual(sorted(levels), sorted(expected))
+        for order in expected:
+            np.testing.assert_array_equal(levels[order], expected[order])
+        count = sum((x > 0).sum() for x in levels.values())
+        self.project.set_tolerances("ssi", f=.0001)
+        self.assertLess(sum((x > 0).sum()
+                            for x in item.find_poles()[1].values()), count)
+
+    def test_undo(self):
+        project = self.project
+        project.record()
+        self.assertFalse(project.can_undo)
+        project.pick("ssi", order=40, f=self.f_true[0])
+        self.assertTrue(project.record())
+        self.assertFalse(project.record())
+        project.add_step("frame", "decimate", factor=2)
+        project.record()
+        self.assertEqual(project.undo_label[:8], "Add step")
+        self.assertTrue(project.is_outdated("ssi"))
+        project.undo()
+        self.assertFalse(project.is_outdated("ssi"))
+        self.assertEqual(len(project.recordings["frame"].steps), 1)
+        self.assertEqual(project.undo()[:11], "Pick Mode 1")
+        self.assertEqual(project.identifications["ssi"].picked, [])
+        project.redo()
+        project.redo()
+        self.assertEqual(len(project.identifications["ssi"].picked), 1)
+        self.assertEqual(len(project.recordings["frame"].steps), 2)
+        with self.assertRaises(ProjectError):
+            project.redo()
+        # The measurements are shared by the steps of the history
+        self.assertIs(project.recordings["frame"].data,
+                      project._history[0][2]["recordings/0/data"])
+
+    def test_save_and_open(self):
+        project = self.project
+        project.pick("ssi", order=40, f=self.f_true[1], mode_name="Sway")
+        project.set_channel("frame", "ch1", unit="m/s2",
+                            position=[0., 0., 3.], direction=[1., 0., 0.])
+        path = os.path.join(self.folder.name, "a.strid")
+        self.assertTrue(project.is_changed)
+        project.save(path)
+        self.assertFalse(project.is_changed)
+        other = Project.open(path)
+        self.assertFalse(other.is_changed)
+        self.assertEqual(other._dump()[0], project._dump()[0])
+        np.testing.assert_array_equal(other.recordings["frame"].data, self.y)
+        mode = other.identifications["ssi"].picked[0]
+        self.assertEqual(mode.name, "Sway")
+        self.assertEqual(
+            mode.eigenvalue,
+            project.identifications["ssi"].picked[0].eigenvalue)
+        self.assertFalse(other.is_outdated("ssi"))
+
+    def test_file_is_open_format(self):
+        path = os.path.join(self.folder.name, "a.strid")
+        self.project.save(path)
+        with zipfile.ZipFile(path) as file:
+            content = json.loads(file.read("project.json"))
+            self.assertEqual(content["format"], "strid-project")
+            self.assertEqual(content["version"], 1)
+            self.assertEqual(content["strid_version"], strid.__version__)
+            names = [x for x in file.namelist() if x != "project.json"]
+            self.assertTrue(all(x.endswith(".npy") for x in names))
+            with file.open("arrays/recordings/0/data.npy") as fp:
+                np.testing.assert_array_equal(
+                    np.load(fp, allow_pickle=False), self.y)
+
+    def test_newer_version_is_refused(self):
+        path = os.path.join(self.folder.name, "a.strid")
+        with zipfile.ZipFile(path, "w") as file:
+            file.writestr("project.json", json.dumps(
+                {"format": "strid-project", "version": 99}))
+        with self.assertRaises(ProjectError):
+            Project.open(path)
+        with open(path, "w") as file:
+            file.write("not a project")
+        with self.assertRaises(ProjectError):
+            Project.open(path)
+
+    def test_linked_recording(self):
+        data = os.path.join(self.folder.name, "y.npy")
+        np.save(data, self.y)
+        project = Project()
+        project.load_recording(data, fs=self.fs, embed=False)
+        path = os.path.join(self.folder.name, "a.strid")
+        project.save(path)
+        self.assertLess(os.path.getsize(path), 10000)
+        other = Project.open(path)
+        np.testing.assert_array_equal(other.recordings["y"].data, self.y)
+        self.assertEqual(other.warnings, [])
+        np.save(data, 2*self.y)
+        self.assertTrue(Project.open(path).warnings)
+        os.remove(data)
+        with self.assertRaises(ProjectError):
+            Project.open(path)
+
+    def test_channels(self):
+        project = self.project
+        project.set_channel("frame", "ch5", enabled=False)
+        project.set_channels("frame", ["ch1", "ch2"], reference=True)
+        self.assertTrue(project.is_outdated("ssi"))
+        result = project.run("ssi")
+        self.assertEqual(result.channels, ["ch1", "ch2", "ch3", "ch4"])
+        y = scipy.signal.detrend(self.y)[:4]
+        ssi = strid.CovarianceDrivenStochasticSID(
+            y, self.fs, ix_references=[0, 1])
+        A, C, G, R0 = ssi.perform(20, 20)
+        expected = strid.Mode.find_modes_from_ss(A, C, self.fs)
+        np.testing.assert_array_equal(
+            [m.eigenvalue for m in result.modes[20]],
+            [m.eigenvalue for m in expected])
+
+    def test_errors(self):
+        project = self.project
+        with self.assertRaises(ProjectError):
+            project.add_step("none", "detrend")
+        with self.assertRaises(ValueError):
+            project.add_step("frame", "unknown")
+        with self.assertRaises(ProjectError):
+            project.add_identification("x", "none")
+        with self.assertRaises(ValueError):
+            project.add_identification("x", "frame", method="unknown")
+        with self.assertRaises(ProjectError):
+            project.add_recording("frame", self.y, self.fs)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,341 @@
+# -*- coding: utf-8 -*-
+"""Panel with the stabilization diagram and the table of picked modes"""
+import json
+import numpy as np
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QDoubleSpinBox, QHBoxLayout, QHeaderView,
+    QLabel, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from . import _figures
+from ._code import format_call
+from ._config import BACKGROUNDS
+from ._files import save_file
+from ._forms import make_hint
+from ._panels import FigurePanel, make_button, set_items, write_csv
+
+_HEADERS = ("Name", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
+            "Order")
+_TIPS = (
+    "Name of the mode, double click to change it.",
+    "Natural frequency",
+    "Damping ratio",
+    "Modal phase collinearity. 100 % for a real mode shape, where all "
+    "sensors move in phase or in opposite phase.",
+    "Mean phase: the angle of the line through the mode shape in the "
+    "complex plane.",
+    "Mean phase deviation: how far the elements of the mode shape are from "
+    "the mean phase. 0° for a real mode shape.",
+    "Model order which the mode was picked from")
+
+
+def find_mode_rows(identification):
+    """The table of picked modes, as numbers
+
+    Returns
+    -------
+    list[tuple]
+        Name, frequency [Hz], damping ratio [%], MPC [%], mean phase [deg],
+        mean phase deviation [deg] and model order of each mode
+    """
+    rows = []
+    for picked in identification.picked:
+        mode = picked.mode
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rows.append((picked.name, mode.f, mode.xi*100, mode.mpc*100,
+                         np.degrees(mode.mp), np.degrees(mode.mpd),
+                         picked.order))
+    return rows
+
+
+class ModeTable(QTableWidget):
+    """Table of the picked modes of an identification
+
+    Signals
+    -------
+    command_requested(str)
+    mode_selected(str)
+        Name of the mode in the row which was selected
+    """
+    command_requested = Signal(str)
+    mode_selected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(0, len(_HEADERS), parent)
+        self._identification = None
+        self._filling = False
+        self.setHorizontalHeaderLabels(_HEADERS)
+        for column, tip in enumerate(_TIPS):
+            self.horizontalHeaderItem(column).setToolTip(tip)
+        self.verticalHeader().setDefaultSectionSize(22)
+        self.verticalHeader().hide()
+        self.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setAlternatingRowColors(True)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.itemChanged.connect(self._on_changed)
+        self.itemSelectionChanged.connect(self._on_selected)
+        shortcut = QShortcut(QKeySequence.StandardKey.Delete, self)
+        shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        shortcut.activated.connect(self.remove_selected)
+
+    @property
+    def selected(self):
+        """Names of the modes in the selected rows"""
+        rows = sorted({index.row() for index in self.selectedIndexes()})
+        return [self.item(row, 0).text() for row in rows]
+
+    def update_content(self, identification):
+        self._identification = identification
+        self._filling = True
+        selected = self.selected
+        rows = [] if identification is None else find_mode_rows(
+            identification)
+        self.setRowCount(len(rows))
+        for i, (name, f, xi, mpc, mp, mpd, order) in enumerate(rows):
+            texts = (name, "{0:.4f}".format(f), "{0:.3f}".format(xi),
+                     "{0:.1f}".format(mpc), "{0:.1f}".format(mp),
+                     "{0:.1f}".format(mpd), str(order))
+            for column, text in enumerate(texts):
+                item = QTableWidgetItem(text)
+                if column > 0:
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight
+                                          | Qt.AlignmentFlag.AlignVCenter)
+                self.setItem(i, column, item)
+            if name in selected:
+                self.selectRow(i)
+        self._filling = False
+
+    def _on_changed(self, item):
+        if self._filling or item.column() != 0:
+            return
+        old = self._identification.picked[item.row()].name
+        new = item.text().strip()
+        if new and new != old:
+            self.command_requested.emit(format_call(
+                "project.rename_mode", self._identification.name, old, new))
+        else:
+            self.update_content(self._identification)
+
+    def _on_selected(self):
+        if not self._filling and self.selected:
+            self.mode_selected.emit(self.selected[0])
+
+    def remove_selected(self):
+        for name in self.selected:
+            self.command_requested.emit(format_call(
+                "project.unpick", self._identification.name, name))
+
+    def save(self, path):
+        """Save the table as a CSV file"""
+        write_csv(path, ["name", "f [Hz]", "xi [%]", "MPC [%]", "MP [deg]",
+                         "MPD [deg]", "order"],
+                  find_mode_rows(self._identification))
+
+
+class StabilizationPanel(FigurePanel):
+    """Stabilization diagram where the modes are picked with the mouse
+
+    Click on a pole to pick it, and on a picked pole to remove it. The picked
+    modes are in the table to the right.
+
+    Signals
+    -------
+    identification_chosen(str)
+    run_requested(str)
+        Name of the identification to run
+    """
+    identification_chosen = Signal(str)
+    run_requested = Signal(str)
+    mode_selected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.project = None
+        self.identification = None  # Name of the one which is shown
+        self.nperseg = 2048
+        self._shown = None
+        self.identifications = self.add_choice(
+            [], "The identification which is shown",
+            self._on_identification)
+        self.controls.addWidget(make_button(
+            "Run", "Run the identification again, in the background. It is "
+            "needed after the data, the preprocessing or the settings are "
+            "changed.", lambda: self.run_requested.emit(
+                self.identification or ""), "run"))
+        self.controls.addWidget(QLabel("  Stable within"))
+        self.tolerances = {}
+        for key, label, tip in (
+                ("f", "f", "frequency"), ("xi", "ξ", "damping ratio"),
+                ("mac", "MAC", "mode shape (1 - MAC)")):
+            box = QDoubleSpinBox()
+            box.setRange(.01, 100.)
+            box.setDecimals(2)
+            box.setSuffix(" %")
+            box.setKeyboardTracking(False)
+            box.setToolTip(
+                "A pole is stable when its {0} differs less than this from "
+                "a pole of the previous model order.".format(tip))
+            box.valueChanged.connect(
+                lambda value, key=key: self._on_tolerance(key, value))
+            self.controls.addWidget(QLabel(label))
+            self.controls.addWidget(box)
+            self.tolerances[key] = box
+        self.only_stable = self.add_control(
+            QCheckBox("Only stable"), "Hide the poles which are not stable.")
+        self.only_stable.toggled.connect(lambda _: self.redraw())
+        self.background = self.add_choice(
+            BACKGROUNDS, "The spectrum behind the poles: the singular values "
+            "of the PSD matrix of the outputs, or the sum of the PSD of all "
+            "outputs.", lambda _: self.redraw())
+        self.add_figure_buttons()
+        self.status = make_hint("")
+        self.table = ModeTable()
+        self.table.command_requested.connect(self.command_requested)
+        self.table.mode_selected.connect(self.mode_selected)
+        side = QWidget()
+        layout = QVBoxLayout(side)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        row = QHBoxLayout()
+        title = QLabel("<b>Picked modes</b>")
+        row.addWidget(title)
+        row.addStretch(1)
+        row.addWidget(make_button(
+            "Remove mode", "Remove the selected modes from the table. A "
+            "click on a picked pole in the diagram does the same.",
+            self.table.remove_selected, "remove"))
+        row.addWidget(make_button(
+            "Save table...", "Save the table of picked modes as a CSV file.",
+            self.save_table, "save"))
+        layout.addLayout(row)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(make_hint(
+            "Click on a pole in the diagram to pick it, and on a picked "
+            "pole to remove it. Scroll or drag to zoom, double click to see "
+            "everything."))
+        layout.addWidget(self.status)
+        splitter = QSplitter()
+        self.layout().removeWidget(self.canvas)
+        splitter.addWidget(self.canvas)
+        splitter.addWidget(side)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 0)
+        splitter.setSizes([900, 360])
+        self.layout().addWidget(splitter, 1)
+
+    def _find(self):
+        """The identification and its recording, or None"""
+        project = self.project
+        if project is None or self.identification not in getattr(
+                project, "identifications", {}):
+            return None, None
+        item = project.identifications[self.identification]
+        return item, project.recordings.get(item.recording)
+
+    def _on_identification(self, name):
+        self.identification = name
+        self.limits = None
+        self.identification_chosen.emit(name)
+        self.update_content(self.project)
+
+    def _on_tolerance(self, key, value):
+        item, _ = self._find()
+        if item is not None and abs(item.tolerances[key]*100 - value) > 1e-9:
+            self.command_requested.emit(format_call(
+                "project.set_tolerances", item.name,
+                **{key: round(value/100, 6)}))
+
+    def update_content(self, project, identification=None):
+        """Show a project, and one of its identifications"""
+        self.project = project
+        names = [] if project is None else list(project.identifications)
+        if identification is not None:
+            self.identification = identification
+        if self.identification not in names:
+            self.identification = names[-1] if names else None
+            self.limits = None
+        set_items(self.identifications, names, self.identification)
+        item, recording = self._find()
+        state = None
+        if item is not None:
+            state = (id(item.result), json.dumps(item.to_dict({}, "")),
+                     None if recording is None else (
+                         id(recording.data),
+                         json.dumps(recording.to_dict({}, ""))))
+        if state == self._shown:
+            return
+        self._shown = state
+        for key, box in self.tolerances.items():
+            box.blockSignals(True)
+            box.setEnabled(item is not None)
+            if item is not None:
+                box.setValue(item.tolerances[key]*100)
+            box.blockSignals(False)
+        self.table.update_content(item)
+        self.status.setText(self._describe(item, recording))
+        self.redraw()
+
+    def _describe(self, item, recording):
+        if item is None:
+            return ""
+        text = "{0} of {1}, orders {2}.".format(
+            item.title, item.recording, item.describe_orders())
+        if item.result is None:
+            return text + " It has not been run."
+        text += " {0} poles in {1:.1f} s.".format(
+            len(item.result.orders), item.result.elapsed)
+        if recording is not None and item.is_outdated(recording):
+            text += (" The data, preprocessing or settings were changed "
+                     "after the run. Press Run to update the poles.")
+        return text
+
+    def draw(self):
+        item, recording = self._find()
+        if item is None:
+            return _figures.draw_message(
+                self.figure, "Make an identification by Identification > "
+                "New identification")
+        return _figures.draw_stabilization(
+            self.figure, item, recording, self.background.currentText(),
+            self.nperseg, self.only_stable.isChecked(), self.limits)
+
+    def describe(self, event, position):
+        if not isinstance(self.plot, _figures.StabilizationPlot):
+            return None
+        index = self.plot.find_pole(event.x, event.y)
+        if index is None:
+            return None
+        item, _ = self._find()
+        picked = item.find_picked(self.plot.modes[index])
+        text = self.plot.describe_pole(index)
+        if picked is not None:
+            text = "{0}\n{1}".format(picked.name, text)
+        return text, (self.plot.frequencies[index], self.plot.orders[index])
+
+    def on_click(self, event):
+        if not isinstance(self.plot, _figures.StabilizationPlot):
+            return
+        index = self.plot.find_pole(event.x, event.y)
+        if index is None:
+            return
+        item, _ = self._find()
+        mode = self.plot.modes[index]
+        picked = item.find_picked(mode)
+        if picked is not None:
+            self.command_requested.emit(format_call(
+                "project.unpick", item.name, picked.name))
+        else:
+            # Enough digits to find the same pole again
+            self.command_requested.emit(format_call(
+                "project.pick", item.name, order=int(self.plot.orders[index]),
+                f=float("{0:.8g}".format(mode.f))))
+
+    def save_table(self):
+        item, _ = self._find()
+        if item is not None:
+            save_file(self, "Save table", "Comma separated values (*.csv)",
+                      self.table.save)

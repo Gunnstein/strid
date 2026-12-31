@@ -1,0 +1,322 @@
+# -*- coding: utf-8 -*-
+"""The window of the user interface, without a screen"""
+import numpy as np
+import os
+import sys
+import tempfile
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_API", "pyside6")
+try:
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    import qtconsole  # noqa: F401
+except ImportError:
+    QApplication = None
+
+from .test_gui_project import simulate
+
+
+@unittest.skipIf(QApplication is None, "The packages of strid[gui] are "
+                 "not installed")
+class WindowTestCase(unittest.TestCase):
+    """Test with a main window, which is closed afterwards"""
+    @classmethod
+    def setUpClass(cls):
+        import matplotlib
+        matplotlib.use("QtAgg")
+        from strid.gui._window import MainWindow
+        cls.app = QApplication.instance() or QApplication([])
+        cls.window = MainWindow()
+        cls.window.show()
+        cls.y, cls.fs, cls.f_true = simulate()
+        cls.window.shell.user_ns.update(y=cls.y, fs=cls.fs)
+        cls.folder = tempfile.TemporaryDirectory()
+
+    def setUp(self):
+        # Errors in the functions which Qt calls do not stop a test
+        self.errors = []
+        hook, sys.excepthook = sys.excepthook, (
+            lambda *args: self.errors.append(args[1]))
+        self.addCleanup(lambda: setattr(sys, "excepthook", hook))
+        self.addCleanup(lambda: self.assertEqual(self.errors, []))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.window._confirm = lambda action: True
+        cls.window.close()
+        cls.app.processEvents()
+        cls.folder.cleanup()
+
+    def process(self):
+        for _ in range(3):
+            self.app.processEvents()
+
+    def run_command(self, command):
+        self.window.run_command(command)
+        self.process()
+        self.assertEqual(self.window.notice.text(), "")
+
+    @property
+    def project(self):
+        return self.window.project
+
+    def find_point(self, panel, x, y):
+        """Position in the canvas of a point of the axes"""
+        panel.canvas.draw()
+        self.process()
+        canvas = panel.canvas
+        px, py = panel.plot.axes.transData.transform((x, y))
+        ratio = canvas.devicePixelRatioF()
+        return QPoint(int(round(px/ratio)),
+                      int(round(canvas.height() - py/ratio)))
+
+    def click(self, panel, x, y):
+        point = self.find_point(panel, x, y)
+        QTest.mouseMove(panel.canvas, point)
+        self.process()
+        QTest.mouseClick(panel.canvas, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, point)
+        self.process()
+
+
+class TestThinPath(WindowTestCase):
+    """Load, detrend, identify, pick, save and open, in this order"""
+    def test_1_data(self):
+        window = self.window
+        self.run_command('project.add_recording("frame", y, fs)')
+        self.run_command('project.add_step("frame", "detrend")')
+        self.assertEqual(window.data.recording, "frame")
+        self.assertEqual(window.data.channels.rowCount(), 5)
+        self.assertEqual(window.data.steps.list.count(), 1)
+        self.assertIsNotNone(window.tree.find_item("recording", "frame"))
+        self.assertIsNotNone(window.tree.find_item("step", "frame", 0))
+        self.assertTrue(window.isWindowModified())
+        for view in ("PSD", "Singular values", "Spectrogram", "Time series"):
+            window.data.view.setCurrentText(view)
+            window.data.canvas.draw()
+            self.assertIsNotNone(window.data.plot.axes, view)
+        self.assertEqual(window.notice.text(), "")
+
+    def test_2_identify(self):
+        window = self.window
+        self.run_command('project.add_identification("ssi", "frame", '
+                         'orders=range(2, 41, 2), block_rows=20)')
+        self.run_command('gui.run("ssi")')
+        self.run_command('gui.wait(60)')
+        self.process()
+        item = self.project.identifications["ssi"]
+        self.assertIsNotNone(item.result)
+        self.assertEqual(window.stabilization.identification, "ssi")
+        self.assertTrue(window.stabilization.is_shown)
+        # The same poles as a script without the window
+        from strid.gui import Project
+        other = Project()
+        other.add_recording("frame", self.y, self.fs)
+        other.add_step("frame", "detrend")
+        other.add_identification("ssi", "frame", orders=range(2, 41, 2),
+                                 block_rows=20)
+        expected = other.run("ssi")
+        np.testing.assert_array_equal(item.result.eigenvalues,
+                                      expected.eigenvalues)
+        np.testing.assert_array_equal(item.result.eigenvectors,
+                                      expected.eigenvectors)
+
+    def test_3_pick_with_mouse(self):
+        window, panel = self.window, self.window.stabilization
+        item = self.project.identifications["ssi"]
+        for i, f in enumerate(self.f_true[:3]):
+            mode = item.find_pole(30 + 2*i, f)
+            self.click(panel, mode.f, 30 + 2*i)
+            self.assertEqual(len(item.picked), i + 1)
+            self.assertEqual(item.picked[-1].eigenvalue, mode.eigenvalue)
+        self.assertEqual(panel.table.rowCount(), 3)
+        self.assertEqual(panel.table.item(0, 0).text(), "Mode 1")
+        self.assertAlmostEqual(float(panel.table.item(0, 1).text()),
+                               item.picked[0].f, 3)
+        self.assertAlmostEqual(float(panel.table.item(0, 2).text()),
+                               100*item.picked[0].xi, 2)
+        self.assertIsNotNone(window.tree.find_item("mode", "ssi", "Mode 3"))
+        # A click beside the poles does nothing, one on a picked pole
+        # removes it
+        self.click(panel, .3, 39)
+        self.assertEqual(len(item.picked), 3)
+        self.click(panel, item.picked[2].f, 34)
+        self.assertEqual([m.name for m in item.picked], ["Mode 1", "Mode 2"])
+
+    def test_4_hover(self):
+        panel = self.window.stabilization
+        item = self.project.identifications["ssi"]
+        mode = item.picked[0]
+        QTest.mouseMove(panel.canvas, self.find_point(panel, mode.f, 30))
+        self.process()
+        text = panel._tip.get_text()
+        self.assertTrue(panel._tip.get_visible())
+        self.assertIn("Mode 1", text)
+        self.assertIn("{0:.3f}".format(mode.f), text)
+        self.assertIn("30", text)
+
+    def test_5_zoom(self):
+        panel = self.window.stabilization
+        canvas = panel.canvas
+        a, b = (self.find_point(panel, x, 37) for x in (2., 6.))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, a)
+        QTest.mouseMove(canvas, (a + b)/2)
+        QTest.mouseMove(canvas, b)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton,
+                           Qt.KeyboardModifier.NoModifier, b)
+        self.process()
+        canvas.draw()
+        np.testing.assert_allclose(panel.plot.axes.get_xlim(), (2., 6.),
+                                   atol=.05)
+        self.assertEqual(len(self.project.identifications["ssi"].picked), 2)
+        panel.show_all()
+        canvas.draw()
+        np.testing.assert_allclose(panel.plot.axes.get_xlim(),
+                                   (0., self.fs/2))
+
+    def test_6_tolerances(self):
+        panel = self.window.stabilization
+        panel.tolerances["f"].setValue(.5)
+        self.process()
+        item = self.project.identifications["ssi"]
+        self.assertAlmostEqual(item.tolerances["f"], .005)
+        self.assertIn("stability", self.project.undo_label)
+
+    def test_7_undo(self):
+        window = self.window
+        actions = window.actions_by_name
+        self.assertTrue(actions["undo"].isEnabled())
+        self.assertFalse(actions["redo"].isEnabled())
+        actions["undo"].trigger()
+        self.process()
+        actions["undo"].trigger()
+        self.process()
+        item = self.project.identifications["ssi"]
+        self.assertAlmostEqual(item.tolerances["f"], .01)
+        self.assertEqual(len(item.picked), 3)
+        self.assertEqual(window.stabilization.table.rowCount(), 3)
+        self.assertIn("Remove Mode 3", actions["redo"].text())
+        actions["redo"].trigger()
+        self.process()
+        self.assertEqual(len(self.project.identifications["ssi"].picked), 2)
+
+    def test_8_save_and_open(self):
+        window = self.window
+        path = os.path.join(self.folder.name, "a.strid").replace("\\", "/")
+        self.run_command("project.save({0!r})".format(path))
+        self.assertFalse(window.isWindowModified())
+        self.assertEqual(window.windowTitle(), "a.strid[*] - strid")
+        old = self.project
+        self.run_command("project = Project()")
+        self.assertEqual(window.stabilization.table.rowCount(), 0)
+        self.assertEqual(window.data.channels.rowCount(), 0)
+        window.open_file(path)
+        self.process()
+        self.assertIsNot(self.project, old)
+        self.assertEqual(self.project._dump()[0], old._dump()[0])
+        self.assertEqual(window.stabilization.table.rowCount(), 2)
+        self.assertFalse(window.isWindowModified())
+
+    def test_9_error_is_shown(self):
+        window = self.window
+        window.run_command('project.add_step("none", "detrend")')
+        self.process()
+        self.assertIn("none", window.notice.text())
+        self.assertFalse(window.isWindowModified())
+        window.run_command("1 + 1")
+        self.process()
+        window.run_command("1 + 1")
+        self.process()
+        self.assertEqual(window.notice.text(), "")
+
+
+class TestDialogs(WindowTestCase):
+    def test_import_dialog(self):
+        from strid.gui._dialogs import ImportDialog
+        path = os.path.join(self.folder.name, "data.csv")
+        t = np.arange(self.y.shape[1])/self.fs
+        with open(path, "w") as file:
+            file.write("t;a;b;c;d;e\n")
+            for i in range(500):
+                file.write(";".join(repr(float(x)) for x in (
+                    t[i], *self.y[:, i])) + "\n")
+        dialog = ImportDialog(path, ["data"])
+        self.assertEqual(dialog.name.text(), "data-2")
+        # The column with the time is found
+        self.assertEqual(dialog.message.text(), "")
+        self.assertEqual(dialog.time_column.text(), "1")
+        self.assertIn("5 channels, 500 samples at 30 Hz",
+                      dialog.summary.text())
+        self.assertEqual(dialog.table.columnCount(), 5)
+        dialog.scale.setText("x")
+        dialog.accept()
+        self.assertIn("scale", dialog.message.text())
+        self.assertEqual(dialog.command, "")
+        dialog.scale.setText("2")
+        dialog.accept()
+        self.assertIn("time_column=0", dialog.command)
+        self.assertIn("scale=2.", dialog.command)
+        self.run_command(dialog.command)
+        recording = self.project.recordings["data-2"]
+        np.testing.assert_allclose(recording.data, 2*self.y[:, :500])
+        self.assertEqual(recording.names, list("abcde"))
+
+    def test_identification_dialog(self):
+        from strid.gui._dialogs import IdentificationDialog
+        self.run_command('project.add_recording("frame", y, fs)')
+        dialog = IdentificationDialog(self.project, "frame")
+        self.assertEqual(dialog.name.text(), "ssi-cov")
+        dialog.last.setText("400")
+        dialog.accept()
+        self.assertIn("block rows", dialog.message.text())
+        dialog.last.setText("20")
+        dialog.references.item(0).setCheckState(Qt.CheckState.Checked)
+        dialog.method.setCurrentIndex(dialog.method.findData("ssi-data"))
+        self.assertEqual(dialog.name.text(), "ssi-data")
+        dialog.accept()
+        self.assertEqual(dialog.message.text(), "")
+        self.assertEqual(
+            dialog.command.split("\n")[0],
+            "project.add_identification('ssi-data', 'frame', "
+            "method='ssi-data', orders=range(2, 21, 2), "
+            "references=['ch1'])")
+        self.run_command(dialog.command)
+        self.run_command("gui.wait(60)")
+        item = self.project.identifications["ssi-data"]
+        self.assertEqual(item.result.orders.max(), 20)
+        # Change it
+        dialog = IdentificationDialog(self.project, identification=item)
+        self.assertEqual(dialog.last.text(), "20")
+        self.assertEqual(dialog.references.item(0).checkState(),
+                         Qt.CheckState.Checked)
+        dialog.name.setText("other")
+        dialog.run.setChecked(False)
+        dialog.accept()
+        self.run_command(dialog.command)
+        self.assertEqual(list(self.project.identifications), ["other"])
+
+    def test_unsaved_changes(self):
+        window = self.window
+        self.run_command('project.add_recording("unsaved", y, fs)')
+        answers = [QMessageBox.StandardButton.Cancel,
+                   QMessageBox.StandardButton.Discard]
+        question = QMessageBox.question
+        QMessageBox.question = lambda *args: answers.pop(0)
+        try:
+            window.new_project()
+            self.process()
+            self.assertIn("unsaved", self.project.recordings)
+            window.new_project()
+            self.process()
+            self.assertEqual(len(self.project.recordings), 0)
+            self.assertEqual(answers, [])
+        finally:
+            QMessageBox.question = question
+
+
+if __name__ == "__main__":
+    unittest.main()

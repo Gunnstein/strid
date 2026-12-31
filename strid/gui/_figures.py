@@ -1,0 +1,489 @@
+# -*- coding: utf-8 -*-
+"""The figures of the user interface and the report, drawn by Matplotlib
+
+Each function draws on a `matplotlib.figure.Figure`, which belongs to a
+panel in the window or is saved as a picture. This module does not depend on
+Qt.
+"""
+import numpy as np
+from . import _spectra
+
+INK, ACCENT, MUTED, GRID = "#111111", "#e4572e", "#bbbbbb", "#e6e6e6"
+TEXT = "#555555"
+# In fixed order, such that neighbours can be separated by the color blind
+COLORS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17",
+          "#7a5cd6", "#8c564b")
+# Colors of the poles by the number of stability criteria they satisfy
+LEVEL_COLORS = ("#c9c9c9", "#7fb2e6", "#f2a600", ACCENT)
+LEVEL_LABELS = ("New pole", "Stable frequency",
+                "Stable frequency and damping", "Stable")
+MAX_POINTS = 4000  # Of each curve of a time series
+
+
+class Plot(object):
+    """What was drawn, for the mouse in the panel
+
+    Attributes
+    ----------
+    axes : matplotlib.axes.Axes or None
+        The axes with the data, which is zoomed by the mouse
+    curves : list[tuple]
+        Label, x and y of the curves, in the coordinates of `axes`
+    describe : function or None
+        Called with x and y of the mouse, returns a text and the point it
+        belongs to, or None.
+    """
+    def __init__(self, axes=None):
+        self.axes = axes
+        self.curves = []
+        self.describe = None
+        self.table = None  # Headers and rows, to save the data as CSV
+        self.home = None  # Limits of the axes when everything is shown
+
+
+def style_axes(axes):
+    for name in ("top", "right"):
+        axes.spines[name].set_visible(False)
+    for name in ("left", "bottom"):
+        axes.spines[name].set_color("#888888")
+    axes.tick_params(colors=TEXT, labelsize=8)
+    axes.xaxis.label.set(color=INK, fontsize=9)
+    axes.yaxis.label.set(color=INK, fontsize=9)
+    axes.grid(True, color=GRID, lw=.6)
+    axes.set_axisbelow(True)
+
+
+def set_title(axes, text):
+    axes.set_title(text, loc="left", fontsize=10, fontweight="bold",
+                   color=INK)
+
+
+def draw_message(figure, text):
+    """Show a text in the middle of an empty figure"""
+    figure.clear()
+    figure.text(.5, .5, text, ha="center", va="center", color="#777777",
+                fontsize=10)
+    return Plot()
+
+
+def reduce_curve(x, y, limits=None, max_points=MAX_POINTS):
+    """The smallest and largest values of a curve in intervals along x
+
+    A long time series is drawn much faster, and looks the same, when each
+    pixel only has its extreme values.
+
+    Arguments
+    ---------
+    x, y : 1darray
+    limits : Optional[tuple]
+        Only the part of the curve between these values of x is used
+    max_points : int
+        The curve is returned as it is if it has fewer points than this
+
+    Returns
+    -------
+    x, y : 1darray
+    """
+    if limits is not None:
+        i, j = np.searchsorted(x, limits)
+        i, j = max(i-1, 0), min(j+1, x.size)
+        x, y = x[i:j], y[i:j]
+    if x.size <= max_points:
+        return x, y
+    size = int(np.ceil(2*x.size/max_points))
+    count = x.size // size
+    blocks = y[:count*size].reshape(count, size)
+    low, high = blocks.min(axis=1), blocks.max(axis=1)
+    out = np.empty(2*count)
+    # In the order they occur, such that the curve does not zigzag
+    first_low = blocks.argmin(axis=1) < blocks.argmax(axis=1)
+    out[0::2] = np.where(first_low, low, high)
+    out[1::2] = np.where(first_low, high, low)
+    start = x[:count*size:size]
+    xs = np.empty(2*count)
+    xs[0::2], xs[1::2] = start, start + (x[1]-x[0])*size/2
+    return xs, out
+
+
+def _find_channels(recording, channels):
+    """Indices of the channels to draw, those which are on by default"""
+    if channels:
+        return [recording.find_channel(c) for c in channels]
+    return [i for i, c in enumerate(recording.channels) if c.enabled]
+
+
+def _unit_label(recording, indices, quantity="Value"):
+    units = {recording.channels[i].unit for i in indices}
+    unit = units.pop() if len(units) == 1 else ""
+    return "{0} [{1}]".format(quantity, unit) if unit else quantity
+
+
+def draw_time_series(figure, recording, channels=None, compare=False,
+                     stacked=None, limits=None):
+    """Draw the channels of a recording against time
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    recording : Recording
+    channels : Optional[list]
+        Names or numbers of the channels, by default those which are on
+    compare : bool
+        Also draw the raw data, behind the processed data
+    stacked : Optional[bool]
+        Draw each channel on its own line, by default with more than four
+        channels.
+    limits : Optional[tuple]
+        The part of the time which is shown, to draw it in full detail
+    """
+    figure.clear()
+    indices = _find_channels(recording, channels)
+    if not indices:
+        return draw_message(figure, "No channels are switched on")
+    axes = figure.add_subplot()
+    style_axes(axes)
+    plot = Plot(axes)
+    data, fs = recording.process()
+    t = np.arange(data.shape[1])/fs
+    raw_t = np.arange(recording.data.shape[1])/recording.fs
+    # The cut step moves the start of the processed data
+    offset = sum(step.parameters["start"] for step in recording.steps
+                 if step.enabled and step.kind == "cut")
+    t = t + offset
+    if stacked is None:
+        stacked = len(indices) > 4
+    is_processed = bool([s for s in recording.steps if s.enabled])
+    compare = compare and is_processed
+    with np.errstate(invalid="ignore"):
+        scale = np.nanmax(np.abs(data[indices])) if stacked else 1.
+        raw_scale = np.nanmax(np.abs(recording.data[indices])) if (
+            stacked) else 1.
+    scale, raw_scale = scale or 1., raw_scale or 1.
+    for row, i in enumerate(indices):
+        name = recording.channels[i].name
+        color = COLORS[row % len(COLORS)]
+        shift = -row if stacked else 0.
+        if compare:
+            x, y = reduce_curve(raw_t, recording.data[i], limits)
+            axes.plot(x, y/(2.2*raw_scale if stacked else 1.) + shift,
+                      color=MUTED, lw=.8, zorder=1.5,
+                      label="Raw data" if row == 0 else None)
+        x, y = reduce_curve(t, data[i], limits)
+        factor = 1/(2.2*scale) if stacked else 1.
+        axes.plot(x, y*factor + shift, color=color, lw=.8, zorder=2,
+                  label=None if stacked else name)
+        plot.curves.append((name, x, y*factor + shift, y))
+    axes.set_xlabel("Time [s]")
+    if stacked:
+        axes.set_yticks(-np.arange(len(indices)),
+                        [recording.channels[i].name for i in indices])
+        axes.set_ylim(-len(indices) + .4, .6)
+        axes.grid(True, axis="y", color=GRID, lw=.6)
+    else:
+        axes.set_ylabel(_unit_label(recording, indices))
+    if (not stacked and len(indices) > 1) or compare:
+        axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=8,
+                    frameon=False, borderaxespad=0., fontsize=8,
+                    labelcolor=INK, handlelength=1.2, columnspacing=1.)
+    set_title(axes, "{0}, {1}".format(
+        recording.name, "after preprocessing" if is_processed
+        else "raw data"))
+    first, last = min(raw_t[0], t[0]), max(raw_t[-1], t[-1])
+    if not compare:
+        first, last = t[0], t[-1]
+    axes.set_xlim(*(limits or (first, last)))
+    plot.home = (first, last), axes.get_ylim()
+
+    def describe(x, y):
+        best = None
+        for name, cx, cy, values in plot.curves:
+            k = min(int(np.searchsorted(cx, x)), cx.size-1)
+            distance = abs(cy[k] - y)
+            if best is None or distance < best[0]:
+                best = distance, name, cx[k], cy[k], values[k]
+        if best is None:
+            return None
+        _, name, px, py, value = best
+        return "{0}\nt = {1:.5g} s\n{2:.5g}".format(name, px, value), (px, py)
+    plot.describe = describe
+    return plot
+
+
+def _draw_spectrum(axes, plot, f, values, labels, colors, lw=1., **kwargs):
+    for value, label, color in zip(values, labels, colors):
+        axes.semilogy(f[1:], value[1:], color=color, lw=lw, label=label,
+                      **kwargs)
+        if label is not None:
+            plot.curves.append((label, f[1:], value[1:]))
+
+
+def _describe_spectrum(plot):
+    def describe(x, y):
+        best = None
+        for name, cx, cy in plot.curves:
+            k = min(int(np.searchsorted(cx, x)), cx.size-1)
+            if not cy[k] > 0:
+                continue
+            distance = abs(np.log10(cy[k]) - np.log10(max(y, 1e-300)))
+            if best is None or distance < best[0]:
+                best = distance, name, cx[k], cy[k]
+        if best is None:
+            return None
+        _, name, px, py = best
+        return "{0}\nf = {1:.5g} Hz\n{2:.4g}".format(name, px, py), (px, py)
+    return describe
+
+
+def draw_psd(figure, recording, channels=None, compare=False, nperseg=2048):
+    """Draw the power spectral density of the channels of a recording"""
+    figure.clear()
+    indices = _find_channels(recording, channels)
+    if not indices:
+        return draw_message(figure, "No channels are switched on")
+    axes = figure.add_subplot()
+    style_axes(axes)
+    plot = Plot(axes)
+    is_processed = bool([s for s in recording.steps if s.enabled])
+    if compare and is_processed:
+        raw = recording.select(indices, steps=[])
+        f, psd = _spectra.find_psd(raw, recording.fs, nperseg)
+        _draw_spectrum(
+            axes, plot, f, [psd[i, i].real for i in range(len(indices))],
+            ["Raw data"] + [None]*len(indices), [MUTED]*len(indices), lw=.8)
+    y = recording.select(indices)
+    fs = recording.fs_processed
+    f, psd = _spectra.find_psd(y, fs, nperseg)
+    _draw_spectrum(
+        axes, plot, f, [psd[i, i].real for i in range(len(indices))],
+        [recording.channels[i].name for i in indices],
+        [COLORS[i % len(COLORS)] for i in range(len(indices))])
+    axes.set_xlabel("Frequency [Hz]")
+    axes.set_ylabel(_unit_label(recording, indices, "PSD").replace(
+        "]", "²/Hz]"))
+    axes.set_xlim(0., max(fs, recording.fs if compare else 0.)/2)
+    if len(indices) <= 12 or compare:
+        handles, labels = axes.get_legend_handles_labels()
+        if len(indices) > 12:
+            handles, labels = handles[:1], labels[:1]
+        axes.legend(handles, labels, loc="lower right",
+                    bbox_to_anchor=(1., 1.), ncols=8, frameon=False,
+                    borderaxespad=0., fontsize=8, labelcolor=INK,
+                    handlelength=1.2, columnspacing=1.)
+    set_title(axes, "Power spectral density, {0}".format(recording.name))
+    plot.describe = _describe_spectrum(plot)
+    plot.home = axes.get_xlim(), None
+    return plot
+
+
+def draw_singular_values(figure, recording, compare=False, nperseg=2048,
+                         count=4):
+    """Draw the singular values of the PSD matrix of the outputs"""
+    figure.clear()
+    indices = recording.find_indices("output")
+    if not indices:
+        return draw_message(figure, "No output channels are switched on")
+    axes = figure.add_subplot()
+    style_axes(axes)
+    plot = Plot(axes)
+    is_processed = bool([s for s in recording.steps if s.enabled])
+    if compare and is_processed:
+        raw = recording.select(indices, steps=[])
+        f, s = _spectra.find_singular_values(raw, recording.fs, nperseg)
+        _draw_spectrum(axes, plot, f, s.T[:1], ["Raw data, first"], [MUTED],
+                       lw=.8)
+    fs = recording.fs_processed
+    f, s = _spectra.find_singular_values(recording.y, fs, nperseg)
+    count = min(count, s.shape[1])
+    ordinals = ("First", "Second", "Third", "Fourth", "Fifth", "Sixth")
+    _draw_spectrum(axes, plot, f, s.T[:count], ordinals[:count],
+                   [INK] + list(COLORS[:count-1]))
+    axes.set_xlabel("Frequency [Hz]")
+    axes.set_ylabel("Singular values of the PSD matrix")
+    axes.set_xlim(0., max(fs, recording.fs if compare else 0.)/2)
+    axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=8,
+                frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK,
+                handlelength=1.2, columnspacing=1.)
+    set_title(axes, "Singular values, {0}".format(recording.name))
+    plot.describe = _describe_spectrum(plot)
+    plot.home = axes.get_xlim(), None
+    return plot
+
+
+def draw_spectrogram(figure, recording, channel=None, nperseg=256,
+                     compare=False):
+    """Draw the spectrogram of one channel, the first by default"""
+    figure.clear()
+    indices = _find_channels(recording, [channel] if channel is not None
+                             else None)
+    if not indices:
+        return draw_message(figure, "No channels are switched on")
+    index = indices[0]
+    name = recording.channels[index].name
+    sources = [("after preprocessing", recording.process())]
+    is_processed = bool([s for s in recording.steps if s.enabled])
+    if compare and is_processed:
+        sources.insert(0, ("raw data", (recording.data, recording.fs)))
+    elif not is_processed:
+        sources = [("raw data", sources[0][1])]
+    plot = Plot()
+    for number, (label, (data, fs)) in enumerate(sources):
+        axes = figure.add_subplot(len(sources), 1, number+1)
+        style_axes(axes)
+        axes.grid(False)
+        f, t, values = _spectra.find_spectrogram(data[index], fs, nperseg)
+        with np.errstate(divide="ignore"):
+            levels = 10*np.log10(values)
+        top = levels[np.isfinite(levels)].max() if np.isfinite(
+            levels).any() else 0.
+        mesh = axes.pcolormesh(t, f, levels, cmap="magma", vmin=top-80,
+                               vmax=top, shading="auto", rasterized=True)
+        bar = figure.colorbar(mesh, ax=axes, pad=.01, aspect=30)
+        bar.set_label("PSD [dB]", fontsize=8, color=TEXT)
+        bar.ax.tick_params(colors=TEXT, labelsize=8)
+        bar.outline.set_visible(False)
+        axes.set_ylabel("Frequency [Hz]")
+        set_title(axes, "Spectrogram of {0}, {1}".format(name, label))
+        plot.axes = axes
+    plot.axes.set_xlabel("Time [s]")
+    return plot
+
+
+class StabilizationPlot(Plot):
+    """The stabilization diagram which was drawn
+
+    Attributes
+    ----------
+    modes : list[strid.Mode]
+        The poles which are shown
+    orders, levels : 1darray
+        Model order and stability level of each pole
+    """
+    def __init__(self, axes, modes, orders, levels):
+        super().__init__(axes)
+        self.modes, self.orders, self.levels = modes, orders, levels
+        self.frequencies = np.array([mode.f for mode in modes])
+
+    def find_pole(self, x, y, radius=8.):
+        """Index of the pole closest to a point in pixels, or None
+
+        Arguments
+        ---------
+        x, y : float
+            Position in pixels, as in the events of Matplotlib
+        radius : float
+            The largest distance in pixels
+        """
+        if not self.modes:
+            return None
+        points = self.axes.transData.transform(
+            np.c_[self.frequencies, self.orders])
+        distances = np.hypot(*(points - (x, y)).T)
+        index = int(np.argmin(distances))
+        return index if distances[index] <= radius else None
+
+    def describe_pole(self, index):
+        mode = self.modes[index]
+        return ("f = {0:.4g} Hz\nξ = {1:.3g} %\nOrder {2}\nMPC = {3:.1f} %\n"
+                "{4}".format(mode.f, mode.xi*100, self.orders[index],
+                             mode.mpc*100, LEVEL_LABELS[self.levels[index]]))
+
+
+def draw_stabilization(figure, identification, recording=None,
+                       background="Singular values", nperseg=2048,
+                       only_stable=False, limits=None):
+    """Draw the stabilization diagram of an identification
+
+    Arguments
+    ---------
+    figure : matplotlib.figure.Figure
+    identification : Identification
+    recording : Optional[Recording]
+        The recording of the identification, for the background
+    background : str
+        "Singular values" of the PSD matrix, "PSD (trace)" or "None"
+    nperseg : int
+        Length of the segments of the spectra in the background
+    only_stable : bool
+        Leave out the poles which are not stable
+    limits : Optional[tuple]
+        Limits of the frequency axis
+
+    Returns
+    -------
+    StabilizationPlot
+    """
+    figure.clear()
+    if identification.result is None:
+        return draw_message(
+            figure, "The identification {0!r} has not been run".format(
+                identification.name))
+    modes, levels = identification.find_poles()
+    axes_back = figure.add_subplot()
+    axes = axes_back.twinx()
+    style_axes(axes)
+    axes.grid(True, axis="x", color=GRID, lw=.6)
+    axes.grid(False, axis="y")
+    axes_back.yaxis.set_visible(False)
+    for name in ("top", "right", "left"):
+        axes_back.spines[name].set_visible(False)
+    axes_back.tick_params(colors=TEXT, labelsize=8)
+    axes.yaxis.tick_left()
+    axes.yaxis.set_label_position("left")
+    axes.set_ylabel("Model order")
+    axes_back.set_xlabel("Frequency [Hz]", color=INK, fontsize=9)
+    fs = identification.result.fs
+    handles = []
+    if recording is not None and background != "None" and len(
+            recording.find_indices("output")):
+        y, fs_now = recording.y, recording.fs_processed
+        if background.startswith("PSD"):
+            f, psd = _spectra.find_psd(y, fs_now, nperseg)
+            curves = [np.abs(np.trace(psd))]
+            label = "PSD (trace)"
+        else:
+            f, s = _spectra.find_singular_values(y, fs_now, nperseg)
+            curves = list(s.T[:3])
+            label = "Singular values of the PSD"
+        for number, curve in enumerate(curves):
+            line, = axes_back.semilogy(
+                f[1:], curve[1:], color="#888888" if number == 0 else MUTED,
+                lw=1. if number == 0 else .7)
+            if number == 0:
+                line.set_label(label)
+                handles.append(line)
+    flat = [(mode, order, level) for order in sorted(modes)
+            for mode, level in zip(modes[order], levels[order])
+            if level == 3 or not only_stable]
+    plot = StabilizationPlot(
+        axes, [x[0] for x in flat], np.array([x[1] for x in flat], dtype=int),
+        np.array([x[2] for x in flat], dtype=int))
+    for level in range(4):
+        mask = plot.levels == level
+        line, = axes.plot(
+            plot.frequencies[mask], plot.orders[mask], "o", ms=3.2, mew=0.,
+            color=LEVEL_COLORS[level], label=LEVEL_LABELS[level],
+            zorder=2 + .1*level)
+        if not only_stable or level == 3:
+            handles.append(line)
+    for picked in identification.picked:
+        mode = picked.mode
+        axes.plot(mode.f, picked.order, "o", ms=9., mfc="none", mec=INK,
+                  mew=1.4, zorder=4)
+        axes.annotate(
+            picked.name, (mode.f, picked.order), (0, 8),
+            textcoords="offset points", ha="center", fontsize=8, color=INK,
+            zorder=5, bbox=dict(boxstyle="round,pad=.15", fc="white",
+                                ec="none", alpha=.8))
+    orders = identification.orders
+    axes.set_ylim(min(orders[0]-1, 0), orders[-1] + max(
+        2, .06*(orders[-1]-orders[0])))
+    axes.set_xlim(*(limits or (0., fs/2)))
+    axes.legend(handles=handles, loc="lower right", bbox_to_anchor=(1., 1.),
+                ncols=5, frameon=False, borderaxespad=0., fontsize=8,
+                labelcolor=INK, handlelength=1.2, columnspacing=1.,
+                handletextpad=.3)
+    # The poles are above the spectrum, and get the mouse
+    axes.set_zorder(axes_back.get_zorder() + 1)
+    axes.patch.set_visible(False)
+    plot.home = (0., fs/2), axes.get_ylim()
+    return plot
