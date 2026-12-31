@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 from . import _figures
 from ._code import format_call
 from ._forms import FormDialog, ParameterForm, make_hint, parse_number
-from ._panels import FigurePanel, make_button, set_items
+from ._panels import FigurePanel, Table, make_button, set_items
 from ._preprocess import STEPS
 from ._recording import KINDS
 
@@ -73,7 +73,7 @@ def _keep_none(values):
             for key, value in values.items()}
 
 
-class ChannelTable(QTableWidget):
+class ChannelTable(Table):
     """Table of the channels of a recording, which can be edited
 
     Signals
@@ -97,8 +97,11 @@ class ChannelTable(QTableWidget):
             QAbstractItemView.SelectionBehavior.SelectRows)
         self.setAlternatingRowColors(True)
         header = self.horizontalHeader()
+        # The names are shown in full, the table scrolls sideways to the
+        # positions if it is narrow
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
+        header.resizeSection(3, 84)  # The list of kinds is a widget
         self.itemChanged.connect(self._on_changed)
         self.itemSelectionChanged.connect(self.selection_changed.emit)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -148,6 +151,9 @@ class ChannelTable(QTableWidget):
                 self.setItem(row, column, QTableWidgetItem(
                     "" if value is None else "{0:g}".format(value)))
         self.blockSignals(False)
+        # The header did not see the new texts
+        self.resizeColumnsToContents()
+        self.horizontalHeader().resizeSection(3, 84)
         for row, channel in enumerate(channels):
             if channel.name in selected:
                 self.selectRow(row)
@@ -409,7 +415,7 @@ class DataPanel(FigurePanel):
         splitter.addWidget(self.canvas)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([430, 800])
+        splitter.setSizes([460, 770])
         self.layout().addWidget(splitter, 1)
 
     def _on_view(self, view):

@@ -14,7 +14,7 @@ from ._forms import FormDialog, make_hint, parse_number
 from ._icons import get_icon
 from ._model_view import ModelView, VIEWS
 from ._panels import (
-    FigurePanel, FlowLayout, make_button, set_items, write_csv)
+    FigurePanel, FlowLayout, Table, make_button, set_items, write_csv)
 from ._scene import Scene
 
 _NOT_USED = "(not compared)"
@@ -50,7 +50,7 @@ class ReferenceChannelDialog(FormDialog):
             "The mode shapes are compared at the channels which belong "
             "together. Use the sign −1 for a sensor which points the other "
             "way, and the scale for another unit."))
-        self.table = QTableWidget(len(reference.channels), 4)
+        self.table = Table(len(reference.channels), 4)
         self.table.setHorizontalHeaderLabels(
             ["Channel of the reference", "Channel of the project", "Sign",
              "Scale"])
@@ -148,7 +148,7 @@ class ComparePanel(FigurePanel):
             "Save figure...", "Save the MAC matrix as a PNG, SVG or PDF "
             "file.", self.save_figure, "save"))
 
-        self.table = QTableWidget(0, len(_TABLE))
+        self.table = Table(0, len(_TABLE))
         self.table.setHorizontalHeaderLabels(_TABLE)
         for column, tip in enumerate(_TIPS):
             self.table.horizontalHeaderItem(column).setToolTip(tip)

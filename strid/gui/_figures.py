@@ -73,6 +73,39 @@ def limit_decades(axes, curves, decades=8):
             axes.set_ylim(high/10.**decades, high*10.**(.04*decades))
 
 
+def add_legend(axes, most, handles=None, labels=None, **options):
+    """A legend above the axes, with as many columns as there is room for
+
+    A legend which is wider than the figure pushes the axes to the side.
+
+    Arguments
+    ---------
+    axes : matplotlib.axes.Axes
+    most : int
+        The largest number of columns
+    handles, labels : Optional[list]
+        By default those of the axes
+    options
+        Other arguments of `Axes.legend`
+    """
+    found = axes.get_legend_handles_labels()
+    if handles is None:
+        handles = found[0]
+    if labels is None:
+        labels = [handle.get_label() for handle in handles]
+    if not handles:
+        return None
+    # About the width of the widest entry, in points: marker and text
+    size = 8
+    width = (max(len(label) for label in labels)*.58 + 3.2)*size
+    room = .8*axes.figure.get_figwidth()*72
+    ncols = int(max(1, min(most, len(labels), room//width)))
+    return axes.legend(
+        handles, labels, loc="lower right", bbox_to_anchor=(1., 1.),
+        ncols=ncols, frameon=False, borderaxespad=0., fontsize=size,
+        labelcolor=INK, handlelength=1.2, columnspacing=1., **options)
+
+
 def draw_message(figure, text):
     """Show a text in the middle of an empty figure"""
     figure.clear()
@@ -195,9 +228,7 @@ def draw_time_series(figure, recording, channels=None, compare=False,
     else:
         axes.set_ylabel(_unit_label(recording, indices))
     if (not stacked and len(indices) > 1) or compare:
-        axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=8,
-                    frameon=False, borderaxespad=0., fontsize=8,
-                    labelcolor=INK, handlelength=1.2, columnspacing=1.)
+        add_legend(axes, 8)
     set_title(axes, "{0}, {1}".format(
         recording.name, "after preprocessing" if is_processed
         else "raw data"))
@@ -278,10 +309,7 @@ def draw_psd(figure, recording, channels=None, compare=False, nperseg=2048):
         handles, labels = axes.get_legend_handles_labels()
         if len(indices) > 12:
             handles, labels = handles[:1], labels[:1]
-        axes.legend(handles, labels, loc="lower right",
-                    bbox_to_anchor=(1., 1.), ncols=8, frameon=False,
-                    borderaxespad=0., fontsize=8, labelcolor=INK,
-                    handlelength=1.2, columnspacing=1.)
+        add_legend(axes, 8, handles, labels)
     set_title(axes, "Power spectral density, {0}".format(recording.name),
               pad=20)
     limit_decades(axes, [curve[2] for curve in plot.curves])
@@ -315,9 +343,7 @@ def draw_singular_values(figure, recording, compare=False, nperseg=2048,
     axes.set_xlabel("Frequency [Hz]")
     axes.set_ylabel("Singular values of the PSD matrix")
     axes.set_xlim(0., max(fs, recording.fs if compare else 0.)/2)
-    axes.legend(loc="lower right", bbox_to_anchor=(1., 1.), ncols=8,
-                frameon=False, borderaxespad=0., fontsize=8, labelcolor=INK,
-                handlelength=1.2, columnspacing=1.)
+    add_legend(axes, 8)
     set_title(axes, "Singular values, {0}".format(recording.name), pad=20)
     limit_decades(axes, [curve[2] for curve in plot.curves])
     plot.describe = _describe_spectrum(plot)
@@ -499,10 +525,7 @@ def draw_stabilization(figure, identification, recording=None,
     axes.set_ylim(min(orders[0]-1, 0), orders[-1] + max(
         2, .06*(orders[-1]-orders[0])))
     axes.set_xlim(*(limits or (0., fs/2)))
-    axes.legend(handles=handles, loc="lower right", bbox_to_anchor=(1., 1.),
-                ncols=5, frameon=False, borderaxespad=0., fontsize=8,
-                labelcolor=INK, handlelength=1.2, columnspacing=1.,
-                handletextpad=.3)
+    add_legend(axes, 5, handles, handletextpad=.3)
     # The poles are above the spectrum, and get the mouse
     axes.set_zorder(axes_back.get_zorder() + 1)
     axes.patch.set_visible(False)

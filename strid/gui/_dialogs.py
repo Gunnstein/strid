@@ -13,6 +13,7 @@ from ._code import Code, format_call, format_path
 from ._forms import (
     FormDialog, ParameterForm, make_hint, parse_number)
 from ._identify import Identification, METHODS, TOLERANCES
+from ._panels import Table
 from ._recording import check_data
 
 _DELIMITERS = (("Detect", None), ("Comma  ,", ","), ("Semicolon  ;", ";"),
@@ -144,7 +145,7 @@ class ImportDialog(FormDialog):
         self.warnings = make_hint("")
         self.warnings.setStyleSheet("color: #a8520b;")
         self.form.addWidget(self.warnings)
-        self.table = QTableWidget()
+        self.table = Table()
         self.table.setToolTip("The first samples, as they are read")
         self.table.verticalHeader().setDefaultSectionSize(20)
         self.form.addWidget(self.table, 1)

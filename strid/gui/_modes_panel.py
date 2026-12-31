@@ -13,7 +13,7 @@ from ._forms import FormDialog, make_hint
 from ._icons import get_icon
 from ._model_view import ModelView, VIEWS
 from ._panels import (
-    FigurePanel, FlowLayout, make_button, set_items, write_csv)
+    FigurePanel, FlowLayout, Table, make_button, set_items, write_csv)
 from ._scene import Scene
 
 NORMALIZATIONS = (("Largest component is 1", "max"),
@@ -47,7 +47,7 @@ class SensorDialog(FormDialog):
             "The mode shapes are given at the channels of the recording. "
             "Choose the channel which belongs to each sensor of the spatial "
             "model."))
-        self.table = QTableWidget(len(model.sensors), 3)
+        self.table = Table(len(model.sensors), 3)
         self.table.setHorizontalHeaderLabels(
             ["Node", "Direction", "Channel"])
         self.table.verticalHeader().setDefaultSectionSize(24)
@@ -120,7 +120,7 @@ class ModesPanel(FigurePanel):
             "PDF file.", self.save_figure, "save"))
 
         # Table of the components, below the complexity plot
-        self.table = QTableWidget(0, 5)
+        self.table = Table(0, 5)
         self.table.setHorizontalHeaderLabels(
             ["Channel", "Amplitude", "Phase [°]", "Real", "Imaginary"])
         self.table.verticalHeader().setDefaultSectionSize(22)

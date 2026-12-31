@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
 from . import _figures
 from ._code import format_call
 from ._forms import make_hint
-from ._panels import FigurePanel, make_button, set_items, write_csv
+from ._panels import (
+    FigurePanel, Table, make_button, set_items, write_csv)
 from ._files import save_file
 
 _HEADERS = ["Mode", "Count", "Mean f [Hz]", "Lowest [Hz]", "Highest [Hz]",
@@ -60,7 +61,7 @@ class TrackingPanel(FigurePanel):
             "or the MAC with the mode shape of the first identification",
             lambda _: self.redraw())
         self.add_figure_buttons()
-        self.table = QTableWidget(0, len(_HEADERS))
+        self.table = Table(0, len(_HEADERS))
         self.table.setHorizontalHeaderLabels(_HEADERS)
         for column, tip in enumerate(_TIPS):
             self.table.horizontalHeaderItem(column).setToolTip(tip)

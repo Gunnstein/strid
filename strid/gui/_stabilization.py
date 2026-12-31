@@ -12,7 +12,8 @@ from ._code import format_call
 from ._config import BACKGROUNDS
 from ._files import save_file
 from ._forms import FormDialog, make_hint
-from ._panels import FigurePanel, make_button, set_items, write_csv
+from ._panels import (
+    FigurePanel, Table, make_button, set_items, write_csv)
 
 _HEADERS = ("Name", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
             "Order")
@@ -48,7 +49,7 @@ def find_mode_rows(identification):
     return rows
 
 
-class ModeTable(QTableWidget):
+class ModeTable(Table):
     """Table of the picked modes of an identification
 
     Signals
@@ -107,6 +108,7 @@ class ModeTable(QTableWidget):
                 self.setItem(i, column, item)
             if name in selected:
                 self.selectRow(i)
+        self.resizeColumnsToContents()
         self._filling = False
 
     def _on_changed(self, item):
@@ -185,7 +187,7 @@ class SuggestDialog(FormDialog):
         row.addStretch(1)
         self.form.addLayout(row)
         headers = ["Pick", "f [Hz]", "ξ [%]", "MPC [%]", "Order", "Poles"]
-        self.table = QTableWidget(0, len(headers))
+        self.table = Table(0, len(headers))
         self.table.setHorizontalHeaderLabels(headers)
         self.table.horizontalHeaderItem(5).setToolTip(
             "Number of stable poles in the group")
@@ -340,7 +342,7 @@ class StabilizationPanel(FigurePanel):
         splitter.addWidget(side)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)
-        splitter.setSizes([900, 360])
+        splitter.setSizes([840, 420])
         self.layout().addWidget(splitter, 1)
 
     def _find(self):

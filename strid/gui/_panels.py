@@ -6,7 +6,8 @@ from matplotlib.patches import Rectangle
 from PySide6.QtCore import QPoint, QRect, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QComboBox, QLayout, QToolButton, QVBoxLayout, QWidget)
+    QComboBox, QLayout, QStyledItemDelegate, QTableWidget, QToolButton,
+    QVBoxLayout, QWidget)
 from ._figures import GRID, INK
 from ._files import save_file
 from ._icons import get_icon
@@ -46,6 +47,22 @@ def write_csv(path, headers, rows):
         writer = csv.writer(fp)
         writer.writerow(headers)
         writer.writerows(rows)
+
+
+class _Delegate(QStyledItemDelegate):
+    """Cells which ask for the room their texts are drawn with"""
+    def sizeHint(self, option, index):
+        # Some styles (Windows 11) draw the text with wider margins than
+        # they ask for, and the end of the text is then replaced by dots
+        size = super().sizeHint(option, index)
+        return QSize(size.width() + 12, size.height())
+
+
+class Table(QTableWidget):
+    """A table where the columns are wide enough for their texts"""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setItemDelegate(_Delegate(self))
 
 
 class FlowLayout(QLayout):
@@ -213,9 +230,15 @@ class FigurePanel(Panel):
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
         self.canvas.mpl_connect("figure_leave_event", self._on_leave)
+        self.canvas.mpl_connect("resize_event", self._on_resize)
         # Draw again in full detail a moment after the last zoom
         self._timer = QTimer(self, singleShot=True, interval=120)
         self._timer.timeout.connect(self.redraw)
+
+    def _on_resize(self, event):
+        # The legends and labels are placed for the size of the figure
+        if self.plot is not None and self.is_shown:
+            self._timer.start()
 
     def add_figure_buttons(self):
         """Buttons to the right, to see everything and to save the figure"""
