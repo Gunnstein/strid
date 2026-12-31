@@ -58,6 +58,44 @@ def _find_compression(data):
     return zipfile.ZIP_DEFLATED if is_smaller else zipfile.ZIP_STORED
 
 
+def _match_poles(shapes, f, orders, pole_shapes, pole_f, pole_orders,
+                 min_mac, max_difference):
+    """Find the pole of each mode, from mode shapes and frequencies
+
+    The poles with the highest MAC are found first. The median of their
+    changes of frequency is common for the modes, e.g. from the temperature.
+    Then a difference of 1 % from the frequency with this change counts as
+    much as .01 of the MAC. This tells modes apart which look the same, when
+    few channels are compared.
+
+    Returns
+    -------
+    list[Optional[int]]
+        Index of the pole of each mode, or None where there is none. A pole
+        is found for one mode only.
+    """
+    f, orders = np.asarray(f)[:, None], np.asarray(orders)[:, None]
+    pole_f, pole_orders = np.asarray(pole_f), np.asarray(pole_orders)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u, v = [np.nan_to_num(x/np.linalg.norm(x, axis=1)[:, None])
+                for x in (np.array(shapes), np.array(pole_shapes))]
+    mac = np.abs(u.conj() @ v.T)**2
+    allowed = (mac >= min_mac) & (np.abs(pole_f - f) <= max_difference*f)
+    # Prefer the model order of the mode, if it is as good
+    score = np.where(allowed, mac + 1e-3*(orders == pole_orders), -np.inf)
+    rows = np.flatnonzero(allowed.any(axis=1))
+    if not len(rows):
+        return [None]*len(f)
+    change = np.median(pole_f[np.argmax(score[rows], axis=1)]/f[rows, 0])
+    score = score - np.abs(pole_f/(change*f) - 1.)
+    found = [None]*len(f)
+    while np.isfinite(score).any():
+        row, column = np.unravel_index(np.argmax(score), score.shape)
+        found[row] = int(column)
+        score[row], score[:, column] = -np.inf, -np.inf
+    return found
+
+
 def _find_free_name(name, names):
     """The name, with a number if it is in use"""
     if name not in names:
@@ -527,10 +565,11 @@ class Project(object):
         """Pick the modes of an identification in other identifications
 
         For each picked mode of the identification, the pole with the most
-        similar mode shape is picked in each of the other identifications,
-        among the stable poles with a similar frequency. The mode gets the
-        same name, such that `track_modes` can follow it. It is not picked
-        where no pole is similar enough.
+        similar mode shape and frequency is picked in each of the other
+        identifications, among the stable poles. A change of frequency which
+        is common for the modes is allowed for. The mode gets the same name,
+        such that `track_modes` can follow it. It is not picked where no pole
+        is similar enough.
 
         Arguments
         ---------
@@ -585,29 +624,21 @@ class Project(object):
             poles = [(order, mode) for order in sorted(modes)
                      for mode, level in zip(modes[order], levels[order])
                      if level == 3]
-            f = np.array([mode.f for _, mode in poles])
-            v = np.array([np.asarray(mode.eigenvector)[b]
-                          for _, mode in poles]).reshape(len(poles), len(b))
-            with np.errstate(divide="ignore", invalid="ignore"):
-                v = np.nan_to_num(v/np.linalg.norm(v, axis=1)[:, None])
             used = {x.name for x in other.picked}
+            wanted = [x for x in item.picked if x.name not in used]
             counts[other.name] = 0
-            for picked in item.picked:
-                if picked.name in used or not len(poles):
+            if not wanted or not poles:
+                continue
+            found = _match_poles(
+                [np.asarray(x.eigenvector)[a] for x in wanted],
+                [x.f for x in wanted], [x.order for x in wanted],
+                [np.asarray(mode.eigenvector)[b] for _, mode in poles],
+                [mode.f for _, mode in poles], [order for order, _ in poles],
+                min_mac, max_difference)
+            for picked, index in zip(wanted, found):
+                if index is None:
                     continue
-                u = np.asarray(picked.eigenvector)[a]
-                with np.errstate(divide="ignore", invalid="ignore"):
-                    u = np.nan_to_num(u/np.linalg.norm(u))
-                mac = np.abs(v @ u.conj())**2
-                mac[np.abs(f - picked.f) > max_difference*picked.f] = -1.
-                # Prefer the model order of the mode, if it is as good
-                same = np.array([order == picked.order
-                                 for order, _ in poles])
-                if not (mac >= min_mac).any():
-                    continue
-                best = int(np.argmax(np.where(
-                    mac >= min_mac, mac + 1e-3*same, -1.)))
-                order, mode = poles[best]
+                order, mode = poles[index]
                 if other.find_picked(mode) is None:
                     other.pick(order, mode.f, picked.name)
                     counts[other.name] += 1
@@ -918,6 +949,41 @@ class Project(object):
                 or not all(np.isclose(a.eigenvalue, b.eigenvalue)
                            and np.allclose(a.eigenvector, b.eigenvector)
                            for a, b in zip(new.modes, reference.modes)))
+
+    def check_merge(self, names, limit=.02):
+        """Find modes which may be mixed up in the parts of merged modes
+
+        Different modes can look the same at a few reference sensors, but
+        then their frequencies usually differ. A change which is common for
+        the modes, e.g. from the temperature, is allowed for when there are
+        three or more modes.
+
+        Arguments
+        ---------
+        names : list[str]
+            Names of the identifications, `Reference.parts`
+        limit : float
+            Largest relative difference of the frequencies of a mode
+
+        Returns
+        -------
+        list[str]
+            A message for each mode where the difference is larger
+        """
+        items = [self._get_identification(key) for key in names]
+        modes = [x.name for x in items[0].picked if all(
+            any(x.name == y.name for y in item.picked) for item in items)]
+        if not modes:
+            return []
+        f = np.array([[item.find_mode(x).f for x in modes] for item in items])
+        ratio = f/f[0]
+        if len(modes) > 2:
+            ratio = ratio/np.median(ratio, axis=1)[:, None]
+        difference = ratio.max(axis=0)/ratio.min(axis=0) - 1.
+        return ["{0} may not be the same mode in all of the parts, the "
+                "frequencies are {1} Hz".format(name, ", ".join(
+                    "{0:.3f}".format(x) for x in f[:, i]))
+                for i, name in enumerate(modes) if difference[i] > limit]
 
     def find_channels(self, names, recording=None):
         """The channels with these names, or None for those not found

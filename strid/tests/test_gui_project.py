@@ -1575,6 +1575,41 @@ class TestMerge(unittest.TestCase):
         project.undo()
         self.assertEqual(len(project.references["Merged modes"].channels), 8)
 
+    def test_same_at_references(self):
+        """Modes which look the same at the references are told apart"""
+        from strid.gui._project import _match_poles
+        from strid.gui._report import make_report
+        shapes = [[1., 1.], [1., -1.], [1., 1.02], [1., -.3]]
+        f, change = np.array([1., 2., 2.1, 3.]), .95
+        # A second pole which has a higher MAC, but another frequency
+        poles = [[1., 1.02], [1., -1.], [1., 1.03], [1., -.3], [1., 1.02]]
+        pole_f = np.append(f*change, 2.25)
+        found = _match_poles(shapes, f, [8]*4, poles, pole_f, [8]*5, .8, .1)
+        self.assertEqual(found, [0, 1, 2, 3])
+        # Nothing is similar, and a mode which is missing
+        self.assertEqual(_match_poles(
+            shapes[:2], f[:2], [8]*2, [[1., 1.]], [1.], [8], .8, .1),
+            [0, None])
+        self.assertEqual(_match_poles(
+            shapes[:1], f[:1], [8], [[1., -1.]], [1.], [8], .8, .1), [None])
+
+        project = self.project
+        name = project.merge_modes().name
+        parts = project.references[name].parts
+        self.assertEqual(project.check_merge(parts), [])
+        self.assertNotIn("may not be the same", make_report(project))
+        # The second part as measured on a cold day, and then a wrong mode
+        item = project.identifications["part 2 ssi"]
+        for picked in item.picked:
+            picked.mode.eigenvalue *= 1.05
+        self.assertEqual(project.check_merge(parts), [])
+        item.find_mode("Mode 2").mode.eigenvalue *= 1.05
+        project.merge_modes()
+        messages = project.check_merge(parts)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("Mode 2 may not be the same", messages[0])
+        self.assertIn(messages[0], make_report(project))
+
     def test_changed_parts(self):
         """The parts are renamed, picked again and removed after the merge"""
         from strid.gui._report import make_report

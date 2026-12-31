@@ -407,12 +407,20 @@ class TestMerge(WindowTestCase):
         self.process()
         self.assertEqual(panel.table.item(0, 1).text(), "1.0000")
         self.assertNotIn("Merge them again", panel.summary.text())
+        self.assertNotIn("may not be", panel.summary.text())
         self.run_command('project.unpick("part 1 ssi", "Mode 3")')
         self.assertIn("Merge them again", panel.summary.text())
         self.run_command('project.undo()')
         self.assertNotIn("Merge them again", panel.summary.text())
-        self.run_command('project.undo()')
-        self.run_command('project.undo()')
+        # A wrong mode in one of the parts
+        self.run_command('project.identifications["part 2 ssi"].find_mode('
+                         '"Mode 1").mode.eigenvalue *= 1.1')
+        dialog = MergeDialog(self.project)
+        self.assertIn("Warning: Mode 1 may not be", dialog.summary.text())
+        self.run_command("project.merge_modes('All storeys')")
+        self.assertIn("Mode 1 may not be", panel.summary.text())
+        for _ in range(4):
+            self.run_command('project.undo()')
         self.assertEqual(len(self.project.references), 0)
         self.assertEqual(panel.identification, "part 1 ssi")
         self.assertEqual(panel.table.rowCount(), 4)

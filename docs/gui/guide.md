@@ -320,8 +320,10 @@ temperatures. Import all the recordings to one project, and then:
 4. **Pick the same modes** looks for each picked mode in the other
    identifications. The stable pole with the most similar mode shape is
    picked, if its MAC is above 0.8 and its frequency is within 10 %, and
-   it gets the name of the mode. A mode which is not found is left out, so
-   look at the count in the table.
+   it gets the name of the mode. When several poles are similar, the closest
+   frequency counts too, after the change which is common for the modes is
+   removed. A mode which is not found is left out, so look at the count in
+   the table.
 
 The panel **Tracking** follows the modes with the same names through the
 identifications, in the order of the project. It shows the frequency, its
@@ -370,9 +372,14 @@ below 1 means that the part does not agree at the references. The merged
 modes are not changed when other modes are picked, but *Mode shapes* and the
 report tell when they are out of date. Merge again to update them.
 
-Use two or more references, in places where all of the modes move. A part
+Use three or more references, and rather five when there are many modes, in
+places where all of the modes move. A part
 can not be scaled when its references are at nodes of a mode, and modes
-which look the same at the references are easily mixed up.
+which look the same at the references are easily mixed up. There is a warning
+when the frequencies of a mode are too different in the parts. A mix-up of
+two modes with close frequencies is not found, so look at the merged shapes.
+The method is tried with a real measurement, see
+[Verification](verification.md#merged-mode-shapes-of-the-hell-bridge).
 
 ```python
 project.merge_modes("All spans", ["part 1", "part 2", "part 3"])

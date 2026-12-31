@@ -78,11 +78,13 @@ class MergeDialog(FormDialog):
             any(x.name == y.name for y in item.picked) for item in items)]
         shared = [x for x in items[0].result.channels
                   if all(x in names for names in channels)]
-        self.summary.setText(
-            "Modes in all of them: {0}.\nChannels in all of them: {1}, of {2} "
-            "different channels.".format(
-                ", ".join(modes) or "none", ", ".join(shared) or "none",
-                len(set().union(*channels))))
+        text = ("Modes in all of them: {0}.\nChannels in all of them: {1}, of "
+                "{2} different channels.".format(
+                    ", ".join(modes) or "none", ", ".join(shared) or "none",
+                    len(set().union(*channels))))
+        warnings = self.project.check_merge(self.chosen)
+        self.summary.setText("\n".join(
+            [text] + ["Warning: {0}.".format(x) for x in warnings]))
 
     def make_command(self):
         names, name = self.chosen, self.name_field.text().strip()
