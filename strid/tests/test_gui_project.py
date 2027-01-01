@@ -2255,13 +2255,22 @@ class TestModalPSD(unittest.TestCase):
         lines = [line for axes in figure.axes for line in axes.lines
                  if line.get_label().startswith("PSD of the picked")]
         self.assertEqual(lines, [])
-        # Modes of other channels than those of the recording are left out
+        # The channels which are left are used, if one is switched off
         self.project.pick("ssi", 30, 1.43)
         self.project.set_channel("Example frame", 0, enabled=False)
         recording = self.project.recordings["Example frame"]
-        figure = Figure()
-        _figures.draw_stabilization(
-            figure, self.item, recording, "Picked modes and PSD")
+
+        def count():
+            figure = Figure()
+            _figures.draw_stabilization(
+                figure, self.item, recording, "Picked modes and PSD")
+            return len([line for axes in figure.axes for line in axes.lines
+                        if line.get_label().startswith("PSD of the pick")])
+        self.assertEqual(count(), 1)
+        for number in range(1, 5):
+            self.project.set_channel(
+                "Example frame", number, name="x{0}".format(number))
+        self.assertEqual(count(), 0)  # None of the channels is known
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "report.html")
             self.project.save_report(path, background="Picked modes and PSD")

@@ -11,6 +11,7 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from matplotlib.transforms import Bbox
 import numpy as np
+import strid
 from . import _spectra
 
 INK, ACCENT, MUTED, GRID = "#111111", "#e4572e", "#bbbbbb", "#e6e6e6"
@@ -542,10 +543,19 @@ def draw_stabilization(figure, identification, recording=None,
         colors = ["#888888", MUTED, MUTED]
         if background.startswith("Picked"):
             # What the picked modes explain of the measurement
-            picked = [x.mode for x in identification.picked
-                      if len(x.mode.eigenvector) == len(y)]
+            # The channels which the recording and the modes both have, if
+            # some were switched on or off after the identification
+            names = [recording.channels[i].name
+                     for i in recording.find_indices("output")]
+            known = identification.result.channels
+            rows = [i for i, name in enumerate(names) if name in known]
+            places = [known.index(names[i]) for i in rows]
+            picked = [] if not rows else [
+                strid.Mode(x.mode.eigenvalue, x.mode.eigenvector[places])
+                for x in identification.picked]
             f, measured, modal, share = _spectra.find_modal_psd(
-                y, fs_now, picked, nperseg)
+                y if names == known or not rows else y[rows], fs_now,
+                picked, nperseg)
             low = np.abs(measured[1:]).max()*1e-12
             curves = [np.maximum(measured, low)]
             label = "PSD (trace)"

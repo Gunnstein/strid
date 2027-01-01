@@ -727,14 +727,18 @@ def find_correlation_matrix(x, y, maxlag):
                          "larger")
     size = min(2*maxlag, num_samples)
     maxlag = min(maxlag, size)
-    G = np.zeros((x.shape[0], y.shape[0], size + 1), dtype=complex)
+    G = np.zeros((size + 1, x.shape[0], y.shape[0]), dtype=complex)
     count = num_samples // size
-    for number in range(count):
-        part = slice(number*size, (number + 1)*size)
-        X = np.fft.rfft(x[:, part], 2*size)
-        Y = np.fft.rfft(y[:, part], 2*size)
-        G += X.conj()[:, None, :] * Y[None, :, :]
-    R = np.fft.irfft(G, 2*size)[:, :, :maxlag]
+    # Some segments at a time, as matrix products for each frequency
+    step = max(int(2**22 // ((size + 1)*max(len(x), len(y)))), 1)
+    for first in range(0, count, step):
+        last = min(first + step, count)
+        part = slice(first*size, last*size)
+        X, Y = (np.fft.rfft(
+            z[:, part].reshape(len(z), last - first, size), 2*size)
+            for z in (x, y))
+        G += np.matmul(X.conj().transpose(2, 0, 1), Y.transpose(2, 1, 0))
+    R = np.fft.irfft(np.moveaxis(G, 0, 2), 2*size)[:, :, :maxlag]
     return R / (count*(size - np.arange(maxlag)))
 
 
