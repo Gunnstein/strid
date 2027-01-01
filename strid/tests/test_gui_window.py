@@ -2029,10 +2029,13 @@ class TestDialogs(WindowTestCase):
                     settle(dialog)
                     self.assertEqual(dialog.height(), height)
                     # A height which the user has chosen is kept
-                    dialog.resize(dialog.width(), height + 20)
+                    dialog.resize(dialog.width(), height + 200)
+                    QTest.qWait(50)
+                    chosen = dialog.height()  # macOS keeps it on the screen
                     dialog.show_message("Something is wrong")
                     settle(dialog)
-                    self.assertEqual(dialog.height(), height + 20)
+                    self.assertEqual(dialog.height(), max(
+                        chosen, dialog.minimumSizeHint().height()))
                 dialog.reject()
 
     def test_import_of_arrays_and_sheets(self):

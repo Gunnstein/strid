@@ -220,6 +220,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   recovery file and the check of the data. It found that the window was not
   updated when one of the merged identifications was made again and not run.
 
+- The tests run on macOS too, also with its own windows. `gui.wait()` never
+  returned there when several identifications ran, which is corrected.
+
 ## Next
 
 What is found by using the program.
