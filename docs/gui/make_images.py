@@ -100,7 +100,8 @@ def main():
     def run(command):
         window.run_command(command)
         process(3)
-        if window.notice.text():
+        if window.notice.text() not in (
+                "", "The identifications are finished"):
             raise RuntimeError(window.notice.text())
 
     # Files to read
