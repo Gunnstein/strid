@@ -216,6 +216,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   which is not changed is not checked again, saving takes half the time and
   less memory, and the copy for the recovery is written by a thread.
 
+- The random test of the window has the new functions, and compares undo, the
+  recovery file and the check of the data. It found that the window was not
+  updated when one of the merged identifications was made again and not run.
+
 ## Next
 
 What is found by using the program.

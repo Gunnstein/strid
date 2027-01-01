@@ -1029,7 +1029,10 @@ class Project(object):
                                "identification named {0!r}".format(name))
         sensors = {}
         for item in items:
-            channels = list(item.result.channels) if item.result else []
+            if item.result is None:
+                raise ProjectError("The identification {0!r} has not been "
+                                   "run".format(item.name))
+            channels = list(item.result.channels)
             if any(len(x.eigenvector) != len(channels) for x in item.picked):
                 raise ProjectError(
                     "The modes of {0} were picked with other channels than "

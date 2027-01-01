@@ -1823,6 +1823,14 @@ class TestMerge(unittest.TestCase):
         other = Project.open(os.path.join(self.folder.name, "b.strid"))
         self.assertEqual(other.references["Merged modes"].parts,
                          reference.parts)
+        # An identification which is made again, and is not run
+        project.record()
+        project.remove_identification("part 1 ssi")
+        project.add_identification("part 1 ssi", "part 1")
+        self.assertTrue(project.is_outdated("Merged modes"))
+        with self.assertRaisesRegex(ProjectError, "has not been run"):
+            project.merge_modes(names=["part 1 ssi", "part 3 ssi"])
+        project.undo()
         project.merge_modes(names=["part 1 ssi", "part 3 ssi"])
         project.record()
         project.set_normalization("unit")

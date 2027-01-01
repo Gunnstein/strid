@@ -188,6 +188,8 @@ class ChannelTable(Table):
         self._filling = False
 
     def _set(self, channel, **values):
+        if self._recording is None:
+            return
         self.command_requested.emit(format_call(
             "project.set_channel", self._recording.name, channel, **values))
 
