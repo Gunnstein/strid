@@ -32,6 +32,7 @@ jobs:
   gui:
     name: User interface on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -56,7 +57,11 @@ jobs:
         env:
           QT_QPA_PLATFORM: cocoa
         run: |
-          python -m unittest -v strid.tests.test_gui_window 2>&1 | tee test.log
+          python -X faulthandler -c "
+          import faulthandler, unittest
+          faulthandler.dump_traceback_later(240, exit=True)
+          unittest.main('strid.tests.test_gui_window', verbosity=2)
+          " 2>&1 | tee test.log
           echo "::notice title=macOS::$(grep -E '^Ran|^OK' test.log | tr '\n' ' ')"
         shell: bash
       - name: Show the end of the output as an annotation
