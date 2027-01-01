@@ -50,8 +50,6 @@ class ProjectTree(QTreeWidget):
         self._collapsed = set()
         self.itemClicked.connect(self._on_clicked)
         self.itemDoubleClicked.connect(self._on_double_clicked)
-        # Enter shows the item, as a click does
-        self.itemActivated.connect(self._on_clicked)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._open_menu)
         self.itemCollapsed.connect(
@@ -219,9 +217,15 @@ class ProjectTree(QTreeWidget):
                 "project.rename_" + kind, name, new))
 
     def keyPressEvent(self, event):
-        """Delete removes the item and F2 gives it a new name, as its menu"""
+        """Enter shows the item as a click does, Delete removes it and F2
+        gives it a new name, as its menu does"""
         texts = {Qt.Key.Key_Delete: "Remove", Qt.Key.Key_F2: "Rename..."}
         item = self.currentItem()
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (
+                item is not None):
+            # Not by itemActivated, which Enter does not give on macOS
+            self._on_clicked(item)
+            return
         if event.key() in texts and item is not None and (
                 not event.modifiers()):
             menu = self._make_menu(item)
