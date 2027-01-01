@@ -432,6 +432,51 @@ class TestKeyboard(WindowTestCase):
                 self.assertEqual(len(set(letters)), len(letters),
                                  (part.title(), letters))
 
+    def test_keys_in_the_tree(self):
+        """Enter shows an item, F2 renames it and Delete removes it"""
+        window, tree = self.window, self.window.tree
+        self.run_command("project = Project()")
+        for name in "ab":
+            self.run_command("project.add_recording({0!r}, y, fs)".format(
+                name))
+        self.run_command("project.add_step('b', 'detrend')")
+        self.run_command("project.add_identification('ssi', 'a', "
+                         "orders=range(4, 13, 2), block_rows=10)")
+        self.run_command("project.run('ssi')")
+        self.run_command("project.pick('ssi', 12, 2.)")
+
+        def press(key, *data):
+            tree.setCurrentItem(tree.find_item(*data))
+            QTest.keyClick(tree, key)
+            self.process()
+            self.assertEqual(window.notice.text(), "")
+        window.show_panel("Log")
+        press(Qt.Key.Key_Return, "recording", "b")
+        self.assertEqual(window.data.recording, "b")
+        press(Qt.Key.Key_Return, "identification", "ssi")
+        self.assertEqual(window.stabilization.identification, "ssi")
+        self.assertTrue(window.stabilization.isVisible())
+        with mock.patch.object(QInputDialog, "getText",
+                               lambda *args, **options: ("second", True)):
+            press(Qt.Key.Key_F2, "recording", "b")
+        self.assertEqual(list(self.project.recordings), ["a", "second"])
+        press(Qt.Key.Key_F2, "step", "second", 0)  # Has no name
+        press(Qt.Key.Key_Delete, "step", "second", 0)
+        self.assertEqual(self.project.recordings["second"].steps, [])
+        name = self.project.identifications["ssi"].picked[0].name
+        press(Qt.Key.Key_Delete, "mode", "ssi", name)
+        self.assertEqual(self.project.identifications["ssi"].picked, [])
+        press(Qt.Key.Key_Delete, "group", "recordings")  # Nothing to do
+        press(Qt.Key.Key_Delete, "identification", "ssi")
+        self.assertEqual(list(self.project.identifications), [])
+        press(Qt.Key.Key_Delete, "recording", "second")
+        self.assertEqual(list(self.project.recordings), ["a"])
+        # Each of them is undone
+        for _ in range(4):
+            self.run_command("project.undo()")
+        self.assertEqual(len(self.project.recordings["second"].steps), 1)
+        self.assertEqual(len(self.project.identifications["ssi"].picked), 1)
+
     def test_tab_through_a_dialog(self):
         """Tab goes through the fields from the top, and then the buttons"""
         from PySide6.QtWidgets import (

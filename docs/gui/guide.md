@@ -69,7 +69,9 @@ and noise, to try
 - With the keyboard: Alt and the underlined letter opens a menu, and Alt
   with P, D, S, M, C, T, X or L moves to the panel Project, Data,
   Stabilization, Mode shapes, Comparison, Tracking, Console or Log. F5 runs
-  the identification which is shown. In a dialog, Tab goes through the
+  the identification which is shown. In the project tree, Enter shows an
+  item, F2 gives it a new name, Delete removes it, and the menu key opens
+  its menu. In a dialog, Tab goes through the
   fields from the top, and Enter is OK.
 - *Help > Guide* (F1) opens this guide in the browser. It is installed with
   the program, and needs no network.

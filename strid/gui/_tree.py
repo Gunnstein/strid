@@ -50,6 +50,8 @@ class ProjectTree(QTreeWidget):
         self._collapsed = set()
         self.itemClicked.connect(self._on_clicked)
         self.itemDoubleClicked.connect(self._on_double_clicked)
+        # Enter shows the item, as a click does
+        self.itemActivated.connect(self._on_clicked)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._open_menu)
         self.itemCollapsed.connect(
@@ -216,10 +218,30 @@ class ProjectTree(QTreeWidget):
             self.command_requested.emit(format_call(
                 "project.rename_" + kind, name, new))
 
+    def keyPressEvent(self, event):
+        """Delete removes the item and F2 gives it a new name, as its menu"""
+        texts = {Qt.Key.Key_Delete: "Remove", Qt.Key.Key_F2: "Rename..."}
+        item = self.currentItem()
+        if event.key() in texts and item is not None and (
+                not event.modifiers()):
+            menu = self._make_menu(item)
+            for action in ([] if menu is None else menu.actions()):
+                if action.text() == texts[event.key()]:
+                    action.trigger()
+                    break
+            if menu is not None:
+                menu.deleteLater()
+            return
+        super().keyPressEvent(event)
+
     def _open_menu(self, position):
         item = self.itemAt(position)
-        if item is None:
-            return
+        menu = None if item is None else self._make_menu(item)
+        if menu is not None:
+            menu.exec(self.viewport().mapToGlobal(position))
+
+    def _make_menu(self, item):
+        """What can be done with an item, None if nothing"""
         kind, *names = item.data(0, _ROLE)
         menu = QMenu(self)
         run = self.command_requested.emit
@@ -282,5 +304,5 @@ class ProjectTree(QTreeWidget):
             menu.addAction("Remove", lambda: run(format_call(
                 "project.remove_reference", name)))
         else:
-            return
-        menu.exec(self.viewport().mapToGlobal(position))
+            return None
+        return menu
