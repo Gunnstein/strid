@@ -89,8 +89,9 @@ jobs:
         run: |
           text=$(grep -v '^[ ^~]*$' test.log | tail -c 3500)
           if grep -q "^TIME" test.log; then
-            text=$(grep -E "^TIME|^FAIL|^ERROR" test.log | sort -k2 -rn | head -45
-                   grep -A 400 "MainThread" test.log | grep -v "unittest/" | head -c 1500)
+            text=$(grep -E "^(TIME|FAIL|ERROR|Ran|OK)" test.log | sort -k2 -rn | head -30 || true
+                   grep -A 400 "MainThread" test.log | grep -v "unittest/" | head -c 1000 || true
+                   grep -v '^[ ^~]*$' test.log | grep -v "^TIME" | tail -c 1200 || true)
           fi
           text="${text//'%'/'%25'}"
           text="${text//$'\r'/}"
