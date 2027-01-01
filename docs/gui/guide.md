@@ -36,6 +36,12 @@ does the same as `strid-gui`. The plain `pip install strid` does not
 install the packages of the user interface (PySide6, qtconsole, ipykernel
 and openpyxl), and `import strid` never loads them.
 
+To try the program without data of your own, choose *Help > Example data*.
+It adds simulated accelerations of the five floors of a frame, with modes at
+1.43, 4.18, 6.59, 8.47 and 9.66 Hz and damping ratios between 1.2 and 2 %,
+and a spatial model of the frame. The pictures of this guide are made with
+such data.
+
 ## The window
 
 ![The window with the data of a recording](images/data.png)

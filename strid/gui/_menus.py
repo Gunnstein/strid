@@ -193,6 +193,9 @@ def make_menus(window):
     menu = add_menu("&Help")
     add(menu, "guide", "&Guide", "Open the guide in the browser",
         window.show_guide, QKeySequence.StandardKey.HelpContents)
+    add(menu, "example", "&Example data",
+        "Add simulated measurements of a shear frame, to try the program",
+        window.add_example)
     add(menu, "about", "&About strid", "The version of the program",
         lambda: QMessageBox.about(window, "About strid", _ABOUT.format(
             version=strid.__version__)))

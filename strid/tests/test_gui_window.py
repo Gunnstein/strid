@@ -712,6 +712,24 @@ class TestFiles(WindowTestCase):
         self.run_command("gui.cancel(); gui.wait()")
         self.assertEqual(list(self.project.identifications), ["long"])
 
+    def test_example(self):
+        window = self.window
+        self.run_command("project = Project()")
+        self.assertIn("Example data", window.data.figure.texts[0].get_text())
+        window.show_panel("Log")
+        window.actions_by_name["example"].trigger()
+        self.process()
+        self.assertEqual(list(self.project.recordings), ["Example frame"])
+        self.assertEqual(window.data.recording, "Example frame")
+        self.assertEqual(window.notice.text(), "")
+        self.assertIn("Added recording Example frame",
+                      window.log_panel.toPlainText())
+        self.assertTrue(window.data.isVisible())
+        window.actions_by_name["undo"].trigger()
+        self.process()
+        self.assertEqual(list(self.project.recordings), [])
+        self.assertIsNone(self.project.spatial_model)
+
     def test_guide(self):
         window = self.window
         opened = []

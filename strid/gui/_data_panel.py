@@ -517,7 +517,8 @@ class DataPanel(FigurePanel):
         if recording is None:
             return _figures.draw_message(
                 self.figure, "Add measurements by File > Import data, or "
-                "project.add_recording(name, y, fs) in the console")
+                "project.add_recording(name, y, fs) in the console.\n"
+                "Help > Example data adds simulated measurements to try.")
         view = self.view.currentText()
         channels = self.channels.selected
         compare = self.compare.isChecked()

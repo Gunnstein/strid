@@ -2080,6 +2080,43 @@ class TestTables(unittest.TestCase):
             self.assertFalse(os.path.exists(path))
 
 
+class TestExample(unittest.TestCase):
+    def test_example(self):
+        from strid.gui._example import make_example
+        y, f, xi = make_example(duration=60.)
+        self.assertEqual(y.shape, (5, 1800))
+        np.testing.assert_allclose(
+            f, [1.4325, 4.1815, 6.5917, 8.4679, 9.6581], atol=1e-4)
+        np.testing.assert_allclose(xi[[0, -1]], .02)
+        project = Project()
+        recording = project.add_example()
+        self.assertEqual(recording.name, "Example frame")
+        self.assertEqual(recording.data.shape, (5, 18000))
+        self.assertEqual(recording.channels[4].name, "floor 5")
+        self.assertEqual(len(project.spatial_model.sensors), 5)
+        model = project.spatial_model
+        project.record()
+        self.assertEqual(project.undo_label, "Add example data")
+        self.assertEqual(project.add_example(duration=60.).name,
+                         "Example frame 2")
+        self.assertIs(project.spatial_model, model)
+        # The modes of the frame are found, as in the docstring
+        project.add_identification(
+            "ssi", "Example frame", orders=range(2, 41, 2), block_rows=20)
+        project.run("ssi")
+        picked = project.pick_suggested("ssi")
+        found = sorted(m.f for m in project.identifications["ssi"].picked)
+        self.assertEqual(len(found), 5, picked)
+        np.testing.assert_allclose(found, f, rtol=.01)
+        # And a script gives the same data
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p.strid")
+            project.save(path)
+            other = Project.open(path)
+        np.testing.assert_array_equal(
+            other.recordings["Example frame"].data, recording.data)
+
+
 class TestGuide(unittest.TestCase):
     def test_markdown(self):
         from strid.gui._guide import convert_markdown

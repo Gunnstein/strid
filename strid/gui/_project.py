@@ -217,6 +217,41 @@ class Project(object):
                     name, *recording.data.shape, recording.fs)
         return recording
 
+    def add_example(self, name="Example frame", duration=600.):
+        """Add simulated measurements of a shear frame, to try the program
+
+        The recording has the accelerations of the five floors of a frame
+        under random loading, with noise. The exact natural frequencies
+        are 1.43, 4.18, 6.59, 8.47 and 9.66 Hz, with damping ratios between
+        1.2 and 2 %. A spatial model of the frame is set if the project has
+        none, such that the mode shapes can be shown in 3D.
+
+        Arguments
+        ---------
+        name : str
+            Name of the recording, a number is added if it is in use
+        duration : float
+            Length of the recording (s)
+
+        Returns
+        -------
+        Recording
+        """
+        from ._example import make_example, make_example_model
+        free, number = name, 1
+        while free in self.recordings:
+            number += 1
+            free = "{0} {1}".format(name, number)
+        y, _, _ = make_example(duration=duration)
+        labels = len(self._labels)
+        names = ["floor {0}".format(i + 1) for i in range(len(y))]
+        recording = self.add_recording(
+            free, y, 30., [Channel(x, "m/s²") for x in names])
+        if self.spatial_model is None:
+            self.set_spatial_model(make_example_model(), names)
+        self._labels[labels:] = ["Add example data"]
+        return recording
+
     def load_recording(self, path, name=None, embed=True, **options):
         """Read measured data from a file, and add it to the project
 

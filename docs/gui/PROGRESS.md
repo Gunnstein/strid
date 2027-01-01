@@ -241,6 +241,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Help > Guide (F1) opens the guide in the browser, from the Markdown files
   which are installed with the package.
 
+- Help > Example data (`project.add_example()`) adds simulated measurements
+  of a shear frame and its spatial model, and the empty window tells about it.
+
 ## Next
 
 What is found by using the program.
