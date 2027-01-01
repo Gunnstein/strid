@@ -58,7 +58,7 @@ jobs:
           QT_QPA_PLATFORM: cocoa
         run: |
           python -X faulthandler - 2>&1 <<'END' | tee test.log
-          import faulthandler, time, unittest
+          import faulthandler, sys, time, unittest
           faulthandler.dump_traceback_later(400, exit=True)
           class Result(unittest.TextTestResult):
               def startTest(self, test):
@@ -66,7 +66,7 @@ jobs:
                   super().startTest(test)
               def stopTest(self, test):
                   print("TIME {0:.1f} {1}".format(
-                      time.perf_counter() - self.start, test.id()[27:]),
+                      time.perf_counter() - self.start, test.id()[27:]), file=sys.__stderr__,
                       flush=True)
                   super().stopTest(test)
           from PySide6.QtCore import QEventLoop, QTimer
@@ -90,7 +90,7 @@ jobs:
           text=$(grep -v '^[ ^~]*$' test.log | tail -c 3500)
           if grep -q "^TIME" test.log; then
             text=$(grep -E "^TIME|^FAIL|^ERROR" test.log | sort -k2 -rn | head -45
-                   grep -A 14 "Current thread\|Timeout" test.log | tail -c 1500)
+                   grep -A 400 "MainThread" test.log | grep -v "unittest/" | head -c 1500)
           fi
           text="${text//'%'/'%25'}"
           text="${text//$'\r'/}"
