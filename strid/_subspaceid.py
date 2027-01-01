@@ -240,6 +240,19 @@ class AbstractReferenceBasedStochasticSID(abc.ABC):
         return create_block_hankel_matrix(
             self.y, i, ix_ref=self.ix_references)
 
+    # Called with the completed fraction of the work with the block hankel
+    # matrix, by the user interface. It can raise an exception to stop.
+    _on_part = None
+
+    def _watch(self, parts, i):
+        """The parts of the block hankel matrix, and calls `_on_part`"""
+        done = 0
+        for part in parts:
+            yield part
+            done += part.shape[1]
+            if self._on_part is not None:
+                self._on_part(done/self.j(i))
+
 
 class CovarianceDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
     """Stochastic subspace identificator
@@ -338,8 +351,8 @@ class CovarianceDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
             Block toeplitz matrix from output correlations
         """
         ri = self.r*i
-        return sum(Y[ri:] @ Y[:ri].T for Y in find_block_hankel_parts(
-            self.y, i, self.ix_references))
+        parts = find_block_hankel_parts(self.y, i, self.ix_references)
+        return sum(Y[ri:] @ Y[:ri].T for Y in self._watch(parts, i))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_block_toeplitz(self, i):
@@ -478,8 +491,9 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
             Lower triangular matrix from LQ decomposition of
             data block hankel matrix.
         """
-        return find_lower_triangular(find_block_hankel_parts(
-            self.y, i, self.ix_references, min_columns=2*(self.r+self.l)*i))
+        parts = find_block_hankel_parts(
+            self.y, i, self.ix_references, min_columns=2*(self.r+self.l)*i)
+        return find_lower_triangular(self._watch(parts, i))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_weighted_projection(self, i):
@@ -698,10 +712,11 @@ class CombinedDeterministicStochasticSID(AbstractReferenceBasedStochasticSID):
         """
         num_rows = (2*self.m + self.r + self.l)*i
         size = dict(num_rows=num_rows, min_columns=2*num_rows)
-        return find_lower_triangular(map(np.vstack, zip(
+        parts = map(np.vstack, zip(
             find_block_hankel_parts(self.u, i, **size),
             find_block_hankel_parts(self.y, i, self.ix_references, **size),
-            strict=True)))
+            strict=True))
+        return find_lower_triangular(self._watch(parts, i))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_weighted_projection(self, i):

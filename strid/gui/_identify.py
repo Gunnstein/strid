@@ -492,10 +492,11 @@ class Identification(object):
         ---------
         recording : Recording
         on_progress : Optional[function]
-            Called with the completed fraction after each model order
+            Called with the completed fraction after each model order, and
+            during the preparation for them if the recording is long
         is_cancelled : Optional[function]
-            Called before each model order, the identification stops with
-            the exception `Cancelled` if it returns True.
+            Called at the same times, the identification stops with the
+            exception `Cancelled` if it returns True.
 
         Returns
         -------
@@ -545,15 +546,28 @@ class Identification(object):
                         self.orders[-1], limit,
                         -(-self.orders[-1]//num_references)))
         modes = OrderedDict()
+        start_orders = 0.  # The completed fraction before the first order
+
+        def on_part(fraction):
+            # The matrix of a long recording takes most of the time
+            nonlocal start_orders
+            if is_cancelled is not None and is_cancelled():
+                raise Cancelled("The identification was cancelled")
+            if fraction < 1:
+                start_orders = .8
+                if on_progress is not None:
+                    on_progress(.8*fraction)
         try:
-            _, find_modes = make_estimator(
+            estimator, find_modes = make_estimator(
                 self.method, y, fs, u, references, **self.parameters)
+            estimator._on_part = on_part
             for number, order in enumerate(self.orders):
                 if is_cancelled is not None and is_cancelled():
                     raise Cancelled("The identification was cancelled")
                 modes[order] = find_modes(order, self.orders[-1])
                 if on_progress is not None:
-                    on_progress((number + 1)/len(self.orders))
+                    on_progress(start_orders + (1 - start_orders)*(
+                        number + 1)/len(self.orders))
         except np.linalg.LinAlgError as error:
             raise ValueError(
                 _explain_failure(error, data[used], names)) from error

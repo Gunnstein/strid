@@ -2362,6 +2362,34 @@ class TestMethods(unittest.TestCase):
         self.assertEqual(len(fractions), 3)
         self.assertIsNone(project.identifications["a"].result)
 
+    def test_cancel_a_long_recording(self):
+        """Progress also before the first order, where the time is used"""
+        from strid.gui._identify import Cancelled
+        project = Project()
+        y = np.random.default_rng(0).normal(size=(3, 4000))
+        project.add_recording("a", y, 10.)
+        project.set_channel("a", 0, kind="input")
+        for method in ("ssi-cov", "ssi-data", "csi"):
+            project.add_identification(method, "a", method, block_rows=5,
+                                       orders=range(2, 9, 2))
+            whole = project.compute(method)
+            with mock.patch("strid._subspaceid.MAX_SIZE", 20000):
+                fractions = []
+                result = project.compute(method, fractions.append)
+                self.assertGreater(len(fractions), 6)
+                self.assertEqual(fractions, sorted(set(fractions)))
+                self.assertAlmostEqual(fractions[-1], 1.)
+                for order, modes in whole.modes.items():
+                    np.testing.assert_allclose(
+                        [x.f for x in result.modes[order]],
+                        [x.f for x in modes], rtol=1e-6)
+                fractions = []
+                with self.assertRaises(Cancelled):
+                    project.compute(method, fractions.append,
+                                    lambda: len(fractions) >= 2)
+                self.assertEqual(len(fractions), 2)
+                self.assertLess(fractions[-1], .8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -231,6 +231,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   many times more for a long recording, and there is a clear message when
   the computer has too little memory.
 
+- An identification with SSI shows its progress, and can be cancelled, also
+  before the first model order, which takes most of the time for a long
+  recording.
+
 ## Next
 
 What is found by using the program.
