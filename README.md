@@ -28,6 +28,9 @@ other domains.
 - Modal properties and mode shape indicators: MAC, modal phase collinearity,
   mean phase and mean phase deviation (`Mode`, `modal_assurance_criterion`,
   ...).
+- A check of a set of modes against the measurement: the correlations
+  which the modes can give, to compare with the measured ones
+  (`find_correlation_matrix`, `find_modal_correlation_matrix`).
 - Spatial models of structures, which expand an identified mode shape to a 3D
   mesh, and plots and animations of the mode shapes with matplotlib
   (`strid.spatial`).
@@ -115,7 +118,9 @@ A, B, C, D = csid.perform(order, 20, estimate_B_and_D=True)
 files, NumPy, MATLAB and Excel), prepared by a list of preprocessing steps,
 and identified by any of the methods above. The modes are picked with the
 mouse in the stabilization diagram, shown on a spatial model and compared
-with modes from another source, e.g. a finite element model. The project is
+with modes from another source, e.g. a finite element model. The PSD
+which the picked modes can give is drawn over the measured PSD, as a check
+of the modes. The project is
 saved in an open file format, and a report is written as HTML or PDF.
 *Help > Example data* adds simulated measurements to try it with, and
 *Help > Guide* opens the guide.
