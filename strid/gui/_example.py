@@ -30,10 +30,8 @@ def make_example(storeys=5, duration=600., fs=30., seed=1):
     -------
     y : 2darray
         Acceleration of each floor, from the lowest
-    f : 1darray
-        Exact natural frequencies (Hz)
-    xi : 1darray
-        Exact damping ratios
+    modes : list[strid.Mode]
+        The exact modes of the frame
     """
     rng = np.random.default_rng(seed)
     frame = strid.utils.ShearFrame(storeys, 1e3, 1e6)
@@ -44,7 +42,9 @@ def make_example(storeys=5, duration=600., fs=30., seed=1):
     t = np.arange(0., duration, 1/fs)
     acc, _, _ = frame.simulate(t, rng.normal(size=(storeys, t.size)))
     y = acc + .1*acc.std()*rng.normal(size=acc.shape)
-    return y, strid.w2f(w), xi
+    modes = [strid.Mode(-xi[i]*w[i] + 1j*w[i]*np.sqrt(1 - xi[i]**2),
+                        frame.get_mode_shape(i + 1)) for i in range(storeys)]
+    return y, modes
 
 
 def make_example_model(storeys=5):

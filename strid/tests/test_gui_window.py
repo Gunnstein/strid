@@ -729,6 +729,7 @@ class TestFiles(WindowTestCase):
         self.process()
         self.assertEqual(list(self.project.recordings), [])
         self.assertIsNone(self.project.spatial_model)
+        self.assertEqual(list(self.project.references), [])
 
     def test_guide(self):
         window = self.window

@@ -224,7 +224,8 @@ class Project(object):
         under random loading, with noise. The exact natural frequencies
         are 1.43, 4.18, 6.59, 8.47 and 9.66 Hz, with damping ratios between
         1.2 and 2 %. A spatial model of the frame is set if the project has
-        none, such that the mode shapes can be shown in 3D.
+        none, such that the mode shapes can be shown in 3D, and the exact
+        modes are added to compare with, as "Exact modes".
 
         Arguments
         ---------
@@ -242,13 +243,18 @@ class Project(object):
         while free in self.recordings:
             number += 1
             free = "{0} {1}".format(name, number)
-        y, _, _ = make_example(duration=duration)
+        y, modes = make_example(duration=duration)
         labels = len(self._labels)
         names = ["floor {0}".format(i + 1) for i in range(len(y))]
         recording = self.add_recording(
             free, y, 30., [Channel(x, "m/s²") for x in names])
         if self.spatial_model is None:
             self.set_spatial_model(make_example_model(), names)
+        if "Exact modes" not in self.references and (
+                "Exact modes" not in self.identifications):
+            self.add_reference(
+                "Exact modes", modes, names,
+                ["Exact {0}".format(i + 1) for i in range(len(modes))])
         self._labels[labels:] = ["Add example data"]
         return recording
 

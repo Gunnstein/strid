@@ -2083,8 +2083,10 @@ class TestTables(unittest.TestCase):
 class TestExample(unittest.TestCase):
     def test_example(self):
         from strid.gui._example import make_example
-        y, f, xi = make_example(duration=60.)
+        y, modes = make_example(duration=60.)
         self.assertEqual(y.shape, (5, 1800))
+        f = np.array([mode.f for mode in modes])
+        xi = np.array([mode.xi for mode in modes])
         np.testing.assert_allclose(
             f, [1.4325, 4.1815, 6.5917, 8.4679, 9.6581], atol=1e-4)
         np.testing.assert_allclose(xi[[0, -1]], .02)
@@ -2100,6 +2102,7 @@ class TestExample(unittest.TestCase):
         self.assertEqual(project.add_example(duration=60.).name,
                          "Example frame 2")
         self.assertIs(project.spatial_model, model)
+        self.assertEqual(list(project.references), ["Exact modes"])
         # The modes of the frame are found, as in the docstring
         project.add_identification(
             "ssi", "Example frame", orders=range(2, 41, 2), block_rows=20)
@@ -2108,6 +2111,10 @@ class TestExample(unittest.TestCase):
         found = sorted(m.f for m in project.identifications["ssi"].picked)
         self.assertEqual(len(found), 5, picked)
         np.testing.assert_allclose(found, f, rtol=.01)
+        comparison = project.compare("ssi", "Exact modes")
+        self.assertEqual(len(comparison.pairs), 5)
+        self.assertGreater(
+            min(comparison.mac[i, j] for i, j in comparison.pairs), .98)
         # And a script gives the same data
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "p.strid")
