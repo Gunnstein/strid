@@ -29,7 +29,7 @@ from PySide6.QtGui import (
     QAction, QDesktopServices, QKeySequence, QShortcut)
 from PySide6.QtWidgets import (
     QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow, QMenu,
-    QMessageBox, QTabWidget, QWidget)
+    QMessageBox, QProgressDialog, QTabWidget, QWidget)
 import logging
 import numpy as np
 import os
@@ -37,6 +37,7 @@ import strid
 
 logger = logging.getLogger(__name__)
 PROJECT_FILTER = "strid project (*.strid)"
+MANY_RECORDINGS = 5  # The report asks which to describe if there are more
 
 
 class MainWindow(ConfigActions, QMainWindow):
@@ -606,15 +607,73 @@ class MainWindow(ConfigActions, QMainWindow):
         if not path:
             return
         options = {}
+        count = len(self.project.recordings) if self.project else 0
+        if show and count > MANY_RECORDINGS:
+            name = self._ask_recording(count)
+            if name is None:
+                return
+            if name:
+                options["recordings"] = [name]
         if self.stabilization.nperseg != 2048:
             options["nperseg"] = self.stabilization.nperseg
         background = self.stabilization.background.currentText()
         if background != "Singular values":
             options["background"] = background
-        self.run_command(format_call(
-            "project.save_report", Code(format_path(path)), **options))
-        if show and os.path.exists(path):
+        command = format_call(
+            "project.save_report", Code(format_path(path)), **options)
+        if self._run_with_progress(command) and show:
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _ask_recording(self, count):
+        """Which recording to describe, "" for all, or None to cancel"""
+        shown = self.data.recording
+        item = self.project.identifications.get(
+            self.stabilization.identification)
+        if item is not None and item.recording in self.project.recordings:
+            shown = item.recording
+        box = QMessageBox(
+            QMessageBox.Icon.Question, "Save report",
+            "The project has {0} recordings. A report with the figures and "
+            "tables of all of them is long.\n\nThe modes from recording to "
+            "recording are included in both cases.".format(count),
+            parent=self)
+        one = box.addButton("Only {0}".format(shown),
+                            QMessageBox.ButtonRole.AcceptRole)
+        every = box.addButton("All recordings",
+                              QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(one)
+        box.exec()
+        return {one: shown, every: ""}.get(box.clickedButton())
+
+    def _run_with_progress(self, command):
+        """Write a report, which can be cancelled. Returns if it was written"""
+        project = self.project
+        if project is None:
+            self.run_command(command)
+            return False
+        dialog = QProgressDialog("", "Cancel", 0, 100, self)
+        dialog.setWindowTitle("Save report")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumWidth(360)
+        dialog.setMinimumDuration(1000)
+        dialog.setValue(0)
+
+        def show_progress(share, text):
+            dialog.setLabelText("Writing {0}".format(text))
+            # The dialog is closed by 100, and shows its state by this call
+            dialog.setValue(min(int(100*share), 99))
+            if dialog.wasCanceled():
+                raise ProjectError("The report was cancelled")
+
+        project._on_report_progress = show_progress
+        try:
+            self.run_command(command)
+        finally:
+            del project._on_report_progress
+            dialog.reset()
+            dialog.deleteLater()
+        return bool(self.shell.last_execution_succeeded)
 
     def save_script(self, path=None):
         if path is None:

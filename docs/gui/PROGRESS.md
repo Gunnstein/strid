@@ -200,6 +200,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 
 - Names of the sensors in the 3D view are not drawn on top of each other.
 
+- A project with 100 recordings and identifications: everything in the window
+  takes less than half a second, but the report took 40 s without any sign
+  of life. It now shows how far it is, can be cancelled, and can describe
+  some of the recordings (`save_report(path, recordings=[...])`).
+
 ## Next
 
 What is found by using the program.

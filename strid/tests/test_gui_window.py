@@ -11,7 +11,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_API", "pyside6")
 try:
-    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
     from PySide6.QtGui import QMouseEvent, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
@@ -1386,6 +1386,75 @@ class TestOutput(WindowTestCase):
         with open(path, encoding="utf-8") as fp:
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
+
+    def test_report_of_many_recordings(self):
+        """Choose what to describe, see the progress, and cancel"""
+        from PySide6.QtWidgets import QProgressDialog
+        window = self.window
+        self.run_command("project = Project()")
+        for name in ("a", "b", "c", "d", "e", "f"):
+            self.run_command(
+                "project.add_recording({0!r}, y[:, :2000], fs)".format(name))
+        self.run_command('project.add_identification("ssi", "c", '
+                         "orders=range(2, 21, 2), block_rows=12)")
+        self.run_command('project.run("ssi")')
+        path = os.path.join(self.folder.name, "many.html")
+        opened = []
+        window._ask_path = lambda *args: path
+        self.addCleanup(lambda: delattr(window, "_ask_path"))
+        self.addCleanup(mock.patch.stopall)
+        mock.patch("strid.gui._window.QDesktopServices.openUrl",
+                   opened.append).start()
+
+        def click(text):
+            """Press a button in the question, when it is shown"""
+            def press():
+                box = self.app.activeModalWidget()
+                button, = [x for x in box.buttons()
+                           if x.text().replace("&", "") == text]
+                button.click()
+            QTimer.singleShot(0, press)
+
+        click("Cancel")
+        window.save_report()
+        self.assertFalse(os.path.exists(path))
+        click("Only c")
+        window.save_report()
+        self.process()
+        self.assertEqual(len(opened), 1)
+        with open(path, encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn("<h3>c</h3>", text)
+        self.assertNotIn("<h3>a</h3>", text)
+        self.assertEqual(text.count("<img "), 3)
+        os.remove(path)
+
+        # Cancel after a while
+        texts = []
+        set_value = QProgressDialog.setValue
+
+        def cancel(dialog, value):
+            set_value(dialog, value)
+            texts.append(dialog.labelText())
+            if value > 30:
+                dialog.cancel()
+
+        with mock.patch.object(QProgressDialog, "setValue", cancel):
+            click("All recordings")
+            window.save_report()
+        self.process()
+        self.assertEqual(window.notice.text(), "The report was cancelled")
+        self.assertEqual(texts[-1], "Writing d")
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(len(opened), 1)
+        self.assertIsNone(window.project._on_report_progress)
+        # A file which can not be written is not opened
+        path = os.path.join(self.folder.name, "missing", "many.html")
+        click("Only c")
+        window.save_report()
+        self.process()
+        self.assertEqual(len(opened), 1)
+        self.assertIn("missing", window.notice.text())
 
     def test_pages_of_pdf(self):
         """A heading is never the last line of a page"""

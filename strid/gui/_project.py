@@ -1234,8 +1234,10 @@ class Project(object):
         save_script(self, path)
         logger.info("Saved the session as the script %s", path)
 
+    _on_report_progress = None  # Set by the window, see `make_report`
+
     def save_report(self, path, title=None, nperseg=2048,
-                    background="Singular values"):
+                    background="Singular values", recordings=None):
         """Save a report of the project as one HTML or PDF file
 
         The report has the data and the preprocessing, each identification
@@ -1254,11 +1256,17 @@ class Project(object):
         background : str
             Behind the stabilization diagrams: "Singular values",
             "PSD (trace)" or "None"
+        recordings : Optional[list[str]]
+            Names of the recordings which are described, with their
+            identifications. The others are listed in a table, and the modes
+            are still followed through all of them. By default all
+            recordings are described.
         """
         from ._report import save_report
         try:
             save_report(self, path, title=title, nperseg=nperseg,
-                        background=background)
+                        background=background, recordings=recordings,
+                        on_progress=self._on_report_progress)
         except ValueError as error:
             raise ProjectError(str(error)) from None
         logger.info("Saved the report %s", path)

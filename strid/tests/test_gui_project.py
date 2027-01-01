@@ -2051,6 +2051,37 @@ class TestTables(unittest.TestCase):
             self.assertFalse(os.path.exists(path))
 
 
+class TestManyNames(unittest.TestCase):
+    def test_names_below_the_tracking_figure(self):
+        """Some of the names when there is no room, and all after a zoom"""
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+        from types import SimpleNamespace
+        for count in (4, 30, 300):
+            names = ["r{0}".format(i) for i in range(count)]
+            values = np.ones((1, count))
+            figure = Figure(figsize=(9., 3.4))
+            FigureCanvasAgg(figure)
+            _figures.draw_tracking(figure, SimpleNamespace(
+                names=names, labels=names, modes=["Mode 1"], f=values,
+                table=None))
+            axes, = figure.axes
+
+            def find_names():
+                figure.canvas.draw()
+                low, high = axes.get_xlim()
+                return [x.get_text() for x in axes.get_xticklabels()
+                        if x.get_text() and low <= x.get_position()[0] <= high]
+
+            shown = find_names()
+            if count == 300:
+                self.assertTrue(10 < len(shown) < 60)
+                axes.set_xlim(99.5, 120.5)
+                names = names[100:121]
+                shown = find_names()
+            self.assertEqual(shown, names)
+
+
 class TestReport(unittest.TestCase):
     def test_report(self):
         y, fs, f_true = simulate(100.)
@@ -2094,6 +2125,18 @@ class TestReport(unittest.TestCase):
         self.assertIn("<h2>Modes from recording to recording</h2>", text)
         self.assertIn("ssi, frame &lt;1&gt;", text)
         self.assertEqual(text.count("<img "), 5 + 3 + 3)
+        # Only some of the recordings
+        project.add_recording("spare", y[:, :500], fs)
+        calls = []
+        text = make_report(project, recordings=["spare"],
+                           on_progress=lambda *args: calls.append(args))
+        self.assertEqual(calls, [(0., "spare"), (.5, "the comparisons")])
+        self.assertIn("2 recordings, and 1 of them is described", text)
+        self.assertIn("ssi, frame &lt;1&gt;</td>", text)
+        self.assertNotIn("<h3>ssi", text)
+        self.assertEqual(text.count("<img "), 2 + 3)
+        with self.assertRaisesRegex(ValueError, "no recording 'b'"):
+            make_report(project, recordings=["b"])
 
 
 class TestMethods(unittest.TestCase):

@@ -8,6 +8,7 @@ Qt.
 import os
 import textwrap
 from matplotlib.artist import Artist
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from matplotlib.transforms import Bbox
 import numpy as np
 from . import _spectra
@@ -855,12 +856,20 @@ def draw_tracking(figure, tracking, quantity="Frequency"):
         axes.plot(x[mask], y[mask], "o-", ms=4, lw=1.,
                   color=COLORS[i % len(COLORS)], label=mode)
         plot.curves.append((mode, x[mask], y[mask]))
-    axes.set_xticks(x)
-    axes.set_xticklabels(
-        shorten_names(
-            tracking.labels, .25*figure.get_figheight()*72 if len(x) > 6
-            else .7*figure.get_figwidth()*72/len(x)),
-        rotation=0 if len(x) <= 6 else 90, fontsize=8)
+    labels = shorten_names(
+        tracking.labels, .25*figure.get_figheight()*72 if len(x) > 6
+        else .7*figure.get_figwidth()*72/len(x))
+    room = max(int(.8*figure.get_figwidth()*72/11), 2)
+    if len(x) <= room:
+        axes.set_xticks(x)
+    else:  # Some of the names, and more of them after a zoom
+        axes.xaxis.set_major_locator(MaxNLocator(
+            room, integer=True, steps=[1, 2, 5, 10]))
+    axes.xaxis.set_major_formatter(FuncFormatter(
+        lambda value, _: labels[int(round(value))]
+        if 0 <= round(value) < len(labels) else ""))
+    axes.tick_params(
+        axis="x", labelrotation=0 if len(x) <= 6 else 90, labelsize=8)
     axes.set_xlim(-.5, len(x) - .5)
     axes.set_ylabel(label, color=INK, fontsize=9)
     if len(tracking.modes) <= 20:

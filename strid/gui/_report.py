@@ -262,10 +262,33 @@ _NORMALIZATIONS = {
     "dof": "scaled such that the component of {0} is 1"}
 
 
-def _describe_comparisons(project):
+def _list_recordings(project, recordings):
+    """Table of the recordings which are not described"""
+    rows = []
+    for recording in project.recordings.values():
+        if recording.name in recordings:
+            continue
+        items = [x for x in project.identifications.values()
+                 if x.recording == recording.name]
+        rows.append((
+            recording.name, len(recording.channels), recording.duration,
+            recording.fs, ", ".join(x.name for x in items),
+            sum(len(x.picked) for x in items)))
+    return [
+        "<p>The project has {0} recordings, and {1} of them {2} described in "
+        "this report. The others are:</p>".format(
+            len(project.recordings), len(recordings),
+            "is" if len(recordings) == 1 else "are"),
+        _make_table(
+            ["Recording", "Channels", "Duration [s]", "fs [Hz]",
+             "Identifications", "Picked modes"], rows,
+            ["{0}", "{0}", "{0:.1f}", "{0:g}", "{0}", "{0}"], (0, 4))]
+
+
+def _describe_comparisons(project, recordings):
     out = []
     names = [name for name, item in project.identifications.items()
-             if item.picked]
+             if item.picked and item.recording in recordings]
     for name in names:
         for reference in project.references:
             try:
@@ -299,14 +322,18 @@ def _describe_comparisons(project):
     return out
 
 
-def _describe_tracking(project):
+def _describe_tracking(project, has_values=True):
     """The modes with the same names in several identifications"""
     tracking = project.track_modes()
     if len(tracking.names) < 2 or not np.any(
             np.isfinite(tracking.f).sum(axis=1) > 1):
         return []
+    names = ", ".join(tracking.names)
+    if len(tracking.names) > 10:
+        names = "from {0} to {1}, {2} in all".format(
+            tracking.names[0], tracking.names[-1], len(tracking.names))
     out = ["<p>The modes with the same names in the identifications "
-           "{0}.</p>".format(_escape(", ".join(tracking.names)))]
+           "{0}.</p>".format(_escape(names))]
     for quantity in ("Frequency", "Change of frequency", "Damping ratio"):
         out.append(_make_figure(lambda figure: _figures.draw_tracking(
             figure, tracking, quantity), (9., 3.4)))
@@ -315,6 +342,8 @@ def _describe_tracking(project):
         [x.replace("xi", "ξ") for x in headers], rows,
         ["{0}", "{0}", "{0:.4f}", "{0:.4f}", "{0:.4f}", "{0:.3f}",
          "{0:.3f}"]))
+    if not has_values:
+        return out
     headers, rows = tracking.table
     out.append(_make_table(
         [x.replace("xi", "ξ") for x in headers],
@@ -324,7 +353,8 @@ def _describe_tracking(project):
 
 
 def make_report(project, title=None, nperseg=2048,
-                background="Singular values"):
+                background="Singular values", recordings=None,
+                on_progress=None):
     """Report of the project as HTML
 
     Arguments
@@ -337,6 +367,12 @@ def make_report(project, title=None, nperseg=2048,
     background : str
         What is drawn behind the stabilization diagrams: "Singular values",
         "PSD (trace)" or "None"
+    recordings : Optional[list[str]]
+        Names of the recordings which are described, with their
+        identifications. The others are only listed. By default all.
+    on_progress : Optional[function]
+        Called with a number from 0 to 1 and what is being written. The
+        report is stopped by an exception.
 
     Returns
     -------
@@ -345,6 +381,24 @@ def make_report(project, title=None, nperseg=2048,
         shapes, comparisons, and the modes which are followed through
         several identifications, with the figures inside.
     """
+    if recordings is None:
+        recordings = list(project.recordings)
+    for name in recordings:
+        if name not in project.recordings:
+            raise ValueError("There is no recording {0!r}".format(name))
+    is_complete = set(recordings) == set(project.recordings)
+    # An identification is kept when its recording is removed
+    items = [x for x in project.identifications.values()
+             if is_complete or x.recording in recordings]
+    steps = len(set(recordings)) + len(items) + 1
+    done = 0
+
+    def report_progress(text):
+        nonlocal done
+        if on_progress is not None:
+            on_progress(done/steps, text)
+        done += 1
+
     if title is None:
         title = "System identification"
         if project.path:
@@ -363,12 +417,18 @@ def make_report(project, title=None, nperseg=2048,
     if not project.recordings:
         out.append("<p>There are no recordings.</p>")
     for recording in project.recordings.values():
-        out += _describe_recording(project, recording, nperseg)
+        if recording.name in recordings:
+            report_progress(recording.name)
+            out += _describe_recording(project, recording, nperseg)
+    if not is_complete:
+        out += _list_recordings(project, set(recordings))
     out.append("<h2>Identification</h2>")
     if not project.identifications:
         out.append("<p>There are no identifications.</p>")
-    for item in project.identifications.values():
+    for item in items:
+        report_progress(item.name)
         out += _describe_identification(project, item, nperseg, background)
+    report_progress("the comparisons")
     merged = [x for x in project.references.values() if x.parts]
     if merged:
         out.append("<h2>Merged modes</h2>")
@@ -386,11 +446,12 @@ def make_report(project, title=None, nperseg=2048,
             out += ['<p class="warning">Warning: {0}.</p>'.format(_escape(x))
                     for x in project.check_merge(reference.parts)]
         out += _describe_modes(project, reference.name)
-    comparisons = _describe_comparisons(project)
+    comparisons = _describe_comparisons(
+        project, [x.recording for x in items])
     if comparisons:
         out.append("<h2>Comparison</h2>")
         out += comparisons
-    tracking = _describe_tracking(project)
+    tracking = _describe_tracking(project, is_complete)
     if tracking:
         out.append("<h2>Modes from recording to recording</h2>")
         out += tracking
@@ -405,6 +466,8 @@ def save_report(project, path, **options):
     which needs the packages of the user interface, and else as HTML.
     """
     text = make_report(project, **options)
+    if options.get("on_progress") is not None:
+        options["on_progress"](1., os.path.basename(path))
     if path.lower().endswith(".pdf"):
         try:
             from ._pdf import save_pdf

@@ -484,7 +484,9 @@ The calculation is `strid.find_free_decay(y, fs, band)`.
   identification with its stabilization diagram, the tables of modes and
   mode shapes (complex mode shapes as amplitude and phase angle), the mode
   shapes on the spatial model, the comparisons, the
-  modes from recording to recording, and the version of strid.
+  modes from recording to recording, and the version of strid. With more
+  than five recordings, you choose to describe all of them or only the one
+  which is shown. The others are then listed in a table.
 - *File > Save session as script* writes a plain Python script which
   repeats the preprocessing, the identifications and the picking with
   numpy, scipy and strid only, and the raw data beside it. The script gives
