@@ -50,49 +50,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
       - run: python -m pip install ".[gui]"
-      - run: python -m unittest discover 2>&1 | tee test.log
-        shell: bash
       - name: The windows of macOS itself
         if: runner.os == 'macOS'
         env:
           QT_QPA_PLATFORM: cocoa
-        run: |
-          python -X faulthandler - 2>&1 <<'END' | tee test.log
-          import faulthandler, sys, time, unittest
-          faulthandler.dump_traceback_later(400, exit=True)
-          class Result(unittest.TextTestResult):
-              def startTest(self, test):
-                  self.start = time.perf_counter()
-                  super().startTest(test)
-              def stopTest(self, test):
-                  print("TIME {0:.1f} {1}".format(
-                      time.perf_counter() - self.start, test.id()[27:]), file=sys.__stderr__,
-                      flush=True)
-                  super().stopTest(test)
-          from PySide6.QtCore import QEventLoop, QTimer
-          from PySide6.QtWidgets import QApplication
-          app = QApplication([])
-          start = time.perf_counter()
-          for i in range(50):
-              loop = QEventLoop()
-              QTimer.singleShot(20, loop.quit)
-              loop.exec()
-          print("TIME {0:.2f} 50 loops of 20 ms".format(
-              time.perf_counter() - start), flush=True)
-          unittest.main("strid.tests.test_gui_window", testRunner=
-              unittest.TextTestRunner(resultclass=Result))
-          END
+        run: python docs/gui/try_macos.py 2>&1 | tee test.log
+        shell: bash
+      - run: python -m unittest discover 2>&1 | tee test.log
         shell: bash
       - name: Show the end of the output as an annotation
         if: failure()
         shell: bash
         run: |
           text=$(grep -v '^[ ^~]*$' test.log | tail -c 3500)
-          if grep -q "^TIME" test.log; then
-            text=$(grep -E "^(TIME|FAIL|ERROR|Ran|OK)" test.log | sort -k2 -rn | head -30 || true
-                   grep -A 400 "MainThread" test.log | grep -v "unittest/" | head -c 1000 || true
-                   grep -v '^[ ^~]*$' test.log | grep -v "^TIME" | tail -c 1200 || true)
-          fi
           text="${text//'%'/'%25'}"
           text="${text//$'\r'/}"
           text="${text//$'\n'/'%0A'}"
