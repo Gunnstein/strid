@@ -267,8 +267,8 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   The import dialog and `read_file` then read them as MATLAB files.
 - TDMS and HDF5 files: the extension `strid-files` in `extensions/files`,
   a package of its own with npTDMS and h5py, so that `strid[gui]` has no
-  new dependencies. It has its own tests, which CI runs after those of
-  strid. It is not on PyPI, and is installed from the repository.
+  new dependencies. It has its own tests, which CI runs in a job of its
+  own with Python 3.13 (h5py has no wheels for Python 3.15 yet). It is not on PyPI, and is installed from the repository.
 
 ## Next
 

@@ -13,6 +13,9 @@ In the same Python environment as `strid[gui]`:
 pip install "strid-files @ git+https://github.com/gunnstein/strid#subdirectory=extensions/files"
 ```
 
+This needs a version of Python which h5py has wheels for, which is not
+always the newest one.
+
 *File > Import data* then also shows `.tdms`, `.h5`, `.hdf5`, `.hdf` and
 `.he5` files, and the import dialog works as for a MATLAB file: choose the
 variable or let it be detected, and give the sampling rate if it is not

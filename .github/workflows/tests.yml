@@ -29,6 +29,24 @@ jobs:
       - run: python -m pip install .
       - run: python -m unittest discover
 
+  extension:
+    name: TDMS and HDF5 files on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          # Not the newest Python: h5py has no wheels for it in its first
+          # months
+          python-version: "3.13"
+      - run: python -m pip install . ./extensions/files
+      - run: python -m unittest discover -s extensions/files -t extensions/files
+
   gui:
     name: User interface on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -59,11 +77,6 @@ jobs:
         shell: bash
       - run: python -m unittest discover 2>&1 | tee test.log
         shell: bash
-      - name: The extension for TDMS and HDF5 files
-        shell: bash
-        run: |
-          python -m pip install ./extensions/files
-          python -m unittest discover -s extensions/files -t extensions/files 2>&1 | tee test.log
       - name: Show the end of the output as an annotation
         if: failure()
         shell: bash
