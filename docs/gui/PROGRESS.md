@@ -280,7 +280,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   file was read as text, "There are no rows with numbers in the file".
 - The import dialog with a large file (24 channels, 2 million samples):
   6 s for each change of an option, of which 5 s are the checks of the data
-  (spikes) and not the reading. Not changed.
+  (spikes) and not the reading. The time is not changed: the median
+  filter of the search can not be made much faster with the same result.
+  The pointer now shows that the program is busy, in the dialog and while
+  the file is imported.
 
 ## Next
 

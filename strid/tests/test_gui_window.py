@@ -2506,6 +2506,7 @@ class TestDialogs(WindowTestCase):
     def test_import_of_arrays_and_sheets(self):
         """The dialog for files with several arrays, and with sheets"""
         import scipy.io
+        from strid.gui import _readers
         from strid.gui._dialogs import ImportDialog
         folder = self.folder.name
         path = os.path.join(folder, "arrays.mat")
@@ -2517,6 +2518,16 @@ class TestDialogs(WindowTestCase):
         self.assertEqual(texts[0], "Detect")
         self.assertRegex(texts[1], "first +500.2")
         dialog.fs.setText("30")
+        # The pointer shows that the program is busy while the file is read
+        read, shapes = _readers.read_file, []
+
+        def watch(*args, **options):
+            shapes.append(QApplication.overrideCursor().shape())
+            return read(*args, **options)
+        with mock.patch.object(_readers, "read_file", watch):
+            dialog.update_preview()
+        self.assertEqual(shapes, [Qt.CursorShape.WaitCursor])
+        self.assertIsNone(QApplication.overrideCursor())
         for index, count in ((0, 5), (1, 2), (2, 5)):
             dialog.variable.setCurrentIndex(index)
             data = dialog.update_preview()

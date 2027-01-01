@@ -29,8 +29,8 @@ from PySide6.QtCore import QTimer, QUrl, Qt
 from PySide6.QtGui import (
     QAction, QDesktopServices, QKeySequence, QShortcut)
 from PySide6.QtWidgets import (
-    QDockWidget, QFileDialog, QInputDialog, QLabel, QMainWindow, QMenu,
-    QMessageBox, QProgressDialog, QTabWidget, QWidget)
+    QApplication, QDockWidget, QFileDialog, QInputDialog, QLabel,
+    QMainWindow, QMenu, QMessageBox, QProgressDialog, QTabWidget, QWidget)
 import logging
 import numpy as np
 import os
@@ -591,7 +591,12 @@ class MainWindow(ConfigActions, QMainWindow):
                 self._run_with_progress(dialog.command, "Import data",
                                         "Reading")
             else:
-                self.run_command(dialog.command)
+                # A long recording takes some seconds to read and check
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                try:
+                    self.run_command(dialog.command)
+                finally:
+                    QApplication.restoreOverrideCursor()
             self.show_panel("Data")
 
     def copy_to_all(self, function):

@@ -5,9 +5,9 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QApplication, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 from . import _readers
 from ._code import Code, format_call, format_path
 from ._colors import get_color
@@ -228,6 +228,18 @@ class ImportDialog(FormDialog):
                 if value != _readers.DEFAULTS[key]}
 
     def update_preview(self):
+        """Read the file with the chosen options, and show what is read
+
+        The checks of a long recording take some seconds, and the pointer
+        shows that the program is busy.
+        """
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return self._update_preview()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _update_preview(self):
         self.show_message("")
         self.table.clear()
         self.table.setRowCount(0)
@@ -249,7 +261,7 @@ class ImportDialog(FormDialog):
             self.show_message(str(error))
             return None
         if needs_fs and self._suggest_time_column(content.data):
-            return self.update_preview()
+            return self._update_preview()
         data = content.data
         if needs_fs:
             self.summary.setText("<b>{0} channels, {1} samples</b>".format(
