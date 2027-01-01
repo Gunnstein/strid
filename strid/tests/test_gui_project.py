@@ -783,6 +783,29 @@ def make_spatial_model(n=5):
 
 
 class TestLineWidth(unittest.TestCase):
+    def test_names_beside_points(self):
+        from strid.gui._scene import place_names
+        rng = np.random.default_rng(0)
+        points = rng.uniform(0, 300, (60, 2))
+        sizes = np.tile([40., 9.], (60, 1))
+        places = place_names(points, sizes, 300., first=50)
+        self.assertIsNotNone(places[50])
+        boxes = np.array([[x, y - 9, x + 40, y] for x, y in filter(
+            None, places)])
+        self.assertTrue(10 < len(boxes) < 60)
+        self.assertTrue(boxes[:, 0].min() >= 0 and boxes[:, 2].max() <= 300)
+        for i, a in enumerate(boxes):
+            for b in boxes[:i]:
+                self.assertFalse((a[:2] < b[2:]).all()
+                                 and (b[:2] < a[2:]).all())
+        # All have a place when there is room
+        points = np.c_[np.full(20, 10.), 20.*np.arange(1, 21)]
+        self.assertNotIn(None, place_names(points, sizes[:20], 300.))
+        # The first has its name also when the picture is too small
+        self.assertEqual(place_names(points[:1], sizes, 20., 0), [(14., 17.)])
+        self.assertEqual(place_names(points[:1], sizes, 20.), [None])
+        self.assertEqual(place_names([], [], 20.), [])
+
     def test_dense_lines_are_thin(self):
         from strid.gui._scene import find_line_width
         def make_ladder(count):  # With 500 pixels from end to end
@@ -896,14 +919,30 @@ class TestShapes(unittest.TestCase):
             "a1", "a2", "a3", "a4", "a5", "load"])
         order = ["a5", "a4", "a3", "a2", "a1"]
         for names, expected in (
-                (order, order), (["b"] + order[1:], None), ("a1", None)):
+                (order, order), (["b"] + order[1:], ["b"] + order[1:]),
+                (order[1:], None), ("a1", None), (None, None)):
             content = dict(make_spatial_model().to_dict(), channels=names)
-            with open(path, "w", encoding="utf-8") as file:
+            # Some programs write a mark (BOM) at the start of the file
+            with open(path, "w", encoding="utf-8-sig") as file:
                 json.dump(content, file)
             project.load_spatial_model(path)
             self.assertEqual(project.sensor_channels, expected)
         project.load_spatial_model(path, channels=order)
         self.assertEqual(project.sensor_channels, order)
+
+        # They are kept in a file, also when it is read before the recording
+        project.save_spatial_model(path)
+        other = Project()
+        other.load_spatial_model(path)
+        self.assertEqual(other.sensor_channels, order)
+        names = ["a1", "a2", "a3", "a4", "a5"]
+        np.testing.assert_array_equal(
+            other.to_sensors(np.arange(5.), names), [4., 3., 2., 1., 0.])
+        with self.assertRaisesRegex(ProjectError, "Choose the channel"):
+            other.to_sensors(np.arange(5.), ["b1", "b2", "b3", "b4", "b5"])
+        strid.spatial.SpatialModel.load(path)
+        with self.assertRaisesRegex(ProjectError, "no spatial model"):
+            Project().save_spatial_model(path)
 
     def test_load_spatial_model(self):
         import pickle

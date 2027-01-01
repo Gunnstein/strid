@@ -195,7 +195,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   on the lines.
 
 - The file of a spatial model can have the names of the channels, e.g. when
-  it is made by a finite element program.
+  it is made by a finite element program. They are also used when the
+  model is read before the recording, and are saved with the model.
+
+- Names of the sensors in the 3D view are not drawn on top of each other.
 
 ## Next
 

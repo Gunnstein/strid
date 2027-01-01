@@ -195,6 +195,47 @@ class Scene(object):
         return self.points + amplitude*(deformation*np.exp(1j*phase)).real
 
 
+def place_names(points, sizes, width, first=None):
+    """Find places for names beside points, such that all can be read
+
+    Arguments
+    ---------
+    points : 2darray
+        Position of each point in pixels, with y downwards
+    sizes : 2darray
+        Width and height of each name in pixels
+    width : float
+        Width of the picture
+    first : Optional[int]
+        Index of a point which always gets its name
+
+    Returns
+    -------
+    list
+        Position of the lower left corner of each name, or None for those
+        without a free place. They can be read when the view is closer.
+    """
+    out, taken = [None]*len(points), np.zeros((0, 4))
+    for i in sorted(range(len(points)), key=lambda i: i != first):
+        (x, y), (w, h) = points[i], sizes[i]
+        places = [(x + 4, y - 3), (x + 4, y + h + 3),
+                  (x - w - 4, y - 3), (x - w - 4, y + h + 3)]
+        for left, bottom in places:
+            box = np.array([left, bottom - h, left + w, bottom])
+            is_free = not ((box[:2] < taken[:, 2:]) & (
+                box[2:] > taken[:, :2])).all(axis=1).any()
+            if is_free and left >= 0 and left + w <= width:
+                out[i] = left, bottom
+                taken = np.vstack([taken, box])
+                break
+        else:
+            if i == first:
+                out[i] = places[0]
+                taken = np.vstack([taken, [
+                    x + 4, y - 3 - h, x + 4 + w, y - 3]])
+    return out
+
+
 def find_line_width(xy, lines, widest=1.6, thinnest=.2, share=.5, cell=12.):
     """Width of the lines (pixels) which leaves room between them
 

@@ -6,7 +6,7 @@ from PySide6.QtGui import (
     QColor, QFont, QImage, QPainter, QPen, QPolygonF)
 from PySide6.QtWidgets import QWidget
 from ._figures import ACCENT, INK, TEXT
-from ._scene import find_line_width, project_points
+from ._scene import find_line_width, place_names, project_points
 
 VIEWS = {"Isometric": (-60., 25.), "From the front (xz)": (-90., 0.),
          "From the side (yz)": (0., 0.), "From above (xy)": (-90., 90.)}
@@ -206,7 +206,8 @@ class ModelView(QWidget):
             for x, y in moved:
                 painter.drawEllipse(QPointF(x, y), radius, radius)
         if self.show_sensors:
-            self._draw_sensors(painter, moved)
+            self._draw_sensors(
+                painter, base if self.is_playing else moved, moved)
         self._draw_axes(painter)
         painter.end()
 
@@ -237,16 +238,17 @@ class ModelView(QWidget):
         painter.drawLines([QLineF(*ends) for ends in np.hstack(
             [xy[lines[:, 0]], xy[lines[:, 1]]]).tolist()])
 
-    def _draw_sensors(self, painter, xy):
+    def _draw_sensors(self, painter, base, xy):
+        """Arrows at the points, and names with places found from the base"""
         scene = self.scene
-        color = QColor(ACCENT)
         font = QFont(self.font())
         font.setPointSizeF(max(font.pointSizeF() - 1.5, 6.))
         painter.setFont(font)
         length = 26.
         # The marked sensor is drawn last, above the others
         sensors = sorted(scene.sensors, key=lambda x: x[2] == self.marked)
-        for index, direction, name in sensors:
+        tips = np.zeros((len(sensors), 2))
+        for row, (index, direction, name) in enumerate(sensors):
             is_marked = name == self.marked
             color = QColor(INK if is_marked else ACCENT)
             tip, _ = project_points(direction[None], self.azimuth,
@@ -254,7 +256,7 @@ class ModelView(QWidget):
             tip = tip[0]*[1., -1.]
             norm = np.linalg.norm(direction)
             # Shorter when the sensor points towards the viewer
-            tip = tip/(norm or 1.)*length
+            tip = tips[row] = tip/(norm or 1.)*length
             start = xy[index]
             end = start + tip
             painter.setPen(QPen(color, 3.2 if is_marked else 2.))
@@ -268,14 +270,33 @@ class ModelView(QWidget):
                 painter.drawPolygon(QPolygonF([
                     QPointF(*end), QPointF(*(end - 7*along + 3.5*across)),
                     QPointF(*(end - 7*along - 3.5*across))]))
-            if self.show_names or is_marked:
-                position = QPointF(*(end + [4., -3.]))
-                if len(scene.lines):  # To read the name on the lines
-                    box = painter.fontMetrics().tightBoundingRect(name)
-                    painter.fillRect(QRectF(box).translated(position).adjusted(
-                        -2, -2, 2, 2), QColor(255, 255, 255, 200))
-                painter.setPen(color)
-                painter.drawText(position, name)
+        self._draw_names(painter, [
+            (x[2], base[x[0]] + tip, xy[x[0]] - base[x[0]])
+            for x, tip in zip(sensors, tips)
+            if self.show_names or x[2] == self.marked])
+
+    def _draw_names(self, painter, names):
+        """Names of the sensors: text, point to find a place by, and motion
+
+        Those without room are left out. In an animation, the places are
+        those of the undeformed shape, otherwise the names jump.
+        """
+        metrics = painter.fontMetrics()
+        boxes = [metrics.tightBoundingRect(text) for text, _, _ in names]
+        first = [i for i, x in enumerate(names) if x[0] == self.marked]
+        places = place_names(
+            [x[1] for x in names],
+            [(box.width() + 2, box.height() + 2) for box in boxes],
+            self.width(), first[0] if first else None)
+        for (text, _, motion), box, place in zip(names, boxes, places):
+            if place is None:
+                continue
+            position = QPointF(*(motion + place))
+            if len(self.scene.lines):  # To read the name on the lines
+                painter.fillRect(QRectF(box).translated(position).adjusted(
+                    -2, -2, 2, 2), QColor(255, 255, 255, 200))
+            painter.setPen(QColor(INK if text == self.marked else ACCENT))
+            painter.drawText(position, text)
 
     def _draw_axes(self, painter):
         """The directions of x, y and z, in the lower left corner"""

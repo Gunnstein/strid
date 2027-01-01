@@ -545,7 +545,7 @@ class ModesPanel(FigurePanel):
     def save_spatial_model(self):
         save_file(self, "Save spatial model", "Spatial model (*.json)",
                   lambda path: self.command_requested.emit(format_call(
-                      "project.spatial_model.save",
+                      "project.save_spatial_model",
                       Code(format_path(path)))))
 
     def open_sensor_dialog(self):

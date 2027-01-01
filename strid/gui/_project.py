@@ -1375,23 +1375,31 @@ class Project(object):
             pickle of a model.
         channels : Optional[list[str]]
             See `set_spatial_model`. By default the names in the file, if it
-            has the list "channels" and a recording has all of them. Other
-            programs can add it to the description of the model.
+            has the list "channels". The method `save_spatial_model` writes
+            it, and other programs can add it to the description of the
+            model.
         allow_pickle : bool
             A pickle can run any code when it is opened. It is only read
             if this is True, which you should only use for files you have
             made yourself or trust. Save the model as JSON to share it:
-            `project.spatial_model.save("model.json")`.
+            `project.save_spatial_model("model.json")`.
         """
         with open(path, "rb") as file:
             start = file.read(1)
         if start in (b"{", b"[", b" ", b"\n", b"\r", b"\xef"):
             try:
                 model = strid.spatial.SpatialModel.load(path)
+                with open(path, encoding="utf-8-sig") as file:
+                    names = json.load(file).get("channels")
             except strid.spatial.StridError as error:
-                raise ProjectError(str(error)) from None
-            if channels is None:
-                channels = self._find_sensor_names(path)
+                text, name = str(error), os.path.basename(path)
+                raise ProjectError(text if name in text else "{0}: {1}".format(
+                    name, text)) from None
+            if channels is None and isinstance(names, list) and (
+                    len(names) == len(model.sensors)):
+                # Also if no recording has them, since the order of the
+                # sensors could give a wrong shape without a message
+                channels = names
         elif not allow_pickle:
             raise ProjectError(
                 "{0} is not a JSON file. If it is a pickle, it can run any "
@@ -1406,15 +1414,20 @@ class Project(object):
                 model = pickle.load(file)
         self.set_spatial_model(model, channels)
 
-    def _find_sensor_names(self, path):
-        """The channels of the sensors in the file of a spatial model"""
-        with open(path, encoding="utf-8") as file:
-            names = json.load(file).get("channels")
-        if isinstance(names, list) and names and any(
-                all(name in recording.names for name in names)
-                for recording in self.recordings.values()):
-            return names
-        return None
+    def save_spatial_model(self, path):
+        """Write the spatial model and the channels of its sensors as JSON
+
+        The file can be read by `load_spatial_model`, and the model also by
+        `strid.spatial.SpatialModel.load`.
+        """
+        if self.spatial_model is None:
+            raise ProjectError("There is no spatial model")
+        content = self.spatial_model.to_dict()
+        if self.sensor_channels is not None:
+            content["channels"] = self.sensor_channels
+        text = json.dumps(content, indent=1)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(text)
 
     def remove_spatial_model(self):
         self.spatial_model, self.sensor_channels = None, None
@@ -1469,7 +1482,9 @@ class Project(object):
         if missing:
             raise ProjectError(
                 "The channels {0} of the sensors are not among the "
-                "channels of the modes".format(", ".join(missing)))
+                "channels of the modes. Choose the channel of each sensor."
+                .format(", ".join(missing[:5])
+                        + (" ..." if len(missing) > 5 else "")))
         return np.asarray(shape)[
             [channels.index(x) for x in self.sensor_channels]]
 

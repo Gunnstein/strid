@@ -1045,7 +1045,7 @@ class SpatialModel:
     def load(cls, path):
         """Read a model from a JSON file written by `save`"""
         try:
-            with open(path, encoding="utf-8") as file:
+            with open(path, encoding="utf-8-sig") as file:
                 description = json.load(file)
         except (UnicodeDecodeError, ValueError):
             raise StridError(
