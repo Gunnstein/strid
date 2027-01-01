@@ -34,19 +34,20 @@ for order in range(2, 41):
     modes[order] = strid.Mode.find_modes_from_ss(A, C, fs)
 
 # The stabilization diagram tells the stable modes from the spurious ones.
-# Click on the poles in the diagram to pick modes, the picked modes are
-# available from `stabdiag.picked_modes`.
+# Click on a mode in the diagram to pick it. The selection is available
+# from `stabdiag.picked_modes`.
 stabdiag = strid.StabilizationDiagram()
 stabdiag.plot(modes)
 physical = stabdiag.filter_modes(modes)
 stable = stabdiag.find_stable_modes(physical)
 
-# Here, the modes are picked without user interaction: group the stable poles
-# with similar frequency, and take the median pole of the groups that are
-# stable for more than half of the model orders.
-poles = sorted((m for ms in stable.values() for m in ms), key=lambda m: m.f)
-splits = np.flatnonzero(np.diff([m.f for m in poles]) > .1) + 1
-groups = [poles[i:j] for i, j in zip([0, *splits], [*splits, len(poles)])]
+# To pick modes automatically, group stable modes with similar frequencies.
+# For each group with more than half as many modes as model orders, pick
+# the mode with the median damping ratio.
+ordered = sorted((m for ms in stable.values() for m in ms), key=lambda m: m.f)
+splits = np.flatnonzero(np.diff([m.f for m in ordered]) > .1) + 1
+groups = [ordered[i:j] for i, j in
+          zip([0, *splits], [*splits, len(ordered)])]
 picked = [sorted(g, key=lambda m: m.xi)[len(g)//2]
           for g in groups if len(g) > len(modes) / 2]
 
@@ -87,8 +88,8 @@ ax.set_zorder(ax_psd.get_zorder() + 1)
 ax.patch.set_visible(False)
 ax.plot([], [], color=muted, lw=1., label="PSD of the measurements")
 for label, color, select in [
-        ("Unstable pole", muted, lambda m, n: m not in stable[n]),
-        ("Stable pole", accent, lambda m, n: m in stable[n])]:
+        ("Unstable mode", muted, lambda m, n: m not in stable[n]),
+        ("Stable mode", accent, lambda m, n: m in stable[n])]:
     xy = [(m.f, n) for n, ms in physical.items() for m in ms if select(m, n)]
     ax.plot(*np.transpose(xy), "o", ms=3., mew=0., color=color, label=label)
 ax.set(title="Stabilization diagram", xlabel="Frequency [Hz]",

@@ -8,7 +8,7 @@ __all__ = ["StabilizationDiagram", ]
 
 
 class ModePicker(object):
-    """Class to pick modes (poles) from stabilization diagrams in matplotlib.
+    """Class to pick modes from stabilization diagrams in matplotlib.
 
     The class alters the marker size of the picked artist and changes the
     edgecolor of a picked artist in a stabilization diagram. The `on_pick` and
@@ -48,7 +48,7 @@ class ModePicker(object):
         self._picked.remove(v)
 
     def on_pick(self, event):
-        """This method is called when a pole is picked
+        """This method is called when a mode is picked
 
         Mode associated with the picked data point can
         be accessed with the event.artist.mode property.
@@ -57,7 +57,7 @@ class ModePicker(object):
         print(f"Picked mode: f={mode.f:.1f} Hz, xi={mode.xi:.2%}, MPC={mode.mpc:.0%}")
 
     def on_remove(self, event):
-        """This method is called when a pole is picked
+        """This method is called when a mode is removed
 
         Mode associated with the picked data point can
         be accessed with the event.artist.mode property.
@@ -97,8 +97,8 @@ class TableModePicker(ModePicker):
     def __init__(self, mpl_axes):
         """Display a table of the picked modes on a matplotlib axes
 
-        A picked mode is removed by clicking on the pole again, or on
-        its row in the table.
+        To remove a picked mode, click on it again or on its row in
+        the table.
 
         The first column is the order the modes were picked in. The last
         column is the highest MAC with any of the other picked modes. A
@@ -140,7 +140,7 @@ class TableModePicker(ModePicker):
                 event.canvas.draw_idle()
             if not row or event.mouseevent.dblclick:
                 return
-            # Click on a row, equivalent to a click on the picked pole
+            # Clicking a row is equivalent to clicking the picked mode.
             event = PickEvent("pick_event", event.canvas, event.mouseevent,
                               self._artists[id(self._rows[row-1])])
         super(TableModePicker, self).__call__(event)
@@ -233,7 +233,7 @@ class TableModePicker(ModePicker):
             "Picked modes", loc="left", fontsize=10, fontweight="bold")
         if len(self._rows) == 0:
             text = self.mpl_axes.text(
-                0., .98, "Click on a pole to pick it. Click\nit again, or its row in this\ntable, to remove it.\n\nDouble click on a heading in\nthe table to sort by it.",
+                0., .98, "Click on a mode to pick it. Click\nit again, or its row in this\ntable, to remove it.\n\nDouble click on a heading in\nthe table to sort by it.",
                 transform=self.mpl_axes.transAxes, va="top",
                 fontsize=9, color="#777777")
             text.set_in_layout(False)
@@ -276,11 +276,10 @@ class StabilizationDiagram:
     One fundamental issue in system identification is that the model
     order is an unknown parameter. The solution is to overestimate the
     model order and then separate physical modes from the spurious
-    numerical ones. There exists several approaches to accomplish
-    this, but a common approach is to use a _stabilization diagram_
-    which plots the system poles of increasing order and identifies a
-    pole as stable if it is repeated (within tolerance) for increasing
-    model order.
+    numerical ones. A stabilization diagram plots the modes identified
+    at each model order. A mode is marked as stable when its frequency,
+    damping ratio and mode shape agree with those of a mode at the
+    previous order within the specified tolerances.
 
     """
     stable_color = "#e4572e"
@@ -296,11 +295,8 @@ class StabilizationDiagram:
     def __init__(self, figure_name="Stabilization Diagram"):
         """Stabilization diagram with a table of picked modes
 
-        Stabilization diagram with plot for the modes and a table
-        with the modes which are picked from the modes.
-
-        Modes are defined stable or unstable by the `check_stability`
-        method.
+        The diagram distinguishes stable and unstable modes using
+        `find_stable_modes`. The table lists the modes you pick.
 
         After picking the modes, you can access the picked modes with
         the `picked_modes` property
@@ -354,10 +350,10 @@ class StabilizationDiagram:
         return self.picker.picked
 
     def _on_pick(self, event):
-        """Find the pole that is clicked, and pass it on to the picker
+        """Find the mode that is clicked, and pass it on to the picker
 
-        All of the poles with the same color are drawn as a single artist,
-        which is much faster than one artist for each pole. The picker needs
+        All of the modes with the same color are drawn as a single artist,
+        which is much faster than one artist for each mode. The picker needs
         an artist for each picked mode, and it is therefore added when the
         mode is picked.
         """
@@ -368,7 +364,7 @@ class StabilizationDiagram:
             self.picker(event)
             self._remove_unused_markers()
             return
-        # Stable and unstable poles may both be within reach of the click
+        # Stable and unstable modes may both be within reach of the click
         if event.mouseevent is self._last_click:
             return
         self._last_click = event.mouseevent
@@ -384,7 +380,7 @@ class StabilizationDiagram:
         self._remove_unused_markers()
 
     def _find_closest_pole(self, mouseevent):
-        "Mode, model order and color of the pole closest to the mouse"
+        "Return the closest mode, its model order and its color."
         closest = []
         for line, modes in self._poles.items():
             if len(modes) == 0:
@@ -405,11 +401,8 @@ class StabilizationDiagram:
     def plot(self, modes):
         """Plot modes in the stabilization diagram
 
-        This method takes in a dict where the key is the
-        order of the model and the value is a list of modes
-        pertaining to the model order. The `check_stability`
-        method of the mode is used to determine whether a mode
-        is considered to be _stable_ or not.
+        The diagram shows the modes retained by `filter_modes` and
+        highlights those classified as stable by `find_stable_modes`.
 
         Arguments
         ---------
@@ -448,8 +441,8 @@ class StabilizationDiagram:
         handles = [
             self.axes_plot.plot([], [], self.marker, color=color,
                                 ms=self.markersize, label=label)[0]
-            for label, color in [("Unstable pole", self.unstable_color),
-                                 ("Stable pole", self.stable_color)]]
+            for label, color in [("Unstable mode", self.unstable_color),
+                                 ("Stable mode", self.stable_color)]]
         self.axes_plot.legend(
             handles=handles, loc="lower right", bbox_to_anchor=(1., 1.),
             ncols=2, frameon=False, borderaxespad=0., fontsize=9)
@@ -457,17 +450,10 @@ class StabilizationDiagram:
     def filter_modes(self, modes):
         """Filter out modes not relevant for further analysis.
 
-        This method is called at the beginning of plot method to
-        filter out modes that are not relevant for further analysis and
-        which should be dropped in the stabilization diagram.
-
-        In the default implementation, the following modes are filtered
-        out prior to plotting the stabilization diagram:
-
-            * Unstable modes, i.e. modes with positive damping / poles
-              with positive real part.
-            * Modes with negative frequency, i.e. complex conjugate of
-              mode / poles with negative imaginary part.
+        By default, keep only modes whose eigenvalues have a negative
+        real part and a positive imaginary part. This selects the
+        positively damped, positive-frequency mode of each complex
+        conjugate pair before comparing modes across model orders.
 
         Arguments
         ---------
@@ -491,8 +477,8 @@ class StabilizationDiagram:
     def find_stable_modes(self, modes):
         """Find all stable modes.
 
-        A mode is considered stable if the frequency and damping
-        is the same (within a tolerance) to a mode from the previous order.
+        A mode is considered stable if its frequency, damping ratio and
+        mode shape match those of a mode at the previous model order.
 
         In the default state, the following stability criteria are
         considered:
@@ -527,7 +513,7 @@ class StabilizationDiagram:
         for prev, current in zip(orders[:-1], orders[1:]):
             stable_modes[current] = []
             for i, mode in enumerate(modes[current]):
-                # The mode shapes are only compared if the poles are close
+                # Compare mode shapes only for similar frequencies and damping.
                 close = ((abs(f[current][i]-f[prev])/f[prev] < tol["f"])
                          & (abs(xi[current][i]-xi[prev])/xi[prev] < tol["xi"]))
                 if any(1-modal_assurance_criterion(mode.v, modes[prev][j].v)

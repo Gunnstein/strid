@@ -4,7 +4,7 @@ Implementation of frequency domain identification methods:
     - pLSCF for identification of a right matrix fraction
       description of the system.
     - LSFD for identification of mode shapes from a FRF
-      matrix and poles.
+      matrix and modal eigenvalues.
 """
 import numpy as np
 
@@ -59,19 +59,19 @@ class PolyReferenceLSCF:
         sgn_exp_basis : {1, -1}, optional
             Sign of the exponent of the basis function, i.e. the basis
             is either :math:`z^{1}` or :math:`z^{-1}`. The physical
-            poles of a stable system obtain positive damping with the
+            modes of a stable system obtain positive damping with the
             default value 1, and negative damping with -1. This parameter
             in combination with the `constrain_N0` parameter
-            determines whether stochastic poles are modelled as stable
-            or unstable poles and consequently affects the clarity of
+            determines whether stochastic modes are modelled as stable
+            or unstable and consequently affects the clarity of
             stabilization diagrams.
         constrain_N0 : bool, optional
             Determines if the 0th order denominator matrix is
             constrained to the unity matrix. If False, the maximum
             order matrix is constrained to the unity matrix. This
             parameter in combination with the `sgn_exp_basis`
-            determines whether spurios poles are modelled as stable or
-            unstable poles and consequently the clarity of
+            determines whether spurious modes are modelled as stable or
+            unstable and consequently affects the clarity of
             stabilization diagrams.
 
         References
@@ -226,9 +226,8 @@ class PolyReferenceLSCF:
         Parameter redundancy means that a constraint must be imposed
         equation :math:`M \alpha = 0` for a non-trivial solution.
         Selection of the basis function and constraint coefficient
-        determines whether deterministic and/or stochastic poles are
-        modelled as stable and/or unstable poles(positive/negative
-        damping).
+        determines whether deterministic and stochastic modes are
+        modelled with positive or negative damping.
 
         Arguments
         ---------
@@ -297,8 +296,8 @@ class PolyReferenceLSCF:
 def find_companion_matrix(D):
     """Find the (Frobenius) companion matrix
 
-    Establish the companion matrix for the denominator matrices for
-    determining the poles of a RMFD model.
+    Build the companion matrix from the denominator matrices to
+    determine the eigenvalues of an RMFD model.
 
     Arguments
     ---------
@@ -320,10 +319,10 @@ def find_companion_matrix(D):
 
 
 def find_residues_lsfd(poles, H, fs):
-    """Find residues from poles and FRF estimates
+    """Find residues from modal eigenvalues and FRF estimates
 
-    Estimate the (in band) residue matrices from poles and FRF's by
-    the Least Squares Frequency Domain Algorithm (LSFD).
+    Estimate the in-band residue matrices from modal eigenvalues and
+    FRFs using the Least Squares Frequency Domain Algorithm (LSFD).
 
     A residue matrix is the outer product of the mode vector
     and the modal participation factor. The mode vector can therefore
@@ -332,7 +331,7 @@ def find_residues_lsfd(poles, H, fs):
     Arguments
     ---------
     poles : 1darray
-        Continous time poles (eigenvalues).
+        Continuous-time eigenvalues of the modes.
     H : 3darray
         FRF matrix where the first and second axis refers to the
             outputs and inputs, respectively and the third axis 
@@ -343,11 +342,9 @@ def find_residues_lsfd(poles, H, fs):
     Returns
     -------
     3darray
-        Residue matrices where the first dimension refers
-        to the poles, second dimension to outputs and
-        third to inputs, i.e. if `R` is the returned matrix
-        then `R[0]` is the residue matrix corresponding to
-        pole `poles[0]`.
+        Residue matrices indexed by mode, output and input. For example,
+        `R[0]` is the residue matrix of the mode with eigenvalue
+        `poles[0]`.
     """
     l, m, nf = H.shape
     p = np.r_[poles, poles.conj()]
