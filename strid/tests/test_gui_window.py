@@ -477,6 +477,58 @@ class TestKeyboard(WindowTestCase):
         self.assertEqual(len(self.project.recordings["second"].steps), 1)
         self.assertEqual(len(self.project.identifications["ssi"].picked), 1)
 
+    def test_pick_poles_with_the_keys(self):
+        """The arrows move between the poles and Enter picks"""
+        window, panel = self.window, self.window.stabilization
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        self.run_command("project.add_identification('ssi', 'a', "
+                         "orders=range(4, 13, 2), block_rows=10)")
+        self.run_command("project.run('ssi')")
+        window.show_panel("Stabilization")
+        self.process()
+        plot, canvas = panel.plot, panel.canvas
+        f, orders = plot.frequencies, np.asarray(plot.orders)
+        self.assertEqual(canvas.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+
+        def press(key):
+            QTest.keyClick(canvas, key)
+            self.process()
+            self.assertEqual(window.notice.text(), "")
+            return panel._cursor
+        keys = Qt.Key
+        press(keys.Key_Return)  # No pole yet
+        self.assertEqual(self.project.identifications["ssi"].picked, [])
+        top = orders == orders.max()
+        self.assertEqual(press(keys.Key_Right), (12, f[top].min()))
+        self.assertTrue(panel._tip.get_visible())
+        self.assertIn("Order 12", panel._tip.get_text())
+        second = np.sort(f[top])[1]
+        self.assertEqual(press(keys.Key_Right), (12, second))
+        self.assertEqual(press(keys.Key_Left), (12, f[top].min()))
+        self.assertEqual(press(keys.Key_Left), (12, f[top].min()))  # Stays
+        self.assertEqual(press(keys.Key_Up), (12, f[top].min()))
+        order, value = press(keys.Key_Down)
+        self.assertEqual(order, 10)
+        lower = f[orders == 10]
+        self.assertEqual(value, lower[np.argmin(abs(lower - f[top].min()))])
+        press(keys.Key_Return)
+        picked = self.project.identifications["ssi"].picked
+        self.assertEqual([(x.order, x.mode.f) for x in picked],
+                         [(10, value)])
+        # The pole of the keyboard is kept in the new figure, with its name
+        self.assertEqual(panel._cursor, (10, value))
+        self.assertTrue(panel._tip.get_visible())
+        self.assertIn(picked[0].name, panel._tip.get_text())
+        press(keys.Key_Space)
+        self.assertEqual(self.project.identifications["ssi"].picked, [])
+        # Only the poles which are shown
+        panel.set_limits((value + .01, value + 8.))
+        self.process()
+        order, other = press(keys.Key_Left)
+        self.assertGreater(other, value)
+        self.assertEqual(order, 12)
+
     def test_tab_through_a_dialog(self):
         """Tab goes through the fields from the top, and then the buttons"""
         from PySide6.QtWidgets import (

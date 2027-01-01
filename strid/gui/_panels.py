@@ -368,6 +368,12 @@ class FigurePanel(Panel):
             return
         visible = self._tip.get_visible()
         found = None if position is None else self.describe(event, position)
+        self._set_tip(found)
+        if visible or found is not None:
+            self._update_overlays()
+
+    def _set_tip(self, found):
+        """Place the tip at (text, point), or hide it with None"""
         self._tip.set_visible(found is not None)
         if found is not None:
             text, point = found
@@ -379,8 +385,6 @@ class FigurePanel(Panel):
             self._tip.set_position((-10 if right else 10, -10 if top else 10))
             self._tip.set_ha("right" if right else "left")
             self._tip.set_va("top" if top else "bottom")
-        if visible or found is not None:
-            self._update_overlays()
 
     # Zoom and pan
 

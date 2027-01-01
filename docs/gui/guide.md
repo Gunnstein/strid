@@ -71,7 +71,8 @@ and noise, to try
   Stabilization, Mode shapes, Comparison, Tracking, Console or Log. F5 runs
   the identification which is shown. In the project tree, Enter shows an
   item, F2 gives it a new name, Delete removes it, and the menu key opens
-  its menu. In the 3D view, the arrows turn the model and move it with
+  its menu. In the stabilization diagram, the arrows move between the
+  poles, and Enter picks the pole or removes it. In the 3D view, the arrows turn the model and move it with
   Shift, plus and minus zoom, Home shows everything and Space plays. In a
   dialog, Tab goes through the
   fields from the top, and Enter is OK.

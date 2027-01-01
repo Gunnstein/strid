@@ -280,6 +280,9 @@ class StabilizationPanel(FigurePanel):
     Click on a pole to pick it, and on a picked pole to remove it. The picked
     modes are in the table to the right.
 
+    With the keyboard, the arrows move between the poles when the diagram
+    has the focus, and Enter or Space picks or removes the pole.
+
     Signals
     -------
     identification_chosen(str)
@@ -294,6 +297,9 @@ class StabilizationPanel(FigurePanel):
         super().__init__(parent)
         self.project = None
         self.identification = None  # Name of the one which is shown
+        self._cursor = None  # (order, f) of the pole of the keyboard
+        self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.canvas.mpl_connect("key_press_event", self._on_key)
         self.nperseg = 2048
         self._shown = None
         self.identifications = self.add_choice(
@@ -446,12 +452,65 @@ class StabilizationPanel(FigurePanel):
             self.figure, item, recording, self.background.currentText(),
             self.nperseg, self.only_stable.isChecked(), self.limits)
 
-    def describe(self, event, position):
-        if not isinstance(self.plot, _figures.StabilizationPlot):
+    def redraw(self):
+        super().redraw()
+        index = self._find_cursor()
+        if index is not None and self._tip is not None:
+            self._set_tip(self._describe_pole(index))
+
+    def _find_cursor(self):
+        """Index of the pole of the keyboard, None if it is not shown"""
+        if self._cursor is None or not isinstance(
+                self.plot, _figures.StabilizationPlot):
             return None
-        index = self.plot.find_pole(event.x, event.y)
-        if index is None:
-            return None
+        order, f = self._cursor
+        for index in np.flatnonzero(np.asarray(self.plot.orders) == order):
+            if abs(self.plot.frequencies[index] - f) <= 1e-9*max(f, 1.):
+                return int(index)
+        return None
+
+    def _on_key(self, event):
+        """The arrows move between the poles, Enter picks as a click"""
+        steps = {"left": (-1, 0), "right": (1, 0), "up": (0, 1),
+                 "down": (0, -1)}
+        plot = self.plot
+        if not isinstance(plot, _figures.StabilizationPlot) or (
+                not plot.modes) or self._tip is None:
+            return
+        index = self._find_cursor()
+        if event.key in ("enter", " ") and index is not None:
+            return self._toggle(index)
+        if event.key not in steps:
+            return
+        f, orders = plot.frequencies, np.asarray(plot.orders)
+        low, high = plot.axes.get_xlim()
+        shown = (f >= low) & (f <= high)
+        dx, dy = steps[event.key]
+        if index is None or not shown[index]:
+            # Start at the lowest frequency of the highest order
+            found = np.flatnonzero(shown)
+            found = found[orders[found] == orders[found].max()] if len(
+                found) else found
+            new = found[np.argmin(f[found])] if len(found) else None
+        elif dx:
+            found = np.flatnonzero(shown & (orders == orders[index]) & (
+                dx*(f - f[index]) > 0))
+            new = found[np.argmin(abs(f[found] - f[index]))] if len(
+                found) else None
+        else:
+            # The closest pole of the next order which has poles
+            other = orders[shown & (dy*(orders - orders[index]) > 0)]
+            new = None
+            if len(other):
+                order = other[np.argmin(abs(other - orders[index]))]
+                found = np.flatnonzero(shown & (orders == order))
+                new = found[np.argmin(abs(f[found] - f[index]))]
+        if new is not None:
+            self._cursor = int(orders[new]), float(f[new])
+            self._set_tip(self._describe_pole(int(new)))
+            self._update_overlays()
+
+    def _describe_pole(self, index):
         item, _ = self._find()
         picked = item.find_picked(self.plot.modes[index])
         text = self.plot.describe_pole(index)
@@ -459,12 +518,24 @@ class StabilizationPanel(FigurePanel):
             text = "{0}\n{1}".format(picked.name, text)
         return text, (self.plot.frequencies[index], self.plot.orders[index])
 
+    def describe(self, event, position):
+        if not isinstance(self.plot, _figures.StabilizationPlot):
+            return None
+        index = self.plot.find_pole(event.x, event.y)
+        if index is None:
+            return None
+        return self._describe_pole(index)
+
     def on_click(self, event):
         if not isinstance(self.plot, _figures.StabilizationPlot):
             return
         index = self.plot.find_pole(event.x, event.y)
-        if index is None:
-            return
+        self._cursor = None  # The mouse took over from the keyboard
+        if index is not None:
+            self._toggle(index)
+
+    def _toggle(self, index):
+        """Pick the pole, or remove it if it is picked"""
         item, _ = self._find()
         mode = self.plot.modes[index]
         picked = item.find_picked(mode)

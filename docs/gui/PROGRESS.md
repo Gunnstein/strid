@@ -253,6 +253,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   panel (Alt+D is the panel Data, Alt+A the menu Data), the choices of a menu
   have different letters, and Tab goes through the fields of a dialog from
   the top and then to the buttons.
+- Keyboard in the panels: Enter, F2 and Delete in the project tree; the
+  arrows, plus, minus, Home and Space in the 3D view; the arrows and Enter
+  in the stabilization diagram, where the tip shows the pole of the keyboard.
 
 ## Next
 
