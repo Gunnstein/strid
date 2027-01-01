@@ -108,8 +108,9 @@ class ModeTable(Table):
         for i, (name, f, xi, mpc, mp, mpd, order, count, *limits
                 ) in enumerate(rows):
             texts = (name, "{0:.4f}".format(f), "{0:.3f}".format(xi),
-                     format_range(*limits[2:]), "{0:.1f}".format(mpc), "{0:z.1f}".format(mp),
-                     "{0:.1f}".format(mpd), str(order))
+                     format_range(*limits[2:]), "{0:.1f}".format(mpc),
+                     "{0:z.1f}".format(mp), "{0:.1f}".format(mpd),
+                     str(order))
             for column, text in enumerate(texts):
                 item = QTableWidgetItem(text)
                 if column > 0:
