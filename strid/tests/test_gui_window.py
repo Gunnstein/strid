@@ -459,6 +459,20 @@ class TestMerge(WindowTestCase):
                          '"Mode 1").mode.eigenvalue *= 1.1')
         dialog = MergeDialog(self.project)
         self.assertIn("Warning: Mode 1 may not be", dialog.summary.text())
+        # A long message has room for its lines, below the fields
+        dialog.show()
+        dialog.name_field.setText("")
+        dialog.show_message("The message is long, and needs room. "*6)
+        for _ in range(10):
+            self.process()
+            QTest.qWait(20)
+        self.assertGreater(dialog.message.height(),
+                           1.5*dialog.fontMetrics().height())
+        self.assertGreaterEqual(
+            dialog.message.mapTo(dialog, QPoint(0, 0)).y(),
+            dialog.name_field.mapTo(dialog, QPoint(0, 0)).y()
+            + dialog.name_field.height())
+        dialog.close()
         self.run_command("project.merge_modes('All storeys')")
         self.assertIn("Mode 1 may not be", panel.summary.text())
         for _ in range(4):

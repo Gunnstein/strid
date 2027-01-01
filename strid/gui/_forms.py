@@ -239,8 +239,8 @@ class FormDialog(QDialog):
         self.scroll.setWidget(content)
         content.setAutoFillBackground(False)
         layout.addWidget(self.scroll, 1)
-        self.message = QLabel()
-        self.message.setWordWrap(True)
+        # One which keeps room for all of its lines
+        self.message = WrappedLabel()
         self.message.setStyleSheet(
             "color: {0};".format(get_color("error")))
         self.message.hide()

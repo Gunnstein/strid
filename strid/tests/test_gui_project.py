@@ -1684,6 +1684,12 @@ class TestTracking(unittest.TestCase):
         project.remove_identification("ssi, day 2-2")
         with self.assertRaises(ProjectError):
             project.pick_same("ssi")
+        # The others are not run yet, which is told
+        project.run("ssi")
+        project.pick("ssi", 30, f_true[0, 0])
+        with self.assertRaisesRegex(ProjectError, "Run the other"):
+            project.pick_same("ssi")
+        project.unpick("ssi", "Mode 1")
         for name in project.identifications:
             project.run(name)
         for f in f_true[:4, 0]:
@@ -2104,6 +2110,14 @@ class TestMeanPhase(unittest.TestCase):
 class TestExample(unittest.TestCase):
     def test_example(self):
         from strid.gui._example import make_example
+        alone = Project()
+        alone.add_example(duration=60.)
+        alone.add_identification("ssi", "Example frame",
+                                 orders=range(10, 21, 2), block_rows=20)
+        alone.run("ssi")
+        alone.pick("ssi", 20, 1.43)
+        with self.assertRaisesRegex(ProjectError, "no other identif"):
+            alone.pick_same("ssi")
         y, u, modes = make_example(duration=60.)
         self.assertEqual(u.shape, y.shape)
         self.assertEqual(y.shape, (5, 1800))

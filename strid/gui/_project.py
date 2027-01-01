@@ -777,12 +777,23 @@ class Project(object):
         item = self._get_identification(name)
         if not item.picked:
             raise ProjectError("Pick modes in {0} first".format(item.name))
-        if names is None:
-            names = [key for key, other in self.identifications.items()
-                     if other is not item and other.result is not None]
         if item.result is None:
             raise ProjectError("Run the identification {0!r} first".format(
                 item.name))
+        if names is None:
+            others = [key for key, other in self.identifications.items()
+                      if other is not item]
+            names = [key for key in others
+                     if self.identifications[key].result is not None]
+            if not others:
+                raise ProjectError(
+                    "There are no other identifications to pick the modes "
+                    "in. Copy {0} to the other recordings first".format(
+                        item.name))
+            if not names:
+                raise ProjectError(
+                    "Run the other identifications first: Identification > "
+                    "Run all outdated")
         channels = list(item.result.channels)
         if any(len(x.eigenvector) != len(channels) for x in item.picked):
             raise ProjectError(
