@@ -233,9 +233,9 @@ class TestThinPath(WindowTestCase):
             # Again if the real mouse was moved by somebody meanwhile
             QTest.mouseMove(panel.canvas, self.find_point(panel, mode.f, 30))
             self.process()
-            if panel._tip.get_visible():
+            text = panel._tip.get_text()
+            if panel._tip.get_visible() and "Mode 1" in text:
                 break
-        text = panel._tip.get_text()
         self.assertTrue(panel._tip.get_visible())
         self.assertIn("Mode 1", text)
         self.assertIn("{0:.3f}".format(mode.f), text)
@@ -2029,10 +2029,10 @@ class TestDialogs(WindowTestCase):
                     settle(dialog)
                     self.assertEqual(dialog.height(), height)
                     # A height which the user has chosen is kept
-                    dialog.resize(dialog.width(), height + 200)
+                    dialog.resize(dialog.width(), height + 20)
                     dialog.show_message("Something is wrong")
                     settle(dialog)
-                    self.assertEqual(dialog.height(), height + 200)
+                    self.assertEqual(dialog.height(), height + 20)
                 dialog.reject()
 
     def test_import_of_arrays_and_sheets(self):

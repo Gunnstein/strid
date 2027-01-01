@@ -54,7 +54,11 @@ jobs:
         if: runner.os == 'macOS'
         env:
           QT_QPA_PLATFORM: cocoa
-        run: python docs/gui/try_macos.py 2>&1 | tee test.log
+        timeout-minutes: 8
+        run: |
+          for i in 1 2 3; do
+            python -m unittest strid.tests.test_gui_window 2>&1 | tee test.log
+          done
         shell: bash
       - run: python -m unittest discover 2>&1 | tee test.log
         shell: bash
