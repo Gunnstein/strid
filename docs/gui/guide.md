@@ -55,6 +55,8 @@ and openpyxl), and `import strid` never loads them.
   the bottom of the window. The window can be used while it runs.
 - Everything you do in the menus is written as a command in the console,
   see [The console and scripts](#the-console-and-scripts).
+- *Help > Guide* (F1) opens this guide in the browser. It is installed with
+  the program, and needs no network.
 
 ## 1. Import data
 
@@ -234,8 +236,10 @@ damping ratio of the same mode among the stable poles of all model orders;
 hold the mouse over it to see how many orders have the mode, and the range
 of the frequency. A wide range shows that the damping is uncertain. A narrow
 one does not prove the opposite, since all orders use the same data: compare
-several recordings, see [Many recordings](#7-many-recordings-the-same-modes-over-time). A real mode shape has MPC 100 % and MPD
-0°. Double click on a name to change it. The buttons above the table remove
+several recordings, see
+[Many recordings](#7-many-recordings-the-same-modes-over-time).
+
+A real mode shape has MPC 100 % and MPD 0°. Double click on a name to change it. The buttons above the table remove
 the selected modes and save the table as CSV or Excel.
 
 ## 5. Mode shapes
@@ -594,7 +598,7 @@ run, with parameters, time used and errors. The program uses the standard
 ## Does it give the same numbers as a script?
 
 Yes. The calculations are done by the functions of strid, and the tests
-compare all five methods with plain scripts. `docs/gui/verify.py` repeats
+compare all five methods with plain scripts. `docs/gui/scripts/verify.py` repeats
 the shear frame of `example.py` and the Hell bridge notebooks through the
 project of the user interface, and requires the poles of all model orders
 to be equal to those of a plain script, see

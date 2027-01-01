@@ -22,11 +22,11 @@ checked in three ways.
 
 ## The shear frame of example.py and the Hell bridge
 
-`docs/gui/verify.py` repeats two known analyses through the project of the
+`docs/gui/scripts/verify.py` repeats two known analyses through the project of the
 user interface and as a plain script:
 
 ```
-python docs/gui/verify.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
+python docs/gui/scripts/verify.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
 ```
 
 The file is the recording with random loading of the railway bridge at
@@ -62,7 +62,7 @@ that of the identification through the user interface, on a laptop.
 
 ## Merged mode shapes of the Hell bridge
 
-`docs/gui/verify_merge.py` tries the merging of recordings with moved
+`docs/gui/scripts/verify_merge.py` tries the merging of recordings with moved
 sensors on the same recording. It is divided in three parts in time, and
 each part gets some reference channels and a third of the others, chosen at
 random. The merged mode shapes are compared with those from all of the
@@ -89,7 +89,7 @@ were measured with the same sensors, one after the other.
 
 ## By hand
 
-The pictures of the [guide](guide.md) are made by `docs/gui/make_images.py`,
+The pictures of the [guide](guide.md) are made by `docs/gui/scripts/make_images.py`,
 which drives the real window: the import dialog reads a CSV file, the
 modes are picked by mouse clicks in the stabilization diagram, and the
 picked frequencies are those of `example.py`.

@@ -13,7 +13,7 @@ and scipy in a plain script. The poles of all model orders must be equal.
    the recording, which `helpers.load_recording("MVS_P2_UDS_NM_Z_01")` of
    the notebooks saves, as the argument:
 
-       python docs/gui/verify.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
+       python docs/gui/scripts/verify.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
 
 The script also saves the session of the user interface as a script, runs
 that script, and checks that it gives the same picked modes.

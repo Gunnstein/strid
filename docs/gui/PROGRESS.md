@@ -153,7 +153,7 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Merged modes follow when a part is renamed, and tell when they are out of
   date. Found by random use of the window with merged modes.
 
-- The merging is tried with the Hell bridge (`docs/gui/verify_merge.py`).
+- The merging is tried with the Hell bridge (`docs/gui/scripts/verify_merge.py`).
   *Pick the same modes* now also uses the frequencies, with the change which
   is common for the modes removed, since modes look the same at a few
   references (17 wrong picks of 266, and 29 before). There is a warning when the
@@ -237,6 +237,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 
 - The table of picked modes and the report show the range of the damping ratio
   of the same mode in the other model orders.
+
+- Help > Guide (F1) opens the guide in the browser, from the Markdown files
+  which are installed with the package.
 
 ## Next
 

@@ -4,7 +4,7 @@
 The window is drawn without a screen, with the simulated shear frame of
 example.py. Run it from the folder of the repository:
 
-    python docs/gui/make_images.py
+    python docs/gui/scripts/make_images.py
 """
 import os
 import sys
@@ -28,7 +28,8 @@ from strid.gui._stabilization import SuggestDialog  # noqa: E402
 from strid.gui._tracking_panel import MergeDialog  # noqa: E402
 from strid.gui._window import MainWindow  # noqa: E402
 
-FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
+FOLDER = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "images"))
 
 
 def simulate():

@@ -712,6 +712,30 @@ class TestFiles(WindowTestCase):
         self.run_command("gui.cancel(); gui.wait()")
         self.assertEqual(list(self.project.identifications), ["long"])
 
+    def test_guide(self):
+        window = self.window
+        opened = []
+        window.set_notice("")
+        with mock.patch("strid.gui._window.QDesktopServices.openUrl",
+                        lambda url: opened.append(url) or True):
+            window.actions_by_name["guide"].trigger()
+            self.assertTrue(opened[0].isLocalFile())
+            with open(opened[0].toLocalFile(), encoding="utf-8") as fp:
+                self.assertIn("Guide to the user interface", fp.read())
+            self.assertFalse(
+                window.actions_by_name["guide"].shortcut().isEmpty())
+            # From the web if the files are not found
+            with mock.patch("strid.gui._window.build_guide",
+                            side_effect=FileNotFoundError("No guide")):
+                window.show_guide()
+            self.assertIn("github.com", opened[1].toString())
+            self.assertEqual(window.notice.text(), "")
+        with mock.patch("strid.gui._window.QDesktopServices.openUrl",
+                        return_value=False):
+            window.show_guide()
+        self.assertIn("could not be opened", window.notice.text())
+        window.set_notice("")
+
     def test_too_little_memory(self):
         window = self.window
         window.run_command("raise MemoryError()")

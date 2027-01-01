@@ -2080,6 +2080,84 @@ class TestTables(unittest.TestCase):
             self.assertFalse(os.path.exists(path))
 
 
+class TestGuide(unittest.TestCase):
+    def test_markdown(self):
+        from strid.gui._guide import convert_markdown
+        text = convert_markdown("""# A `b` & c?
+
+First *line*
+and **second** with `x*y*z <a>`, 2*a*b and [link](other.md#part).
+
+- One
+  more
+- Two
+
+  ![Picture](images/a.png)
+
+1. First
+2. Second
+
+| a | b |
+| --- | --- |
+| 1 | `c` |
+
+```python
+x = "<1>"  # *no*
+```
+""", find_url=lambda path: "file:///" + path)
+        for part in (
+                '<h1 id="a-b--c">A <code>b</code> &amp; c?</h1>',
+                "<p>First <em>line</em> and <strong>second</strong> with "
+                "<code>x*y*z &lt;a&gt;</code>, 2*a*b and "
+                '<a href="other.html#part">link</a>.</p>',
+                "<ul>\n<li>One more</li>",
+                '<img src="file:///images/a.png" alt="Picture">',
+                "<ol>\n<li>First</li>\n<li>Second</li>\n</ol>",
+                "<tr><th>a</th><th>b</th></tr>\n"
+                "<tr><td>1</td><td><code>c</code></td></tr>",
+                '<pre><code>x = "&lt;1&gt;"  # *no*</code></pre>',
+                "<title>A `b` &amp; c?</title>"):
+            self.assertIn(part, text)
+
+    def test_links_and_pictures(self):
+        """The guide is converted, and its links lead somewhere"""
+        import re
+        import urllib.parse
+        import urllib.request
+        from strid.gui._guide import PAGES, build_guide, find_guide_folder
+        self.assertIsNotNone(find_guide_folder())
+        with tempfile.TemporaryDirectory() as folder:
+            path = build_guide(folder)
+            self.assertEqual(os.path.basename(path), "guide.html")
+            pages = {}
+            for name in PAGES:
+                with open(os.path.join(folder, name + ".html"),
+                          encoding="utf-8") as fp:
+                    pages[name + ".html"] = fp.read()
+        count = 0
+        for name, text in pages.items():
+            body = re.sub(r"<pre>.*?</pre>|<code>.*?</code>", "",
+                          text.split("<body>")[1], flags=re.S)
+            # Nothing of the Markdown is left
+            self.assertIsNone(
+                re.search(r"\*\*|\]\(|`|^#|^\|", re.sub(
+                    "<[^>]+>", "", body), re.M), name)
+            ids = {key: set(re.findall(r'<h\d id="([^"]+)"', value))
+                   for key, value in pages.items()}
+            for url in re.findall(r'(?:href|src)="([^"]+)"', body):
+                count += 1
+                if url.startswith("file:"):
+                    self.assertTrue(os.path.exists(urllib.request.url2pathname(
+                        urllib.parse.urlparse(url).path)), url)
+                elif not url.startswith("http"):
+                    page, _, part = url.partition("#")
+                    self.assertIn(page or name, pages, url)
+                    if part:
+                        self.assertIn(part, ids[page or name], url)
+        self.assertGreater(count, 30)
+        self.assertGreater(pages["guide.html"].count("<img "), 10)
+
+
 class TestManyNames(unittest.TestCase):
     def test_names_below_the_tracking_figure(self):
         """Some of the names when there is no room, and all after a zoom"""

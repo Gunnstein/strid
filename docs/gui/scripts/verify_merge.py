@@ -9,7 +9,7 @@ first part, found in the others by `Project.pick_same` and merged by
 `Project.merge_modes`. The merged mode shapes are compared with those from all
 of the channels and the whole recording:
 
-    python docs/gui/verify_merge.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
+    python docs/gui/scripts/verify_merge.py examples/02-hell-bridge/results/MVS_P2_UDS_NM_Z_01.npz
 """
 import sys
 from verify import find_order, pick_modes  # Before numpy, limits the threads

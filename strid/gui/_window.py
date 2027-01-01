@@ -11,6 +11,7 @@ from ._console import Console
 from ._data_panel import DataPanel
 from ._dialogs import IdentificationDialog, ImportDialog
 from ._files import choose_file
+from ._guide import URL as GUIDE_URL, build_guide
 from ._icon import make_icon
 from ._jobs import JobList
 from ._log_panel import LogPanel
@@ -693,6 +694,17 @@ class MainWindow(ConfigActions, QMainWindow):
         if self._run_with_progress(command, "Save report", "Writing") and (
                 show):
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def show_guide(self):
+        """Open the guide in the browser, from the files of the package"""
+        try:
+            url = QUrl.fromLocalFile(build_guide())
+        except OSError as error:
+            logger.warning("The guide is opened from the web: %s", error)
+            url = QUrl(GUIDE_URL)
+        if not QDesktopServices.openUrl(url):
+            self.set_notice("The guide could not be opened, it is at "
+                            + GUIDE_URL)
 
     def _ask_recording(self, count):
         """Which recording to describe, "" for all, or None to cancel"""
