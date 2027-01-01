@@ -1923,7 +1923,7 @@ class TestOutput(WindowTestCase):
 # Runs in a process of its own, instead of the event loop of the program
 _SESSION = """
 import os, signal, sys, time
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QSplashScreen
 
 def wait(is_ready, what):
     stop = time.time() + 60
@@ -1959,6 +1959,8 @@ def play():
         wait(lambda: window.project.recordings
              and window.project.recordings["a"].steps, "the recovery")
         print("PATH", window.project.path == os.path.abspath(path))
+        print("SPLASH", [x.isVisible() for x in QApplication.topLevelWidgets()
+                         if isinstance(x, QSplashScreen)])
         print("COPY", os.path.exists(window.recovery.path))
     else:
         wait(lambda: window.notice.text(), "the message")
@@ -2005,7 +2007,8 @@ class TestStart(unittest.TestCase):
             lines = second.stdout.splitlines()
             message = second.stdout + second.stderr
             self.assertIn("ASKED Recover project", lines, message)
-            for line in ("PATH True", "COPY True", "CLOSED True", "CODE 0"):
+            for line in ("PATH True", "COPY True", "CLOSED True", "CODE 0",
+                         "SPLASH [False]"):
                 self.assertIn(line, lines, message)
             self.assertEqual(second.returncode, 0, message)
             # Nothing is left to recover, and the file does not exist

@@ -244,6 +244,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Help > Example data (`project.add_example()`) adds simulated measurements
   of a shear frame and its spatial model, and the empty window tells about it.
 
+- A picture with the icon is shown while the window is made. `import strid`
+  itself comes before it, and is most of the wait on a computer where files
+  are slow to open (scipy.signal and matplotlib.pyplot).
+
 ## Next
 
 What is found by using the program.
