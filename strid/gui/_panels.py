@@ -216,6 +216,7 @@ class FigurePanel(Panel):
         self.plot = None
         self.limits = None  # Of the x-axis, None to show everything
         self._background = self._tip = self._span = None
+        self._mark = None  # A further artist which a subclass draws on top
         self._press = self._pan = None
         self.figure = Figure(layout="constrained", facecolor="white",
                              dpi=100)
@@ -339,7 +340,7 @@ class FigurePanel(Panel):
         self._draw_overlays()
 
     def _draw_overlays(self):
-        for artist in (self._span, self._tip):
+        for artist in (self._span, self._mark, self._tip):
             if artist is not None and artist.get_visible():
                 artist.axes.draw_artist(artist)
 

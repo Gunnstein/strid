@@ -503,6 +503,8 @@ class TestKeyboard(WindowTestCase):
         self.assertEqual(press(keys.Key_Right), (12, f[top].min()))
         self.assertTrue(panel._tip.get_visible())
         self.assertIn("Order 12", panel._tip.get_text())
+        self.assertEqual([list(x) for x in panel._mark.get_data()],
+                         [[f[top].min()], [12]])
         second = np.sort(f[top])[1]
         self.assertEqual(press(keys.Key_Right), (12, second))
         self.assertEqual(press(keys.Key_Left), (12, f[top].min()))
@@ -520,6 +522,7 @@ class TestKeyboard(WindowTestCase):
         self.assertEqual(panel._cursor, (10, value))
         self.assertTrue(panel._tip.get_visible())
         self.assertIn(picked[0].name, panel._tip.get_text())
+        self.assertTrue(panel._mark.get_visible())
         press(keys.Key_Space)
         self.assertEqual(self.project.identifications["ssi"].picked, [])
         # Only the poles which are shown
@@ -1176,6 +1179,23 @@ class TestEverydayUse(WindowTestCase):
         self.assertTrue(view.is_playing)
         QTest.keyClick(view, keys.Key_Space)
         self.assertFalse(view.is_playing)
+        # A frame shows that the keys go to the view, not in its pictures
+        corner = QPoint(1, 1)
+        plain = view.grab().toImage().pixelColor(corner)
+        window.tree.setFocus()  # The focus was in the view after the drag
+        self.process()
+        view.setFocus(Qt.FocusReason.TabFocusReason)
+        self.process()
+        if view.hasFocus():  # Not without a window which is active
+            self.assertNotEqual(view.grab().toImage().pixelColor(corner),
+                                plain)
+            self.assertEqual(view._grab().toImage().pixelColor(corner),
+                             plain)
+            window.tree.setFocus()
+            view.setFocus(Qt.FocusReason.MouseFocusReason)
+            self.process()
+            self.assertEqual(view.grab().toImage().pixelColor(corner),
+                             plain)
 
     def test_rename_and_remove_in_table(self):
         window = self.window

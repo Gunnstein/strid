@@ -365,7 +365,8 @@ class StabilizationPanel(FigurePanel):
         layout.addWidget(make_hint(
             "Click on a pole in the diagram to pick it, and on a picked "
             "pole to remove it. Scroll or drag to zoom, double click to see "
-            "everything."))
+            "everything. With the keyboard: the arrows move between the "
+            "poles, Enter picks."))
         layout.addWidget(self.status)
         splitter = QSplitter()
         self.layout().removeWidget(self.canvas)
@@ -453,10 +454,24 @@ class StabilizationPanel(FigurePanel):
             self.nperseg, self.only_stable.isChecked(), self.limits)
 
     def redraw(self):
+        self._mark = None
         super().redraw()
+        if self._tip is None or not isinstance(
+                self.plot, _figures.StabilizationPlot):
+            return
+        # A ring around the pole of the keyboard
+        self._mark, = self.plot.axes.plot(
+            [], [], "o", mfc="none", mec=_figures.INK, ms=10, mew=1.6,
+            animated=True, visible=False, zorder=9)
         index = self._find_cursor()
-        if index is not None and self._tip is not None:
-            self._set_tip(self._describe_pole(index))
+        if index is not None:
+            self._show_cursor(index)
+
+    def _show_cursor(self, index):
+        found = self._describe_pole(index)
+        self._mark.set_data([found[1][0]], [found[1][1]])
+        self._mark.set_visible(True)
+        self._set_tip(found)
 
     def _find_cursor(self):
         """Index of the pole of the keyboard, None if it is not shown"""
@@ -507,7 +522,7 @@ class StabilizationPanel(FigurePanel):
                 new = found[np.argmin(abs(f[found] - f[index]))]
         if new is not None:
             self._cursor = int(orders[new]), float(f[new])
-            self._set_tip(self._describe_pole(int(new)))
+            self._show_cursor(int(new))
             self._update_overlays()
 
     def _describe_pole(self, index):
@@ -531,6 +546,8 @@ class StabilizationPanel(FigurePanel):
             return
         index = self.plot.find_pole(event.x, event.y)
         self._cursor = None  # The mouse took over from the keyboard
+        if self._mark is not None:
+            self._mark.set_visible(False)
         if index is not None:
             self._toggle(index)
 

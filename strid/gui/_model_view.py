@@ -54,6 +54,7 @@ class ModelView(QWidget):
         self.azimuth, self.elevation = VIEWS["Isometric"]
         self.zoom, self.pan = 1., np.zeros(2)
         self._press = None
+        self._is_framed = False  # Shows that the keys go to the view
         self._line_width, self._width_key = 1.6, None
         self._timer = QTimer(self, interval=INTERVAL)
         self._timer.timeout.connect(self._advance)
@@ -115,7 +116,7 @@ class ModelView(QWidget):
         phase, frames = self.phase, []
         for i in range(count):
             self.phase = 2*np.pi*i/count
-            frames.append(self.grab().toImage())
+            frames.append(self._grab().toImage())
         self.phase = phase
         self.update()
         return frames
@@ -136,8 +137,35 @@ class ModelView(QWidget):
                        duration=INTERVAL, loop=0)
 
     def save_picture(self, path):
-        if not self.grab().save(path):
+        if not self._grab().save(path):
             raise OSError("{0} can not be written".format(path))
+
+    def _grab(self):
+        """Picture of the view, without the frame of the keyboard"""
+        framed, self._is_framed = self._is_framed, False
+        try:
+            return self.grab()
+        finally:
+            self._is_framed = framed
+
+    def focusInEvent(self, event):
+        # Only when the keyboard brought the focus, not after a click
+        self._is_framed = event.reason() in (
+            Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+            Qt.FocusReason.ShortcutFocusReason)
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event):
+        self._is_framed = False
+        self.update()
+        super().focusOutEvent(event)
+
+    def _draw_frame(self, painter):
+        if self._is_framed:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(ACCENT), 2))
+            painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
 
     # Drawing
 
@@ -160,6 +188,7 @@ class ModelView(QWidget):
             painter.drawText(self.rect().adjusted(20, 20, -20, -20),
                              Qt.AlignmentFlag.AlignCenter
                              | Qt.TextFlag.TextWordWrap, self.message)
+            self._draw_frame(painter)
             painter.end()
             return
         deformed = scene.deformation is not None
@@ -213,6 +242,7 @@ class ModelView(QWidget):
             self._draw_sensors(
                 painter, base if self.is_playing else moved, moved)
         self._draw_axes(painter)
+        self._draw_frame(painter)
         painter.end()
 
     def _draw_legend(self, painter):
