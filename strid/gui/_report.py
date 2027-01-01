@@ -14,6 +14,7 @@ from . import _figures
 from ._compare import HEADERS
 from ._identify import METHODS
 from ._scene import Scene
+from ._tables import format_range
 
 __all__ = ["make_report", "save_report"]
 
@@ -207,21 +208,31 @@ def _describe_modes(project, name):
     """Tables of the modes of an identification or a reference, and figures"""
     out, rows = [], []
     modes = project.find_picked(name)[0]
+    item = project.identifications.get(name)
     for picked in modes:
         mode = picked.mode
+        xi = [] if item is None else [
+            100*x.xi for x in item.find_variation(mode)]
         with np.errstate(divide="ignore", invalid="ignore"):
-            rows.append((picked.name, mode.f, 100*mode.xi, 100*mode.mpc,
+            rows.append((picked.name, mode.f, 100*mode.xi,
+                         format_range(min(xi), max(xi)) if xi else "",
+                         100*mode.mpc,
                          np.degrees(mode.mp), np.degrees(mode.mpd),
                          picked.order or None))
-    headers = ["Mode", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
-               "Order"]
-    if not any(row[-1] for row in rows):  # Not from one identification
-        headers, rows = headers[:-1], [row[:-1] for row in rows]
-    out.append(_make_table(
-        headers, rows, ["{0}", "{0:.4f}", "{0:.3f}", "{0:.1f}", "{0:z.1f}",
-                        "{0:.1f}", "{0}"]))
+    headers = ["Mode", "f [Hz]", "ξ [%]", "ξ range [%]", "MPC [%]", "MP [°]",
+               "MPD [°]", "Order"]
+    formats = ["{0}", "{0:.4f}", "{0:.3f}", "{0}", "{0:.1f}", "{0:z.1f}",
+               "{0:.1f}", "{0}"]
+    # Modes which are not from one identification have no orders
+    used = [i for i in range(len(headers))
+            if i not in (3, 7) or any(row[i] for row in rows)]
+    out.append(_make_table([headers[i] for i in used],
+                           [[row[i] for i in used] for row in rows],
+                           [formats[i] for i in used]))
     out.append(
-        '<p class="note">f: natural frequency. ξ: damping ratio. MPC: modal '
+        '<p class="note">f: natural frequency. ξ: damping ratio, '
+        + ("with the lowest and highest value of the same mode in the other "
+           "model orders. " if 3 in used else "") + "MPC: modal "
         "phase collinearity, 100 % for a real mode shape. MP: mean phase. "
         "MPD: mean phase deviation, 0° for a real mode shape.</p>")
     try:

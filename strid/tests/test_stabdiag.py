@@ -143,6 +143,22 @@ class TestStabilizationDiagram(unittest.TestCase):
         # The pole of the highest order, when the shapes are the same
         assert find_cluster_mode(clusters[0])[0] == 20
 
+    def test_find_similar_modes(self):
+        a, b = np.array([1., 2., 3.]), np.array([1., -2., 1.])
+
+        def make(f, v, xi=.01):
+            return Mode(2*np.pi*f*(-xi + 1j*np.sqrt(1 - xi**2)), v)
+        modes = {
+            6: [make(5.02, b), make(5.01, 2*a), make(5.03, a + .5*b)],
+            2: [make(5.2, a), make(4.98, a + .01*b, .02)],
+            4: [make(5., b), make(5., np.ones(2))], 8: []}
+        found = find_similar_modes(modes, make(5., a))
+        assert [order for order, _ in found] == [2, 6]
+        assert [x for _, x in found] == [modes[2][1], modes[6][1]]
+        assert len(find_similar_modes(modes, make(5., a), min_mac=0.)) == 3
+        assert find_similar_modes(modes, make(5., a), tol_f=.001) == []
+        assert find_similar_modes({}, make(5., a)) == []
+
     def test_filter_modes(self):
         v = np.array([1., 2.])
         modes = {2: [Mode(-1. + 60.j, v), Mode(-1. - 60.j, v),

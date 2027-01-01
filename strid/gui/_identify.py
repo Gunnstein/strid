@@ -12,7 +12,7 @@ import numpy as np
 import strid
 from ..stabdiag import (
     TOLERANCES, filter_modes, find_cluster_mode, find_mode_clusters,
-    find_stability_levels)
+    find_similar_modes, find_stability_levels)
 from ._preprocess import Parameter
 
 __all__ = ["Cancelled", "Identification", "METHODS", "PickedMode", "Result"]
@@ -618,6 +618,24 @@ class Identification(object):
                     tol_mac=tol["mac"])
             self._levels = key, modes, levels
         return self._levels[1:]
+
+    def find_variation(self, mode):
+        """How much a mode varies between the model orders
+
+        Arguments
+        ---------
+        mode : strid.Mode
+
+        Returns
+        -------
+        list[strid.Mode]
+            The stable pole of the same mode in each model order which has
+            one, see `strid.find_similar_modes`.
+        """
+        modes, levels = self.find_poles()
+        stable = {order: [x for x, level in zip(modes[order], levels[order])
+                          if level == 3] for order in modes}
+        return [x for _, x in find_similar_modes(stable, mode)]
 
     def find_pole(self, order, f):
         """The mode of a model order with the frequency closest to `f`"""

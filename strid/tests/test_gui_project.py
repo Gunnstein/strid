@@ -1462,6 +1462,26 @@ class TestScriptNames(unittest.TestCase):
 
 
 class TestSuggest(unittest.TestCase):
+    def test_variation(self):
+        """The same mode in the other model orders, among the stable poles"""
+        y, fs, f_true = simulate(120.)
+        project = Project()
+        project.add_recording("frame", y, fs)
+        project.add_identification("ssi", "frame", orders=range(4, 31, 2))
+        item = project.identifications["ssi"]
+        project.run("ssi")
+        mode = project.pick("ssi", 20, float(f_true[0])).mode
+        with np.errstate(divide="ignore", invalid="ignore"):
+            stable = strid.find_stable_modes(
+                strid.filter_modes(item.result.modes))
+        expected = strid.find_similar_modes(stable, mode)
+        self.assertGreater(len(expected), 5)
+        self.assertEqual(item.find_variation(mode),
+                         [x for _, x in expected])
+        # Stricter criteria leave fewer poles
+        project.set_tolerances("ssi", xi=1e-4)
+        self.assertLess(len(item.find_variation(mode)), len(expected))
+
     def test_suggest_modes(self):
         y, fs, f_true = simulate(300.)
         project = Project()
@@ -2207,7 +2227,7 @@ class TestReport(unittest.TestCase):
                 text = fp.read()
         for part in ("<h1>Frame &amp; more</h1>", "frame &lt;1&gt;",
                      "Decimate by 2", "The identification is not run",
-                     "<h2>Comparison</h2>", "ssi and other", "MPC [%]",
+                     "<h2>Comparison</h2>", "ssi and other", "ξ range [%]",
                      "strid " + strid.__version__):
             self.assertIn(part, text)
         # Time series, singular values, stabilization, shapes and MAC

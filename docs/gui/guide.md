@@ -229,7 +229,12 @@ are a help, not an answer: look at them in the diagram.
 
 The table **Picked modes** shows the name, natural frequency f, damping
 ratio ξ, modal phase collinearity MPC, mean phase MP and mean phase
-deviation MPD of each picked mode. A real mode shape has MPC 100 % and MPD
+deviation MPD of each picked mode. **ξ range** is the lowest and highest
+damping ratio of the same mode among the stable poles of all model orders;
+hold the mouse over it to see how many orders have the mode, and the range
+of the frequency. A wide range shows that the damping is uncertain. A narrow
+one does not prove the opposite, since all orders use the same data: compare
+several recordings, see [Many recordings](#7-many-recordings-the-same-modes-over-time). A real mode shape has MPC 100 % and MPD
 0°. Double click on a name to change it. The buttons above the table remove
 the selected modes and save the table as CSV or Excel.
 

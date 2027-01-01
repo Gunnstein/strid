@@ -217,6 +217,10 @@ class TestThinPath(WindowTestCase):
                                item.picked[0].f, 3)
         self.assertAlmostEqual(float(panel.table.item(0, 2).text()),
                                100*item.picked[0].xi, 2)
+        low, high = map(float, panel.table.item(0, 3).text().split("\u2013"))
+        self.assertLessEqual(low, high)
+        self.assertLess(high - low, 1.)
+        self.assertIn("model orders", panel.table.item(0, 3).toolTip())
         self.assertIsNotNone(window.tree.find_item("mode", "ssi", "Mode 3"))
         # A click beside the poles does nothing, one on a picked pole
         # removes it

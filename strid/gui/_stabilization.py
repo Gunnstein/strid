@@ -14,14 +14,17 @@ from ._files import save_file
 from ._forms import FormDialog, NumberBox, make_hint
 from ._panels import (
     FigurePanel, Table, make_button, set_items)
-from ._tables import TABLE_FILTERS, write_table
+from ._tables import TABLE_FILTERS, format_range, write_table
 
-_HEADERS = ("Name", "f [Hz]", "ξ [%]", "MPC [%]", "MP [°]", "MPD [°]",
-            "Order")
+_HEADERS = ("Name", "f [Hz]", "ξ [%]", "ξ range [%]", "MPC [%]", "MP [°]",
+            "MPD [°]", "Order")
 _TIPS = (
     "Name of the mode, double click to change it.",
     "Natural frequency",
     "Damping ratio",
+    "The lowest and highest damping ratio of the stable poles of the same "
+    "mode in the other model orders. They are from the same data, so the "
+    "uncertainty of the damping can be larger.",
     "Modal phase collinearity. 100 % for a real mode shape, where all "
     "sensors move in phase or in opposite phase.",
     "Mean phase: the angle of the line through the mode shape in the "
@@ -38,7 +41,9 @@ def find_mode_rows(identification):
     -------
     list[tuple]
         Name, frequency [Hz], damping ratio [%], MPC [%], mean phase [deg],
-        mean phase deviation [deg] and model order of each mode
+        mean phase deviation [deg] and model order of each mode, the number
+        of model orders with a stable pole of the same mode, and the lowest
+        and highest frequency [Hz] and damping ratio [%] of these poles
     """
     rows = []
     for picked in identification.picked:
@@ -47,6 +52,10 @@ def find_mode_rows(identification):
             rows.append((picked.name, mode.f, mode.xi*100, mode.mpc*100,
                          np.degrees(mode.mp), np.degrees(mode.mpd),
                          picked.order))
+        poles = identification.find_variation(mode)
+        f, xi = [x.f for x in poles], [x.xi*100 for x in poles]
+        rows[-1] += (len(poles),) + (
+            (min(f), max(f), min(xi), max(xi)) if poles else (None,)*4)
     return rows
 
 
@@ -96,9 +105,10 @@ class ModeTable(Table):
         rows = [] if identification is None else find_mode_rows(
             identification)
         self.setRowCount(len(rows))
-        for i, (name, f, xi, mpc, mp, mpd, order) in enumerate(rows):
+        for i, (name, f, xi, mpc, mp, mpd, order, count, *limits
+                ) in enumerate(rows):
             texts = (name, "{0:.4f}".format(f), "{0:.3f}".format(xi),
-                     "{0:.1f}".format(mpc), "{0:z.1f}".format(mp),
+                     format_range(*limits[2:]), "{0:.1f}".format(mpc), "{0:z.1f}".format(mp),
                      "{0:.1f}".format(mpd), str(order))
             for column, text in enumerate(texts):
                 item = QTableWidgetItem(text)
@@ -107,6 +117,11 @@ class ModeTable(Table):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight
                                           | Qt.AlignmentFlag.AlignVCenter)
                 self.setItem(i, column, item)
+            self.item(i, 3).setToolTip(
+                "{0} of {1} model orders have a stable pole of this mode"
+                .format(count, len(identification.find_poles()[0])) + (
+                    ", at {0:.4f}\u2013{1:.4f} Hz".format(*limits[:2])
+                    if count else ""))
             if name in selected:
                 self.selectRow(i)
         self.resizeColumnsToContents()
@@ -139,7 +154,9 @@ class ModeTable(Table):
     def save(self, path):
         """Save the table as a CSV or Excel file"""
         write_table(path, ["name", "f [Hz]", "xi [%]", "MPC [%]", "MP [deg]",
-                           "MPD [deg]", "order"],
+                           "MPD [deg]", "order", "orders with the mode",
+                           "lowest f [Hz]", "highest f [Hz]",
+                           "lowest xi [%]", "highest xi [%]"],
                   find_mode_rows(self._identification))
 
 

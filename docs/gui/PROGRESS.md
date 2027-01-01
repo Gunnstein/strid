@@ -235,6 +235,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   before the first model order, which takes most of the time for a long
   recording.
 
+- The table of picked modes and the report show the range of the damping ratio
+  of the same mode in the other model orders.
+
 ## Next
 
 What is found by using the program.

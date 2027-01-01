@@ -5,8 +5,8 @@ from matplotlib.backend_bases import PickEvent
 from .utils import modal_assurance_criterion
 
 __all__ = ["StabilizationDiagram", "filter_modes", "find_cluster_mode",
-           "find_mode_clusters", "find_stability_levels",
-           "find_stable_modes"]
+           "find_mode_clusters", "find_similar_modes",
+           "find_stability_levels", "find_stable_modes"]
 
 # Default tolerances of the stability criteria, see `find_stability_levels`
 TOLERANCES = {"f": .01, "xi": .05, "mac": .02}
@@ -252,6 +252,44 @@ def find_cluster_mode(cluster):
     mean_mac = (np.abs(v @ v.conj().T)**2).mean(axis=1)
     best = np.flatnonzero(mean_mac >= mean_mac.max() - 1e-12)[-1]
     return cluster[best]
+
+
+def find_similar_modes(modes, mode, tol_f=.01, min_mac=.9):
+    """Find the same mode in the other model orders
+
+    Use it with the stable poles to see how much the frequency and the
+    damping ratio of a mode vary between the model orders. The poles are
+    from the same data, so the uncertainty of the values can be larger.
+
+    Arguments
+    ---------
+    modes : dict
+        Dictionary where the key (int) is the model order and the value is
+        a list of strid.Mode instances, e.g. from `find_stable_modes`.
+    mode : strid.Mode
+        The mode to look for
+    tol_f : float, optional
+        Largest relative difference from the frequency of `mode`.
+    min_mac : float, optional
+        Smallest MAC with the mode shape of `mode`.
+
+    Returns
+    -------
+    list
+        Tuples with the model order (int) and the strid.Mode instance with
+        the highest MAC in that order, sorted by model order. Model orders
+        without the mode are left out.
+    """
+    found = []
+    for order in sorted(modes):
+        candidates = [
+            (modal_assurance_criterion(x.v, mode.v), i)
+            for i, x in enumerate(modes[order])
+            if abs(x.f - mode.f) <= tol_f*mode.f and len(x.v) == len(mode.v)]
+        mac, i = max(candidates, default=(0., None))
+        if i is not None and mac >= min_mac:
+            found.append((order, modes[order][i]))
+    return found
 
 
 class ModePicker(object):

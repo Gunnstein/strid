@@ -43,6 +43,8 @@
 - `strid.find_mode_clusters` and `strid.find_cluster_mode`: the stable
   poles of many model orders grouped by frequency and mode shape, to
   suggest the physical modes.
+- `strid.find_similar_modes`: the same mode in the other model orders, to see
+  how much its frequency and damping ratio vary.
 - `strid.find_free_decay`: frequency and damping ratio of a mode from the
   envelope of a free decay.
 - `strid.merge_modes`: one mode shape from several recordings, where some of

@@ -11,6 +11,11 @@ _MAX_ROWS = 1048576  # Of a sheet in Excel
 _MAX_CELLS = 2000000  # More takes minutes to write
 
 
+def format_range(low, high):
+    """Text with the lowest and highest value, empty without values"""
+    return "" if low is None else "{0:.2f}\u2013{1:.2f}".format(low, high)
+
+
 def write_table(path, headers, rows):
     """Write a table to a file
 
