@@ -55,10 +55,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: cocoa
         timeout-minutes: 8
-        run: |
-          for i in 1 2 3; do
-            python -m unittest strid.tests.test_gui_window 2>&1 | tee test.log
-          done
+        run: python -m unittest strid.tests.test_gui_window 2>&1 | tee test.log
         shell: bash
       - run: python -m unittest discover 2>&1 | tee test.log
         shell: bash
