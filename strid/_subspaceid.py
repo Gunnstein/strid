@@ -16,6 +16,10 @@ __all__ = ["CombinedDeterministicStochasticSID",
            "AbstractReferenceBasedStochasticSID"]
 
 
+# Numbers in the part of a block hankel matrix which is in the memory
+MAX_SIZE = 25_000_000
+
+
 def create_block_hankel_matrix(data, block_rows, ncols=None, ix_ref=None):
     """Block hankel matrix from data array
 
@@ -53,6 +57,78 @@ def create_block_hankel_matrix(data, block_rows, ncols=None, ix_ref=None):
         else:
             H[r*i+(m-i)*l:r*i+(m+1-i)*l, :] = y[:, m:m+j]
     return 1./np.sqrt(j)*H
+
+
+def find_block_hankel_parts(data, block_rows, ix_ref=None, min_columns=1,
+                            num_rows=None):
+    """Block hankel matrix from data array, some columns at a time
+
+    The matrix is many times larger than the data, and may be larger than
+    the memory of the computer.
+
+    Arguments
+    ---------
+    data, block_rows, ix_ref
+        See `create_block_hankel_matrix`
+    min_columns : int, optional
+        Least number of columns in the parts, except for the last one.
+    num_rows : int, optional
+        Number of rows which decides the number of columns in the parts, by
+        default those of the block hankel matrix.
+
+    Yields
+    ------
+    2darray
+        The next columns of the block hankel matrix
+    """
+    l, s = data.shape
+    i = block_rows
+    j = s - 2*i + 1
+    num_rows = num_rows or (len(ix_ref or range(l)) + l)*i
+    size = max(MAX_SIZE//num_rows, min_columns)
+    if j <= size:
+        yield create_block_hankel_matrix(data, i, ix_ref=ix_ref)
+        return
+    for start in range(0, j, size):
+        ncols = min(size, j - start)
+        H = create_block_hankel_matrix(
+            data[:, start:start+ncols+2*i-1], i, ix_ref=ix_ref)
+        H *= np.sqrt(ncols/j)
+        yield H
+
+
+def find_lower_triangular(parts):
+    """Lower triangular matrix of the LQ decomposition of a matrix
+
+    The orthogonal matrix is as large as the data and is not needed.
+
+    Arguments
+    ---------
+    parts : iterable
+        The next columns of the matrix (2darray), where each part has at
+        least as many columns as rows, except for the last one.
+
+    Returns
+    -------
+    2darray
+        Lower triangular matrix L, the sign of each column is arbitrary.
+    """
+    R = None
+    for part in parts:
+        if R is None:
+            R = scipy.linalg.qr(part.T, mode='r')[0]
+            # The copy lets go of the rows of zeros
+            R = np.array(R[:min(R.shape)], order='F')
+        else:
+            # Update the triangular matrix with more rows of data
+            R, *_, info = scipy.linalg.lapack.dtpqrt(
+                0, min(64, len(R)), R,
+                np.array(np.asarray_chkfinite(part).T, order='F'),
+                overwrite_a=True, overwrite_b=True)
+            if info != 0:
+                raise np.linalg.LinAlgError(
+                    "The LQ decomposition failed, info={0}".format(info))
+    return R.T
 
 
 class AbstractReferenceBasedStochasticSID(abc.ABC):
@@ -261,10 +337,9 @@ class CovarianceDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
         2darray
             Block toeplitz matrix from output correlations
         """
-        Y = self._Y(i)
-        Yp = Y[:self.r*i]
-        Yf = Y[self.r*i:]
-        return Yf @ Yp.T
+        ri = self.r*i
+        return sum(Y[ri:] @ Y[:ri].T for Y in find_block_hankel_parts(
+            self.y, i, self.ix_references))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_block_toeplitz(self, i):
@@ -403,12 +478,8 @@ class DataDrivenStochasticSID(AbstractReferenceBasedStochasticSID):
             Lower triangular matrix from LQ decomposition of
             data block hankel matrix.
         """
-        # The orthogonal matrix is as large as the data, takes most of the
-        # time and is not needed. The copy lets go of the rows of zeros.
-        R = scipy.linalg.qr(self._Y(i).T, mode='r')[0]
-        K = min(R.shape)
-        L = np.array(R[:K], order='F').T
-        return L
+        return find_lower_triangular(find_block_hankel_parts(
+            self.y, i, self.ix_references, min_columns=2*(self.r+self.l)*i))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_weighted_projection(self, i):
@@ -625,11 +696,12 @@ class CombinedDeterministicStochasticSID(AbstractReferenceBasedStochasticSID):
             Lower triangular matrix from LQ decomposition of
             data block hankel matrix.
         """
-        W = np.vstack((self._U(i), self._Y(i)))
-        R = scipy.linalg.qr(W.T, mode='r')[0]
-        K = min(R.shape)
-        L = R[:K, :].T
-        return L
+        num_rows = (2*self.m + self.r + self.l)*i
+        size = dict(num_rows=num_rows, min_columns=2*num_rows)
+        return find_lower_triangular(map(np.vstack, zip(
+            find_block_hankel_parts(self.u, i, **size),
+            find_block_hankel_parts(self.y, i, self.ix_references, **size),
+            strict=True)))
 
     @functools.lru_cache(maxsize=20, typed=False)
     def _svd_weighted_projection(self, i):

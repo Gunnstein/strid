@@ -64,6 +64,9 @@
   same result apart from the last digits.
 - `DataDrivenStochasticSID` is faster and uses less memory, with the same
   result: a large matrix which was not used is no longer computed.
+- The subspace methods use a small part of the memory for long recordings,
+  with the same result: the block Hankel matrix is used some columns at a
+  time. It was 17 GB with 30 channels, 360000 samples and 100 block rows.
 - The modal phase collinearity of a mode shape with one component is 1, it
   was `nan` with a warning.
 - `strid.spatial` is much faster for large models: `SpatialModel.U` takes

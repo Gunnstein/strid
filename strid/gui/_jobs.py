@@ -11,6 +11,7 @@ from PySide6.QtCore import QElapsedTimer, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QProgressBar, QToolButton, QWidget)
 from ._identify import Cancelled
+from ._program_log import describe_error
 
 logger = logging.getLogger("strid.gui")
 
@@ -75,9 +76,7 @@ class Job(QThread):
         except Cancelled:
             self._outcome = "cancelled"
         except Exception as error:
-            self.error = str(error)
-            if not isinstance(error, (ValueError, KeyError)):
-                self.error = "{0}: {1}".format(type(error).__name__, error)
+            self.error = describe_error(error)
             self.details = traceback.format_exc()
             self._outcome = "failed"
 

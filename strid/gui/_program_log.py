@@ -14,6 +14,17 @@ logger = logging.getLogger("strid.gui")
 FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
 
+def describe_error(error):
+    """Text for the user about an error"""
+    if isinstance(error, MemoryError):
+        return ("The computer does not have enough memory for this. Close "
+                "other programs, or use less data: cut or decimate the "
+                "recording, or switch off channels.")
+    if isinstance(error, (ValueError, KeyError)):
+        return str(error)
+    return "{0}: {1}".format(type(error).__name__, error)
+
+
 def describe_versions():
     """The versions of strid, Python and the packages which are used"""
     import matplotlib

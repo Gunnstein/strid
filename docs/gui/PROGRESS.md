@@ -227,6 +227,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   first for Python 3.11, and matplotlib 3.6.2 for the user interface. The
   full check runs with them.
 
+- The subspace methods use the block Hankel matrix in parts, 1 GB instead of
+  many times more for a long recording, and there is a clear message when
+  the computer has too little memory.
+
 ## Next
 
 What is found by using the program.

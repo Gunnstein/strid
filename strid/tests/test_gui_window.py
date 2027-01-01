@@ -708,6 +708,22 @@ class TestFiles(WindowTestCase):
         self.run_command("gui.cancel(); gui.wait()")
         self.assertEqual(list(self.project.identifications), ["long"])
 
+    def test_too_little_memory(self):
+        window = self.window
+        window.run_command("raise MemoryError()")
+        self.process()
+        self.assertIn("not have enough memory", window.notice.text())
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        self.run_command("project.add_identification('ssi', 'a')")
+        with mock.patch("strid.gui._identify.make_estimator",
+                        side_effect=MemoryError):
+            window.run_command("gui.run(); gui.wait()")
+            self.process()
+        self.assertIn("decimate", window.notice.text())
+        for job in window.jobs._rows.copy():
+            window.jobs._remove(job)
+
     def test_many_jobs(self):
         """A few at the same time, and one summary of those which fail"""
         from strid.gui._jobs import MAX_RUNNING

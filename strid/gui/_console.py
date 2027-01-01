@@ -11,6 +11,7 @@ from qtconsole.inprocess import QtInProcessKernelManager
 from qtconsole.rich_jupyter_widget import RichJupyterWidget
 import re
 from ._colors import is_dark
+from ._program_log import describe_error
 
 logger = logging.getLogger(__name__)
 _BANNER = """\
@@ -98,9 +99,7 @@ class Console(RichJupyterWidget):
         if error is not None:
             logger.error("The command failed, %s: %s", type(error).__name__,
                          error)
-            text = str(error)
-            if not isinstance(error, (ValueError, KeyError)):
-                text = "{0}: {1}".format(type(error).__name__, text)
+            text = describe_error(error)
             QTimer.singleShot(0, lambda: self.command_failed.emit(text))
         # Wait for the command to finish, such that its output comes first
         QTimer.singleShot(0, self.command_finished.emit)

@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 import unittest
+from unittest import mock
 import numpy as np
 import scipy.linalg
 
 from .._subspaceid import *
-from .._subspaceid import create_block_hankel_matrix
+from .._subspaceid import (
+    create_block_hankel_matrix, find_block_hankel_parts)
 
 
 class TestMisc(unittest.TestCase):
@@ -23,6 +25,63 @@ class TestMisc(unittest.TestCase):
             [ 4.,  5.,  6.,  7.,  8.],
             [12., 13., 14., 15., 16.]])
         np.testing.assert_almost_equal(H, H_true)
+
+
+class TestLongData(unittest.TestCase):
+    """The block hankel matrix is used in parts when it is large"""
+    def setUp(self):
+        rng = np.random.default_rng(1)
+        self.y = rng.normal(size=(4, 2000)).cumsum(axis=1)*.1
+        self.y += rng.normal(size=self.y.shape)
+        self.u = rng.normal(size=(2, 2000))
+        patch = mock.patch("strid._subspaceid.MAX_SIZE", 5000)
+        self.addCleanup(patch.stop)
+        self.start = patch.start
+
+    def test_parts(self):
+        H = create_block_hankel_matrix(self.y, 5, ix_ref=[0, 2])
+        self.start()
+        parts = [*find_block_hankel_parts(self.y, 5, [0, 2])]
+        self.assertEqual([x.shape for x in parts],
+                         11*[(30, 166)] + [(30, 165)])
+        np.testing.assert_allclose(np.hstack(parts), H, rtol=1e-13)
+        parts = find_block_hankel_parts(self.y, 5, min_columns=1500)
+        self.assertEqual([x.shape[1] for x in parts], [1500, 491])
+
+    def test_same_results(self):
+        def find():
+            return [
+                CovarianceDrivenStochasticSID(
+                    self.y, 1., [0, 2]).perform(8, 6),
+                DataDrivenStochasticSID(self.y, 1., [0, 2]).perform(8, 6),
+                DataDrivenStochasticSID(self.y, 1.).perform(8, 6),
+                CombinedDeterministicStochasticSID(
+                    self.u, self.y, 1., [1]).perform(
+                        5, 6, estimate_B_and_D=True,
+                        estimate_covariances=True)]
+
+        def describe(result):
+            A, C = result[0], result[1 if len(result) == 4 else 2]
+            out = [np.sort_complex(np.linalg.eigvals(A))]
+            # Independent of the signs of the states
+            out.append(C @ A @ A @ result[2 if len(result) == 4 else 1])
+            return out + [result[3]]
+        whole = find()
+        self.start()
+        for a, b in zip(whole, find()):
+            self.assertEqual(len(a), len(b))
+            for x, y in zip(describe(a), describe(b)):
+                np.testing.assert_allclose(x, y, rtol=1e-7, atol=1e-9)
+
+    def test_wrong_data(self):
+        self.start()
+        self.y[1, 1900] = np.nan
+        with self.assertRaises(ValueError):
+            DataDrivenStochasticSID(self.y, 1.).perform(4, 6)
+        y = np.ones((1, 1000))
+        with self.assertRaises(ValueError):
+            CombinedDeterministicStochasticSID(
+                self.u, y, 1.).perform(4, 6)
 
 
 class TestStochasticSID:
