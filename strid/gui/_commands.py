@@ -65,11 +65,14 @@ class Commands(object):
         """
         start = time.perf_counter()
         loop = QEventLoop()
+        # It repeats since macOS can miss a call when a job finishes
+        timer = QTimer(interval=20)
+        timer.timeout.connect(loop.quit)
+        timer.start()
         while self.window.jobs.running:
             if timeout is not None and (
                     time.perf_counter() - start > timeout):
                 return False
-            QTimer.singleShot(20, loop.quit)
             loop.exec()
         return True
 
