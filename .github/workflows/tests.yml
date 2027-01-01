@@ -51,6 +51,14 @@ jobs:
       - run: python -m pip install ".[gui]"
       - run: python -m unittest discover 2>&1 | tee test.log
         shell: bash
+      - name: The windows of macOS itself
+        if: runner.os == 'macOS'
+        env:
+          QT_QPA_PLATFORM: cocoa
+        run: |
+          python -m unittest -v strid.tests.test_gui_window 2>&1 | tee test.log
+          echo "::notice title=macOS::$(grep -E '^Ran|^OK' test.log | tr '\n' ' ')"
+        shell: bash
       - name: Show the end of the output as an annotation
         if: failure()
         shell: bash
