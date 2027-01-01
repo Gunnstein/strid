@@ -2238,6 +2238,30 @@ class TestFileFormat(unittest.TestCase):
         np.testing.assert_allclose(
             again.recordings["a"].data, self.y)
 
+    def test_sampling_rate_of_each_group(self):
+        y = self.y
+
+        def find_variables(path):
+            return {"a.y": y, "a.fs": 50., "b.y": y[:, :40], "b.fs": 2.,
+                    "c.y": y[:, :30]}
+        strid.gui.add_file_format("frame", [".frame"], find_variables)
+        self.assertEqual(strid.gui.read_file(self.path).fs, 50.)
+        self.assertEqual(
+            strid.gui.read_file(self.path, variable="b.y").fs, 2.)
+        # Not known which of the two it is
+        with self.assertRaisesRegex(strid.gui.ReadError, "sampling rate"):
+            strid.gui.read_file(self.path, variable="c.y")
+
+        def find_variables(path):
+            return {"a.y": y, "settings.fs": 50., "fs": 10., "b.y": y}
+        strid.gui.add_file_format("frame", [".frame"], find_variables)
+        self.assertEqual(strid.gui.read_file(self.path).fs, 10.)
+
+        def find_variables(path):
+            return {"a.y": y, "settings.fs": 50., "more.fs": 50.}
+        strid.gui.add_file_format("frame", [".frame"], find_variables)
+        self.assertEqual(strid.gui.read_file(self.path).fs, 50.)
+
     def test_error_of_the_reader(self):
         def fail(path):
             raise strid.gui.ReadError("This file is from another logger")

@@ -269,6 +269,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   a package of its own with npTDMS and h5py, so that `strid[gui]` has no
   new dependencies. It has its own tests, which CI runs in a job of its
   own with Python 3.13 (h5py has no wheels for Python 3.15 yet). It is not on PyPI, and is installed from the repository.
+- A file with groups which have different sampling rates: the rate of
+  the group of the chosen array is used ("a.fs" for "a.y"), also for
+  MATLAB structures. Before, the first value named fs in the file was used,
+  which gave a wrong rate without a warning for the second group of an HDF5
+  file. A rate of another group is used only if all the rates are equal.
+  A TDMS channel with date and time is read as the time.
 
 ## Next
 

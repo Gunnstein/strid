@@ -33,6 +33,8 @@ def add_file_format(name, suffixes, find_variables):
     and MATLAB files: all arrays with one channel each and the same
     length, or the largest array with all the channels. An array named
     "t" or "time" is the time, and a value named "fs" the sampling rate.
+    With groups which have different rates, name the values by the group:
+    "a.fs" is the sampling rate of "a.acc1".
     A name such as "acc [m/s2]" gives the unit of the channel.
 
     Arguments
@@ -591,11 +593,24 @@ def _choose_variables(variables, chosen):
     return names or [largest]
 
 
-def _find_scalar(variables, names):
+def _find_scalar(variables, names, chosen=""):
+    """A value of the file by its name, e.g. the sampling rate
+
+    With values of the name in several groups, such as "a.fs" and "b.fs",
+    the one of the group of the chosen array is used ("a.fs" for "a.y").
+    A value of another group is only used if there is no doubt: if all the
+    values of the name are equal.
+    """
     for name in names:
+        found = {}
         for key, value in variables.items():
             if _last_part(key) == name and np.size(value) == 1:
-                return float(np.real(np.ravel(value)[0]))
+                found[key[:-len(name)]] = float(np.real(np.ravel(value)[0]))
+        above = [group for group in found if chosen.startswith(group)]
+        if above:
+            return found[max(above, key=len)]
+        if len(set(found.values())) == 1:
+            return found.popitem()[1]
     return None
 
 
@@ -830,9 +845,10 @@ def read_file(path, **options):
                                         for i in range(len(x))]
                     kinds += ["input" if name == "u" else "output"]*len(x)
             if fs is None:
-                fs = _find_scalar(variables, ("fs", "Fs", "sampling_rate"))
+                fs = _find_scalar(
+                    variables, ("fs", "Fs", "sampling_rate"), chosen[0])
                 if fs is None:
-                    dt = _find_scalar(variables, ("dt", "Ts"))
+                    dt = _find_scalar(variables, ("dt", "Ts"), chosen[0])
                     fs = None if not dt else 1/dt
             if fs is None and options["time_column"] is None:
                 for name, value in variables.items():

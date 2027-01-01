@@ -49,7 +49,7 @@ class TestTDMS(FilesTestCase):
         variables = strid_files.find_tdms_variables(self.write())
         self.assertEqual(sorted(variables), [
             "Deck.acc_1 [m/s2]", "Deck.acc_2 [m/s2]", "Deck.acc_3 [m/s2]",
-            "Other.short", "fs"])
+            "Deck.fs", "Other.short"])
 
     def test_one_channel(self):
         data = read_file(self.write(), variable="Deck.acc_2 [m/s2]")
@@ -61,6 +61,37 @@ class TestTDMS(FilesTestCase):
         with self.assertRaisesRegex(ReadError, "sampling rate"):
             read_file(path)
         self.assertEqual(read_file(path, fs=20.).fs, 20.)
+
+    def test_groups_with_different_rates(self):
+        path = self.find_path("groups.tdms")
+        with TdmsWriter(path) as writer:
+            writer.write_segment([
+                ChannelObject("fast", "a", self.y[0],
+                              properties={"wf_increment": .01}),
+                ChannelObject("fast", "b", self.y[1],
+                              properties={"wf_increment": .01}),
+                ChannelObject("slow", "temperature", self.y[2, :40],
+                              properties={"wf_increment": 2.})])
+        data = read_file(path)
+        np.testing.assert_allclose(data.data, self.y[:2])
+        np.testing.assert_allclose(data.fs, 100.)
+        data = read_file(path, variable="slow.temperature")
+        np.testing.assert_allclose(data.data, self.y[2:, :40])
+        np.testing.assert_allclose(data.fs, .5)
+
+    def test_channel_with_date_and_time(self):
+        path = self.find_path("stamps.tdms")
+        start = np.datetime64("2026-05-01T12:00:00")
+        with TdmsWriter(path) as writer:
+            writer.write_segment([
+                ChannelObject("g", "Time", start + (
+                    np.arange(400)*40).astype("timedelta64[ms]")),
+                ChannelObject("g", "a", self.y[0]),
+                ChannelObject("g", "b", self.y[1])])
+        data = read_file(path)
+        np.testing.assert_allclose(data.data, self.y[:2])
+        np.testing.assert_allclose(data.fs, 25.)
+        self.assertEqual(data.names, ["a", "b"])
 
     def test_not_a_tdms_file(self):
         path = self.find_path("wrong.tdms")
@@ -109,6 +140,18 @@ class TestHDF5(FilesTestCase):
                 fp.create_dataset("y", data=self.y)
                 fp.create_dataset("settings/" + name, data=value)
             np.testing.assert_allclose(read_file(path).fs, self.fs)
+
+    def test_recordings_with_different_rates(self):
+        path = self.find_path("two.h5")
+        with h5py.File(path, "w") as fp:
+            fp.create_dataset("a/acc", data=self.y.T)
+            fp.create_dataset("b/acc", data=self.y[:, :100].T)
+            fp["a"].attrs["dt"] = .02
+            fp["b/acc"].attrs["fs"] = 2.
+        np.testing.assert_allclose(read_file(path).fs, 50.)
+        data = read_file(path, variable="b.acc")
+        np.testing.assert_allclose(data.data, self.y[:, :100])
+        np.testing.assert_allclose(data.fs, 2.)
 
     def test_no_rate(self):
         path = self.find_path("a.h5")

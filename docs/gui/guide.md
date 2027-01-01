@@ -652,7 +652,8 @@ def setup(window):
 ```
 
 The arrays are chosen in the import dialog as the variables of a MATLAB
-file. A value named `fs` is the sampling rate, an array named `t` or
+file. A value named `fs` is the sampling rate (`deck.fs` for the arrays
+of a group, such as `deck.north`), an array named `t` or
 `time` is the time, and the unit is read from a name such as
 `north [m/s2]`. The extension
 [strid-files](https://github.com/gunnstein/strid/tree/master/extensions/files) reads TDMS and HDF5 files

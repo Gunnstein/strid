@@ -25,12 +25,18 @@ found in the file.
 
 | File | Channels | Sampling rate | Unit |
 | --- | --- | --- | --- |
-| TDMS | Each channel with numbers, named `group.channel` | The property `wf_increment`, if the channels have the same one | The property `unit_string` |
+| TDMS | Each channel with numbers, named `group.channel` | The property `wf_increment`, if the channels of the group have the same one | The property `unit_string` |
 | HDF5 | One dataset with all the channels, or one dataset for each channel, named `group.dataset` | An attribute or a single value named `fs`, `sampling_rate`, `sample_rate` or `dt` | The attribute `unit` or `units` of a dataset with one channel |
 
 With one dataset or TDMS channel for each channel of the measurement, all
 those of the same length are read, and one named `t` or `time` is the time.
-Text, and datasets with more than two axes, are left out.
+Text, and datasets with more than two axes, are left out. A TDMS channel
+with date and time is read as seconds, and can be the time.
+
+A file can have groups with different sampling rates. The rate of the
+group of the chosen variable is then used: the property of its channels in
+a TDMS file, and an attribute or value of the group, or an attribute of a
+dataset in it, in an HDF5 file.
 
 The whole file is read into memory.
 

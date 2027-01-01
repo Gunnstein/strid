@@ -50,11 +50,18 @@ def _add_unit(name, unit):
     return "{0} [{1}]".format(name, unit) if unit else name
 
 
+def _add_rates(out, rates):
+    """The sampling rate of each group as a value, such as deck.fs"""
+    for group, rate in rates.items():
+        out["{0}.fs".format(group) if group else "fs"] = np.array(rate)
+
+
 def find_tdms_variables(path):
     """The channels of a TDMS file, by the names "group.channel [unit]"
 
-    The value "fs" is the sampling rate, if the channels which have a time
-    step (the property wf_increment) have the same one.
+    The value "group.fs" is the sampling rate of a group, if its channels
+    which have a time step (the property wf_increment) have the same one.
+    A channel with date and time is read as seconds from its first value.
 
     Arguments
     ---------
@@ -70,21 +77,26 @@ def find_tdms_variables(path):
     except ImportError as error:
         raise ReadError("TDMS files need the package npTDMS: "
                         "pip install npTDMS") from error
-    out, rates = {}, set()
+    out, rates = {}, {}
     with TdmsFile.open(path) as file:
         for group in file.groups():
+            found = set()
             for channel in group.channels():
-                if len(channel) < 2 or np.dtype(channel.dtype).kind not in (
-                        "fiu"):
+                kind = np.dtype(channel.dtype).kind
+                if len(channel) < 2 or kind not in "fiuM":
                     continue
                 name = _add_unit(
                     "{0}.{1}".format(_clean(group.name), _clean(channel.name)),
                     _find_text(channel.properties, _UNITS))
-                out[name] = np.asarray(channel[:], dtype=float)
-                rates.add(_find_rate(channel.properties))
-    rates.discard(None)
-    if len(rates) == 1:
-        out["fs"] = np.array(rates.pop())
+                values = channel[:]
+                if kind == "M":  # Date and time, as seconds from the start
+                    values = (values - values[0])/np.timedelta64(1, "s")
+                out[name] = np.asarray(values, dtype=float)
+                found.add(_find_rate(channel.properties))
+            found.discard(None)
+            if len(found) == 1:
+                rates[_clean(group.name)] = found.pop()
+    _add_rates(out, rates)
     return out
 
 
@@ -92,9 +104,10 @@ def find_hdf5_variables(path):
     """The arrays with numbers of an HDF5 file, by the names "group.name"
 
     An array with one axis gets its unit in the name, if it has an
-    attribute named "unit" or "units". The value "fs" is the sampling rate,
-    if the file, a group or an array has an attribute named e.g. "fs",
-    "sampling_rate" or "dt", or if there is a single value with such a name.
+    attribute named "unit" or "units". The value "group.fs" is the sampling
+    rate of a group, if the group or an array in it has an attribute named
+    e.g. "fs", "sampling_rate" or "dt", or if it has a single value with
+    such a name. The value "fs" is the same for the file.
 
     Arguments
     ---------
@@ -110,33 +123,34 @@ def find_hdf5_variables(path):
     except ImportError as error:
         raise ReadError("HDF5 files need the package h5py: "
                         "pip install h5py") from error
-    out, rates = {}, []
+    out, rates = {}, {}
 
     def visit(name, item):
+        parts = [_clean(part) for part in name.split("/")]
+        is_dataset = isinstance(item, h5py.Dataset)
+        # The attributes of an array are for the arrays beside it as well
+        group = ".".join(parts[:-1] if is_dataset else parts)
         rate = _find_rate(item.attrs)
         if rate is not None:
-            rates.append(rate)
-        if not isinstance(item, h5py.Dataset) or item.dtype.kind not in (
-                "fiu") or item.ndim > 2:
+            rates.setdefault(group, rate)
+        if not is_dataset or item.dtype.kind not in "fiu" or item.ndim > 2:
             return
-        key = ".".join(_clean(part) for part in name.split("/"))
-        values = np.array(item)
+        key, values = ".".join(parts), np.array(item)
         if item.size == 1:
             # A value with the sampling rate or the time step
-            last = name.split("/")[-1]
-            rate = _find_rate({last: values})
+            rate = _find_rate({name.split("/")[-1]: values})
             if rate is not None:
-                rates.insert(0, rate)
+                rates[group] = rate
         elif item.ndim == 1:
             out[_add_unit(key, _find_text(item.attrs, _UNITS))] = values
         else:
             out[key] = values
     with h5py.File(path, "r") as file:
         rate = _find_rate(file.attrs)
+        if rate is not None:
+            rates[""] = rate
         file.visititems(visit)
-    rate = rate if rate is not None else rates[0] if rates else None
-    if rate is not None:
-        out["fs"] = np.array(rate)
+    _add_rates(out, rates)
     return out
 
 
