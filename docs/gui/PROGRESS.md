@@ -284,6 +284,8 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   filter of the search can not be made much faster with the same result.
   The pointer now shows that the program is busy, in the dialog and while
   the file is imported.
+- The tests of strid pass also when an extension is installed: one test
+  expected that there were none.
 
 ## Next
 

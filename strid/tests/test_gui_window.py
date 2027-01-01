@@ -2154,8 +2154,11 @@ class TestOutput(WindowTestCase):
             action.text() for action in window.menus["Data"].actions()])
         with self.assertRaises(ValueError):
             window.add_panel("Extra", QLabel())
-        # None are installed
-        self.assertEqual(load_extensions(window), [])
+        # The installed ones are asked for, here as if there were none
+        with mock.patch("strid.gui._extensions.entry_points",
+                        return_value=[]) as find:
+            self.assertEqual(load_extensions(window), [])
+        find.assert_called_once_with(group="strid.gui.extensions")
         dock.setParent(None)
         dock.deleteLater()
 
