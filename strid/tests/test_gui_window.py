@@ -532,6 +532,35 @@ class TestKeyboard(WindowTestCase):
         self.assertGreater(other, value)
         self.assertEqual(order, 12)
 
+    def test_shortcut_of_a_panel_moves_the_keyboard(self):
+        """Alt+S puts the keyboard in the diagram, ready for the arrows"""
+        from PySide6.QtGui import QShortcut
+        window = self.window
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        shortcuts = {x.key().toString(): x
+                     for x in window.findChildren(QShortcut)}
+        window.tree.setFocus()
+        self.process()
+        if not window.tree.hasFocus():
+            self.skipTest("The window is not active")
+        for key, panel in (("Alt+S", window.stabilization),
+                           ("Alt+D", window.data), ("Alt+M", window.modes),
+                           ("Alt+C", window.compare),
+                           ("Alt+T", window.tracking)):
+            shortcuts[key].activated.emit()
+            self.process()
+            widget = QApplication.focusWidget()
+            self.assertTrue(panel.isAncestorOf(widget), key)
+            self.assertTrue(widget.isVisible(), key)
+        shortcuts["Alt+S"].activated.emit()
+        self.process()
+        self.assertIs(QApplication.focusWidget(),
+                      window.stabilization.canvas)
+        shortcuts["Alt+P"].activated.emit()
+        self.process()
+        self.assertIs(QApplication.focusWidget(), window.tree)
+
     def test_tab_through_a_dialog(self):
         """Tab goes through the fields from the top, and then the buttons"""
         from PySide6.QtWidgets import (

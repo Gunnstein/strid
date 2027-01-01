@@ -66,16 +66,19 @@ and noise, to try
   the bottom of the window. The window can be used while it runs.
 - Everything you do in the menus is written as a command in the console,
   see [The console and scripts](#the-console-and-scripts).
-- With the keyboard: Alt and the underlined letter opens a menu, and Alt
-  with P, D, S, M, C, T, X or L moves to the panel Project, Data,
-  Stabilization, Mode shapes, Comparison, Tracking, Console or Log. F5 runs
-  the identification which is shown. In the project tree, Enter shows an
-  item, F2 gives it a new name, Delete removes it, and the menu key opens
-  its menu. In the stabilization diagram, the arrows move between the
-  poles, and Enter picks the pole or removes it. In the 3D view, the arrows turn the model and move it with
-  Shift, plus and minus zoom, Home shows everything and Space plays. In a
-  dialog, Tab goes through the
-  fields from the top, and Enter is OK.
+- The program can be used with the keyboard alone:
+  - Alt and the underlined letter opens a menu. F5 runs the identification
+    which is shown.
+  - Alt with P, D, S, M, C, T, X or L moves the keyboard to the panel
+    Project, Data, Stabilization, Mode shapes, Comparison, Tracking, Console
+    or Log.
+  - In the project tree, Enter shows an item, F2 gives it a new name, Delete
+    removes it, and the menu key opens its menu.
+  - In the stabilization diagram, the arrows move between the poles, and
+    Enter picks the pole or removes it. A ring shows the pole.
+  - In the 3D view, the arrows turn the model and move it with Shift, plus
+    and minus zoom, Home shows everything and Space plays.
+  - In a dialog, Tab goes through the fields from the top, and Enter is OK.
 - *Help > Guide* (F1) opens this guide in the browser. It is installed with
   the program, and needs no network.
 

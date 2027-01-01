@@ -299,6 +299,7 @@ class StabilizationPanel(FigurePanel):
         self.identification = None  # Name of the one which is shown
         self._cursor = None  # (order, f) of the pole of the keyboard
         self.canvas.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.focus_target = self.canvas  # Of the shortcut of the panel
         self.canvas.mpl_connect("key_press_event", self._on_key)
         self.nperseg = 2048
         self._shown = None

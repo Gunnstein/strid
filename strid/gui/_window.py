@@ -41,6 +41,21 @@ PROJECT_FILTER = "strid project (*.strid)"
 MANY_RECORDINGS = 5  # The report asks which to describe if there are more
 
 
+def move_focus(panel):
+    """Move the keyboard into a panel
+
+    To its `focus_target` if it has one, else to the first of its widgets
+    which takes the keyboard.
+    """
+    target = getattr(panel, "focus_target", None)
+    if target is None:
+        target = next((
+            x for x in panel.findChildren(QWidget)
+            if x.focusPolicy() & Qt.FocusPolicy.TabFocus and x.isEnabled()
+            and x.isVisibleTo(panel) and x.focusProxy() is None), panel)
+    target.setFocus(Qt.FocusReason.ShortcutFocusReason)
+
+
 class MainWindow(ConfigActions, QMainWindow):
     """Window which shows the variable `project` of its console
 
@@ -198,19 +213,19 @@ class MainWindow(ConfigActions, QMainWindow):
         self._add_dock("Project", self.tree, left, 250, "Alt+P",
                        self.tree.focus)
         self._add_dock("Data", self.data, right, 1100, "Alt+D",
-                       self.data.setFocus)
+                       lambda: move_focus(self.data))
         self._add_dock("Stabilization", self.stabilization, right, 1100,
-                       "Alt+S", self.stabilization.setFocus)
+                       "Alt+S", lambda: move_focus(self.stabilization))
         self._add_dock("Mode shapes", self.modes, right, 1100, "Alt+M",
-                       self.modes.setFocus)
+                       lambda: move_focus(self.modes))
         self._add_dock("Comparison", self.compare, right, 1100, "Alt+C",
-                       self.compare.setFocus)
+                       lambda: move_focus(self.compare))
         self._add_dock("Tracking", self.tracking, right, 1100, "Alt+T",
-                       self.tracking.setFocus)
+                       lambda: move_focus(self.tracking))
         self._add_dock("Console", self.console, right, 1100, "Alt+X",
                        self.console.focus)
         self._add_dock("Log", self.log_panel, right, 1100, "Alt+L",
-                       self.log_panel.setFocus)
+                       lambda: move_focus(self.log_panel))
         first, *others = (self.findChild(QDockWidget, name) for name in (
             "Data", "Stabilization", "Mode shapes", "Comparison", "Tracking",
             "Console", "Log"))
@@ -260,7 +275,7 @@ class MainWindow(ConfigActions, QMainWindow):
             raise ValueError("There is a panel named {0!r}".format(title))
         self._add_dock(title, widget,
                        Qt.DockWidgetArea.RightDockWidgetArea, 1100, shortcut,
-                       widget.setFocus)
+                       lambda: move_focus(widget))
         dock = self.findChild(QDockWidget, title)
         self.tabifyDockWidget(self.findChild(QDockWidget, "Data"), dock)
         menu = self.panels_menu
