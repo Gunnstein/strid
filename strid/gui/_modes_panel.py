@@ -105,6 +105,7 @@ class ModesPanel(FigurePanel):
         super().__init__(parent)
         self.project = None
         self.identification = self.mode = None
+        self._is_chosen = False  # By the user, and not the first in the list
         self._shown = self._scene_key = None
         self.identifications = self.add_choice(
             [], "The identification, or merged modes or other modes to "
@@ -299,7 +300,7 @@ class ModesPanel(FigurePanel):
                 channels, sensors)
 
     def _on_identification(self, name):
-        self.identification = name
+        self.identification, self._is_chosen = name, True
         self.update_content(self.project)
 
     def _on_mode(self, name):
@@ -327,9 +328,11 @@ class ModesPanel(FigurePanel):
             key for key, item in project.identifications.items()
             if item.picked] + list(project.references)
         if identification is not None:
-            self.identification = identification
-        if self.identification not in names:
+            self.identification, self._is_chosen = identification, True
+        if self.identification not in names or not self._is_chosen:
+            # The identified modes come before modes which are read or merged
             self.identification = names[0] if names else None
+            self._is_chosen = False
         set_items(self.identifications, names, self.identification)
         modes = [] if self.identification is None else [
             x.name for x in project.find_picked(self.identification)[0]]

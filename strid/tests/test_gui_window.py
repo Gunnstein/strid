@@ -725,8 +725,21 @@ class TestFiles(WindowTestCase):
         self.assertIn("Added recording Example frame",
                       window.log_panel.toPlainText())
         self.assertTrue(window.data.isVisible())
-        window.actions_by_name["undo"].trigger()
-        self.process()
+        # The identified modes are shown when there are some, until
+        # something else is chosen
+        self.assertEqual(window.modes.identification, "Exact modes")
+        self.run_command("project.add_identification('ssi', 'Example frame',"
+                         " orders=range(10, 21, 2), block_rows=20)")
+        self.run_command("project.run('ssi')")
+        self.run_command("project.pick('ssi', 20, 1.43)")
+        self.assertEqual(window.modes.identification, "ssi")
+        window.modes.identifications.setCurrentText("Exact modes")
+        window.modes.identifications.textActivated.emit("Exact modes")
+        self.run_command("project.pick('ssi', 20, 4.18)")
+        self.assertEqual(window.modes.identification, "Exact modes")
+        for _ in range(5):
+            window.actions_by_name["undo"].trigger()
+            self.process()
         self.assertEqual(list(self.project.recordings), [])
         self.assertIsNone(self.project.spatial_model)
         self.assertEqual(list(self.project.references), [])
