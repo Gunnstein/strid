@@ -2120,8 +2120,11 @@ class TestExample(unittest.TestCase):
         model = project.spatial_model
         project.record()
         self.assertEqual(project.undo_label, "Add example data")
-        self.assertEqual(project.add_example(duration=60.).name,
-                         "Example frame 2")
+        second = project.add_example()
+        self.assertEqual(second.name, "Example frame 2")
+        # Another load and noise, to follow the modes with
+        self.assertEqual(second.data.shape, recording.data.shape)
+        self.assertGreater(np.abs(second.data - recording.data).max(), .01)
         self.assertIs(project.spatial_model, model)
         self.assertEqual(list(project.references), ["Exact modes"])
         # The modes of the frame are found, as in the docstring

@@ -230,7 +230,9 @@ class Project(object):
         Arguments
         ---------
         name : str
-            Name of the recording, a number is added if it is in use
+            Name of the recording, a number is added if it is in use. The
+            load and the noise are different for each number, such that
+            several examples can be used to follow the modes over time.
         duration : float
             Length of the recording (s)
 
@@ -243,7 +245,7 @@ class Project(object):
         while free in self.recordings:
             number += 1
             free = "{0} {1}".format(name, number)
-        y, modes = make_example(duration=duration)
+        y, modes = make_example(duration=duration, seed=number)
         labels = len(self._labels)
         names = ["floor {0}".format(i + 1) for i in range(len(y))]
         recording = self.add_recording(

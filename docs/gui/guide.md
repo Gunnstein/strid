@@ -41,6 +41,9 @@ It adds simulated accelerations of the five floors of a frame, with modes at
 1.43, 4.18, 6.59, 8.47 and 9.66 Hz and damping ratios between 1.2 and 2 %,
 a spatial model of the frame, and the exact modes to compare with in the
 panel *Comparison*. The pictures of this guide are made with such data.
+Choose it again for more recordings of the same frame, with another load
+and noise, to try
+[many recordings](#7-many-recordings-the-same-modes-over-time).
 
 ## The window
 
