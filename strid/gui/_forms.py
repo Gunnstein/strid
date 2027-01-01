@@ -1,15 +1,33 @@
 # -*- coding: utf-8 -*-
 """Forms for the parameters of preprocessing steps and methods"""
-from PySide6.QtCore import QEvent, QLocale, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QLocale, QPoint, QSize, QTimer, Qt
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog,
-    QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QLabel, QLayout,
-    QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+    QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QComboBox,
+    QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QFrame, QGroupBox,
+    QLabel, QLayout, QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout,
+    QWidget)
 from ._colors import get_color
 
 
 def get_hint_style():
     return "color: {0}; font-size: 11px;".format(get_color("hint"))
+
+
+def _sort_by_place(widgets, parent):
+    """The widgets from the top, and from the left in each row"""
+    places = {}
+    for widget in widgets:
+        place = widget.mapTo(parent, QPoint(0, 0))
+        places[widget] = (place.y(), place.x())
+    rows = []
+    for widget in sorted(widgets, key=lambda x: places[x]):
+        # In the row if it starts above the middle of the first in the row
+        if rows and places[widget][0] < places[rows[-1][0]][0] + min(
+                rows[-1][0].height(), widget.height())/2:
+            rows[-1].append(widget)
+        else:
+            rows.append([widget])
+    return [x for row in rows for x in sorted(row, key=lambda x: places[x][1])]
 
 
 class WrappedLabel(QLabel):
@@ -257,7 +275,62 @@ class FormDialog(QDialog):
 
     def showEvent(self, event):
         super().showEvent(event)
+        self._is_opened = True
         self.fit()
+
+    def _order_focus(self):
+        """The fields in the order of the form, and the rest of the dialog
+
+        Returns the widgets which Tab goes through: the fields from the top,
+        with the fields of a box together, and then the buttons.
+        """
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        content = self.scroll.widget()
+
+        def find(parent):
+            return [x for x in parent.findChildren(QWidget)
+                    if x.focusPolicy() & Qt.FocusPolicy.TabFocus
+                    and x.isVisibleTo(self) and x.isEnabled()
+                    and x.focusProxy() is None]
+        fields = find(content)
+        for field in fields:
+            # Tab leaves a table, the arrows move between its cells
+            if isinstance(field, QAbstractItemView):
+                field.setTabKeyNavigation(False)
+        # The fields of a method are made later than those below them, so
+        # the order they were made in can not be used
+        boxes = {}
+        for field in fields:
+            box = field.parentWidget()
+            while box is not content and not isinstance(box, QGroupBox):
+                box = box.parentWidget()
+            boxes.setdefault(field if box is content else box, []).append(
+                field)
+        fields = [x for box in _sort_by_place(list(boxes), content)
+                  for x in _sort_by_place(boxes[box], content)]
+        buttons = [x for x in self.buttons.buttons()
+                   if x.isVisibleTo(self) and x.isEnabled()]
+        others = [x for x in find(self)
+                  if x not in fields and x not in buttons]
+        return fields + buttons + others
+
+    def focusNextPrevChild(self, next):
+        """Tab and Shift+Tab, in the order of `_order_focus`
+
+        The order is not given to Qt by setTabOrder, which leaves Tab
+        between the buttons in Qt 6.6.0.
+        """
+        chain = self._order_focus()
+        widget = self.focusWidget()
+        while widget is not None and widget is not self and (
+                widget not in chain):
+            widget = widget.parentWidget()
+        if widget not in chain:
+            return super().focusNextPrevChild(next)
+        index = (chain.index(widget) + (1 if next else -1)) % len(chain)
+        chain[index].setFocus(Qt.FocusReason.TabFocusReason if next
+                              else Qt.FocusReason.BacktabFocusReason)
+        return True
 
     def fit(self):
         """Adjust the height, after the fields have changed"""
@@ -308,6 +381,15 @@ class FormDialog(QDialog):
             self._timer.start(15)
         else:
             self._fits = 0
+            # Now the fields are in their places
+            fields = self._order_focus()
+            if getattr(self, "_is_opened", False):
+                self._is_opened = False
+                # Start in the first field which can be changed
+                fields = [x for x in fields if not (
+                    hasattr(x, "isReadOnly") and x.isReadOnly())] or fields
+                if fields:
+                    fields[0].setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _move_inside(self):
         """Keep the buttons on the screen"""

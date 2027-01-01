@@ -45,7 +45,9 @@ def make_menus(window):
     # The menus by title. Old versions of PySide6 delete a menu which is
     # found by QAction.menu, so they are kept.
     window.menus = {}
-    menu = add_menu("F&ile")  # Alt+F is used by the console
+    # The letters of the menus are not those of the panels (Alt+D is the
+    # panel Data), and Alt+F is used by the console
+    menu = add_menu("F&ile")
     add(menu, "new", "&New project", "Start with an empty project",
         window.new_project, QKeySequence.StandardKey.New, "new")
     add(menu, "open", "&Open...", "Open a project file, or run a script",
@@ -71,7 +73,7 @@ def make_menus(window):
         "Save a report with the data, the preprocessing, the stabilization "
         "diagrams, the modes and the comparisons as HTML or PDF",
         window.save_report, icon="report")
-    add(menu, "script", "Save session as s&cript...",
+    add(menu, "script", "Save session as scri&pt...",
         "Save a Python script which repeats the session with plain strid "
         "and gives the same modes, with the raw data beside it",
         window.save_script, icon="script")
@@ -93,13 +95,21 @@ def make_menus(window):
         lambda: window.run_command("project.redo()"),
         QKeySequence.StandardKey.Redo, "redo")
 
-    menu = add_menu("&Data")
+    menu = add_menu("D&ata")
     menu.addAction(actions["import"])
     steps = menu.addMenu("Add &preprocessing step")
     steps.setIcon(get_icon("preprocess", window.palette()))
+    letters = set()
     for key, kind in STEPS.items():
+        # A letter of its own to choose the step with
+        title = kind.title
+        for i, letter in enumerate(title.lower()):
+            if letter.isalpha() and letter not in letters:
+                letters.add(letter)
+                title = title[:i] + "&" + title[i:]
+                break
         action = steps.addAction(
-            kind.title + ("..." if kind.parameters else ""),
+            title + ("..." if kind.parameters else ""),
             lambda key=key: window.add_step(key))
         action.setStatusTip(kind.doc)
     actions["steps"] = steps.menuAction()
@@ -121,7 +131,7 @@ def make_menus(window):
         "response after the loading has stopped",
         window.open_decay_dialog)
 
-    menu = add_menu("I&dentification")
+    menu = add_menu("Ide&ntification")
     add(menu, "identify", "&New identification...",
         "Choose the method, the model orders and the parameters",
         window.open_identification_dialog, "Ctrl+Shift+N", "identify")
@@ -148,7 +158,7 @@ def make_menus(window):
     add(menu, "cancel", "Canc&el", "Stop the work in the background",
         lambda: window.jobs.cancel_all(wait=False))
 
-    menu = add_menu("&Mode shapes")
+    menu = add_menu("M&ode shapes")
     add(menu, "load_model", "&Load spatial model...",
         "Read the geometry to show the mode shapes on, from a JSON file "
         "written by strid.spatial.SpatialModel.save",
@@ -170,7 +180,7 @@ def make_menus(window):
         "Merge the mode shapes of identifications which share some sensors, "
         "when the other sensors were moved between the recordings",
         window.merge_modes)
-    add(menu, "load_reference", "Load modes to &compare with...",
+    add(menu, "load_reference", "Load modes to c&ompare with...",
         "Read modes from a JSON or CSV file, e.g. from a finite element "
         "model, and compare them with the picked modes",
         window.load_reference, icon="compare")

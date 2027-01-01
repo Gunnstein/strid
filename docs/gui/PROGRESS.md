@@ -249,6 +249,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   matplotlib.pyplot): 3 of 5.5 s on a laptop with power, 12 of 20 s on
   battery.
 
+- Keyboard: each menu has a letter of its own which is not the letter of a
+  panel (Alt+D is the panel Data, Alt+A the menu Data), the choices of a menu
+  have different letters, and Tab goes through the fields of a dialog from
+  the top and then to the buttons.
+
 ## Next
 
 What is found by using the program.

@@ -398,6 +398,102 @@ class TestSteps(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
 
 
+class TestKeyboard(WindowTestCase):
+    def test_letters_of_the_menus(self):
+        """Each menu and each choice has a letter of its own"""
+        import re
+        from PySide6.QtGui import QShortcut
+        from PySide6.QtWidgets import QMenu
+        window = self.window
+
+        def find_letter(text):
+            found = re.search(r"&(\w)", text.replace("&&", ""))
+            return found.group(1).lower() if found else None
+        bar = [x for x in window.menuBar().actions()]
+        letters = [find_letter(x.text()) for x in bar]
+        self.assertNotIn(None, letters)
+        self.assertEqual(len(set(letters)), len(letters), letters)
+        # Alt and a letter shows a panel, or is used by the console
+        panels = {x.key().toString() for x in window.findChildren(QShortcut)}
+        self.assertIn("Alt+D", panels)
+        for letter in letters:
+            self.assertNotIn("Alt+" + letter.upper(), panels | {"Alt+F"})
+        for menu in window.menus.values():
+            if menu is window.panels_menu:  # The names of the panels
+                continue
+            # Not by QAction.menu, which deletes the menu in old PySide6
+            menus = [menu] + menu.findChildren(QMenu)
+            for part in menus:
+                if part.title() == "Open re&cent":  # The names of files
+                    continue
+                letters = [find_letter(x.text()) for x in part.actions()
+                           if not x.isSeparator()]
+                self.assertNotIn(None, letters, part.title())
+                self.assertEqual(len(set(letters)), len(letters),
+                                 (part.title(), letters))
+
+    def test_tab_through_a_dialog(self):
+        """Tab goes through the fields from the top, and then the buttons"""
+        from PySide6.QtWidgets import (
+            QCheckBox, QComboBox, QLineEdit, QListWidget, QPushButton)
+        from strid.gui._dialogs import IdentificationDialog, ImportDialog
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+
+        def walk(dialog):
+            """Press Tab until the first field has the keyboard again"""
+            dialog.show()
+            dialog.activateWindow()
+            for _ in range(15):
+                self.process()
+                QTest.qWait(20)
+            chain = []
+            for _ in range(60):
+                widget = dialog.focusWidget()
+                box = widget.parentWidget()
+                text = getattr(widget, "currentText", getattr(
+                    widget, "text", lambda: ""))()
+                chain.append((
+                    type(widget).__name__, text,
+                    widget.mapTo(dialog, QPoint(0, 0)).y(),
+                    box.title() if hasattr(box, "title") else "",
+                    getattr(widget, "isReadOnly", lambda: False)()))
+                if len(chain) > 1 and chain[-1] == chain[0]:
+                    break
+                QTest.keyClick(widget, Qt.Key.Key_Tab)
+                self.process()
+            del widget, box
+            dialog.close()
+            self.process()
+            return chain[:-1]
+        dialog = IdentificationDialog(self.project, "a")
+        chain = walk(dialog)
+        self.assertEqual(
+            [x[0] for x in chain],
+            ["QComboBox", "QComboBox"] + ["QLineEdit"]*5 + [
+                "QListWidget", "QCheckBox", "QPushButton", "QPushButton"])
+        self.assertEqual(chain[0][1], "a")
+        self.assertEqual([x[1] for x in chain[-2:]], ["OK", "Cancel"])
+        # From the top to the bottom
+        tops = [x[2] for x in chain]
+        self.assertEqual(tops, sorted(tops))
+        # Two boxes beside each other: the left one first
+        path = os.path.join(self.folder.name, "keys.csv")
+        with open(path, "w") as fp:
+            fp.write("t,a,b\n" + "\n".join(
+                "{0},{1},{2}".format(i/10, i, 2*i) for i in range(50)))
+        dialog = ImportDialog(path, [], True)
+        chain = walk(dialog)
+        boxes = [x[3] for x in chain[:10]]
+        self.assertEqual(len(set(boxes)), 2, boxes)
+        self.assertEqual(boxes, sorted(boxes, key=boxes.index))
+        self.assertFalse(chain[0][4])
+        # Tab also leaves the text of the file, which comes last
+        self.assertEqual([x[1] for x in chain[-3:-1]], ["OK", "Cancel"])
+        self.assertEqual((chain[-1][0], chain[-1][4]),
+                         ("QPlainTextEdit", True))
+
+
 class TestMerge(WindowTestCase):
     def test_merge(self):
         """Merge three recordings with moved sensors, and look at the modes"""

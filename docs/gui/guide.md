@@ -66,6 +66,11 @@ and noise, to try
   the bottom of the window. The window can be used while it runs.
 - Everything you do in the menus is written as a command in the console,
   see [The console and scripts](#the-console-and-scripts).
+- With the keyboard: Alt and the underlined letter opens a menu, and Alt
+  with P, D, S, M, C, T, X or L moves to the panel Project, Data,
+  Stabilization, Mode shapes, Comparison, Tracking, Console or Log. F5 runs
+  the identification which is shown. In a dialog, Tab goes through the
+  fields from the top, and Enter is OK.
 - *Help > Guide* (F1) opens this guide in the browser. It is installed with
   the program, and needs no network.
 
