@@ -34,8 +34,7 @@ with np.load(os.path.join(folder, {data!r})) as fp:
 
 def find_mode(modes, f):
     """The mode with the natural frequency closest to f (Hz)"""
-    return min(modes, key=lambda mode: abs(mode.f - f))
-'''
+    return min(modes, key=lambda mode: abs(mode.f - f))'''
 
 
 # Arguments of numpy.savez, which can not be names of arrays
