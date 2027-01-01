@@ -15,7 +15,7 @@ try:
     from PySide6.QtGui import QMouseEvent, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import (
-        QApplication, QFileDialog, QInputDialog, QLineEdit, QMenu,
+        QApplication, QFileDialog, QInputDialog, QLabel, QLineEdit, QMenu,
         QMessageBox)
     import qtconsole  # noqa: F401
 except ImportError:
@@ -605,7 +605,8 @@ class TestFiles(WindowTestCase):
         """The user types this path in the next dialog"""
         return mock.patch.multiple(
             QFileDialog, getSaveFileName=lambda *args: (path, chosen),
-            getOpenFileName=lambda *args: (path, chosen))
+            getOpenFileName=lambda *args: (path, chosen),
+            getOpenFileNames=lambda *args: ([path] if path else [], chosen))
 
     def trigger(self, name, path, chosen=""):
         with self.answer(path, chosen):
@@ -706,6 +707,58 @@ class TestFiles(WindowTestCase):
         self.run_command("project.remove_identification('slow')")
         self.run_command("gui.cancel(); gui.wait()")
         self.assertEqual(list(self.project.identifications), ["long"])
+
+    def test_many_jobs(self):
+        """A few at the same time, and one summary of those which fail"""
+        from strid.gui._jobs import MAX_RUNNING
+        window = self.window
+        self.run_command("project = Project()")
+        for i in range(8):
+            self.run_command("project.add_recording('r{0}', y[:, :{1}], fs)"
+                             .format(i, 60 if i in (2, 5) else 3000))
+            self.run_command("project.add_identification('i{0}', 'r{0}', "
+                             "orders=range(4, 13, 2), block_rows=40)"
+                             .format(i))
+        window.show_panel("Tracking")
+        most = []
+
+        def watch(job):
+            most.append(sum(x.status == "running"
+                            for x in window.jobs.running))
+
+        window.jobs.finished.connect(watch)
+        self.addCleanup(window.jobs.finished.disconnect, watch)
+        window.run_command("gui.run()")
+        self.assertEqual(len(window.jobs.running), 8)
+        self.assertEqual(len(window.jobs._rows), MAX_RUNNING)
+        self.assertEqual(window.jobs._rest.text(),
+                         "{0} waiting".format(8 - MAX_RUNNING))
+        window.run_command("gui.wait()")
+        self.process()
+        self.assertLessEqual(max(most), MAX_RUNNING)
+        self.assertEqual(window.notice.text(),
+                         "2 of 8 identifications failed: i2, i5")
+        self.assertTrue(window.tracking.is_shown)
+        for i in range(8):
+            result = self.project.identifications["i{0}".format(i)].result
+            self.assertEqual(result is None, i in (2, 5))
+        # The results can be undone, and are not a part of the next command
+        self.run_command("project.pick('i0', 12, {0})".format(
+            float(self.f_true[0])))
+        self.assertIn("Pick", self.project.undo_label)
+        self.run_command("project.undo()")
+        self.assertIn("Run identification", self.project.undo_label)
+        # Cancel all, also those which wait
+        for job in window.jobs._rows.copy():
+            window.jobs._remove(job)
+        window.run_command("gui.run('i0'); gui.run('i1'); gui.run('i3'); "
+                           "gui.run('i4'); gui.run('i6')")
+        window.jobs._cancel_rest.click()
+        window.run_command("gui.wait()")
+        self.process()
+        self.assertEqual(window.jobs.running, [])
+        self.assertEqual(len(window.jobs._rows), 0)
+        self.assertTrue(window.jobs._rest.isHidden())
 
     def test_typed_text_is_kept(self):
         """Commands of the menus do not remove what the user is typing"""
@@ -1387,6 +1440,74 @@ class TestOutput(WindowTestCase):
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
 
+    def test_import_many_files(self):
+        """Choose many files, and use the settings of one for the others"""
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtGui import QDropEvent
+        from strid.gui._dialogs import ImportDialog
+        window = self.window
+        self.run_command("project = Project()")
+        paths = []
+        for i in (1, 2, 10):
+            paths.append(os.path.join(
+                self.folder.name, "day {0}.csv".format(i)))
+            np.savetxt(paths[-1], self.y[:3, i*100:i*100 + 900].T,
+                       delimiter=",")
+        shown = []
+
+        def accept(dialog):
+            shown.append(dialog)
+            dialog.fs.setText("30")
+            dialog.accept()
+            return dialog.result()
+
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(ImportDialog, "exec", accept).start()
+        mock.patch.object(
+            QFileDialog, "getOpenFileNames",
+            lambda *args: ([paths[2], paths[0], paths[1]], "")).start()
+        window.import_data()
+        self.process()
+        self.assertEqual(list(self.project.recordings),
+                         ["day 1", "day 2", "day 10"])
+        self.assertIn("All the 3 chosen files", "".join(
+            x.text() for x in shown[0].findChildren(QLabel)))
+        self.assertEqual(self.project.undo_label, "Add 3 recordings")
+        np.testing.assert_allclose(
+            self.project.recordings["day 10"].data, self.y[:3, 1000:1900])
+
+        # The settings of the recording which is shown
+        window.show_item("day 2")
+        self.run_command("project.add_step('day 2', 'detrend')")
+        self.run_command("project.set_channel('day 2', 0, name='top')")
+        window.actions_by_name["copy_steps"].trigger()
+        window.actions_by_name["copy_channels"].trigger()
+        self.process()
+        for recording in self.project.recordings.values():
+            self.assertEqual(recording.names, ["top", "ch2", "ch3"])
+            self.assertEqual([x.kind for x in recording.steps], ["detrend"])
+
+        # Files which are dropped on the window, and one which is wrong
+        with open(paths[1], "w") as file:
+            file.write("no numbers here")
+        data = QMimeData()
+        data.setUrls([QUrl.fromLocalFile(x) for x in paths])
+        window.dropEvent(QDropEvent(
+            QPointF(9., 9.), Qt.DropAction.CopyAction, data,
+            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+        self.process()
+        self.assertEqual(len(shown), 2)
+        self.assertIn("1 of the 3 files can not be read",
+                      window.notice.text())
+        self.assertEqual(len(self.project.recordings), 3)
+        # Files of different types can not be read in the same way
+        messages = []
+        mock.patch.object(QMessageBox, "warning",
+                          lambda *args: messages.append(args[2])).start()
+        window.import_data([paths[0], os.path.join(
+            self.folder.name, "a.npy")])
+        self.assertEqual(messages, ["Choose files of the same type"])
+
     def test_report_of_many_recordings(self):
         """Choose what to describe, see the progress, and cancel"""
         from PySide6.QtWidgets import QProgressDialog
@@ -1443,11 +1564,11 @@ class TestOutput(WindowTestCase):
             click("All recordings")
             window.save_report()
         self.process()
-        self.assertEqual(window.notice.text(), "The report was cancelled")
+        self.assertEqual(window.notice.text(), "Save report was cancelled")
         self.assertEqual(texts[-1], "Writing d")
         self.assertFalse(os.path.exists(path))
         self.assertEqual(len(opened), 1)
-        self.assertIsNone(window.project._on_report_progress)
+        self.assertIsNone(window.project._on_progress)
         # A file which can not be written is not opened
         path = os.path.join(self.folder.name, "missing", "many.html")
         click("Only c")

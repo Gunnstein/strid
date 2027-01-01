@@ -107,6 +107,15 @@ def make_menus(window):
         "<b>Add preprocessing step</b><br>The steps change the data which "
         "is used, in the order of the list. The raw data is kept.")
 
+    add(menu, "copy_steps", "Copy &steps to all recordings",
+        "Use the preprocessing of the recording which is shown for all the "
+        "other recordings", lambda: window.copy_to_all("copy_steps"))
+    add(menu, "copy_channels", "Copy &channels to all recordings",
+        "Use the names, units, kinds and positions of the channels of the "
+        "recording which is shown for all the other recordings. They must "
+        "have the same number of channels, in the same order.",
+        lambda: window.copy_to_all("copy_channels"))
+    menu.addSeparator()
     add(menu, "decay", "Damping from &free decay...",
         "Find the frequency and the damping ratio of a mode from the "
         "response after the loading has stopped",

@@ -232,6 +232,11 @@ class ProjectTree(QTreeWidget):
                 if not description.parameters:
                     steps.addAction(description.title, lambda key=key: run(
                         format_call("project.add_step", name, key)))
+            if len(self._project.recordings) > 1:
+                menu.addAction("Copy steps to all recordings", lambda: run(
+                    format_call("project.copy_steps", name)))
+                menu.addAction("Copy channels to all recordings", lambda: run(
+                    format_call("project.copy_channels", name)))
             menu.addSeparator()
             menu.addAction("Rename...",
                            lambda: self._rename("recording", name))

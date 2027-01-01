@@ -18,6 +18,7 @@ The file is a zip archive with `project.json` and the arrays as `.npy` files,
 see `docs/gui/project-format.md`. This module does not depend on Qt.
 """
 from collections import OrderedDict
+import glob
 import io
 import json
 import logging
@@ -30,7 +31,7 @@ import strid
 from ._compare import Decay, Reference, Tracking, compare
 from ._identify import Identification
 from ._preprocess import Step
-from ._readers import ReadError, read_file
+from ._readers import ReadError, read_file, sort_names
 from ._recording import Channel, Recording
 
 __all__ = ["Project", "ProjectError", "FORMAT", "VERSION"]
@@ -147,6 +148,9 @@ class Project(object):
     warnings : list[str]
         Problems which were found when the project was opened
     """
+    # Called with the share which is finished and a text, set by the window
+    _on_progress = None
+
     def __init__(self):
         self.recordings = OrderedDict()
         self.identifications = OrderedDict()
@@ -235,7 +239,10 @@ class Project(object):
         -------
         Recording
         """
-        content = read_file(path, **options)
+        return self._add_content(
+            path, read_file(path, **options), name, embed, options)
+
+    def _add_content(self, path, content, name, embed, options):
         if name is None:
             name = _find_free_name(
                 os.path.splitext(os.path.basename(path))[0], self.recordings)
@@ -248,6 +255,57 @@ class Project(object):
         recording.embed = bool(embed)
         recording.warnings = list(content.warnings)
         return recording
+
+    def load_recordings(self, paths, folder=None, embed=True, **options):
+        """Read many files in the same way, see `load_recording`
+
+        Nothing is added to the project if one of the files can not be read.
+
+        Arguments
+        ---------
+        paths : list[str] or str
+            Names of the files, or a pattern such as "C:/bridge/*.csv". The
+            files of a pattern are sorted by name, with "day 2" before
+            "day 10".
+        folder : Optional[str]
+            The folder of the files, when the names are without it
+        embed : bool
+            Keep the data in the project file
+        options
+            How to read the files
+
+        Returns
+        -------
+        list[Recording]
+            They are named by the files
+        """
+        if isinstance(paths, str):
+            pattern = os.path.join(folder or "", paths)
+            paths = sort_names(glob.glob(pattern))
+            if not paths:
+                raise ProjectError("There are no files {0}".format(pattern))
+        else:
+            paths = [os.path.join(folder or "", path) for path in paths]
+        contents, problems = [], []
+        for i, path in enumerate(paths):
+            if self._on_progress is not None:
+                self._on_progress(i/len(paths), os.path.basename(path))
+            try:
+                contents.append(read_file(path, **options))
+            except (OSError, ValueError) as error:
+                problems.append("{0}: {1}".format(
+                    os.path.basename(path), error))
+        if problems:
+            raise ProjectError(
+                "{0} of the {1} files can not be read, and nothing is added. "
+                "{2}{3}".format(
+                    len(problems), len(paths), "; ".join(problems[:3]),
+                    "; ..." if len(problems) > 3 else ""))
+        labels = len(self._labels)
+        out = [self._add_content(path, content, None, embed, options)
+               for path, content in zip(paths, contents)]
+        self._labels[labels:] = ["Add {0} recordings".format(len(out))]
+        return out
 
     def remove_recording(self, name):
         """Remove a recording, and the identifications which use it"""
@@ -452,6 +510,63 @@ class Project(object):
         recording.steps.insert(new_index, step)
         self._labels.append("Move step {0} of {1}".format(
             step.describe(), recording.name))
+
+    # The same for many recordings
+
+    def _find_others(self, recording, recordings):
+        if recordings is None:
+            return [x for x in self.recordings.values() if x is not recording]
+        return [self._get_recording(x) for x in recordings]
+
+    def copy_steps(self, name, recordings=None):
+        """Use the same preprocessing for other recordings
+
+        Arguments
+        ---------
+        name : str
+            Name of the recording with the steps
+        recordings : Optional[list[str]]
+            Names of the recordings where the steps are replaced, by default
+            all the other recordings
+        """
+        recording = self._get_recording(name)
+        others = self._find_others(recording, recordings)
+        for other in others:
+            other.steps = [Step(x.kind, x.enabled, **x.parameters)
+                           for x in recording.steps]
+        self._labels.append("Copy steps of {0} to {1} recordings".format(
+            recording.name, len(others)))
+
+    def copy_channels(self, name, recordings=None):
+        """Use the same channels for other recordings
+
+        The names, units, kinds, positions and directions are copied, and
+        which channels are references and in use. The channels are matched
+        by their order, so the files must have the same columns.
+
+        Arguments
+        ---------
+        name : str
+            Name of the recording with the channels
+        recordings : Optional[list[str]]
+            Names of the recordings which are changed, by default all the
+            other recordings
+        """
+        recording = self._get_recording(name)
+        others = self._find_others(recording, recordings)
+        count = len(recording.channels)
+        wrong = [x.name for x in others if len(x.channels) != count]
+        if wrong:
+            raise ProjectError(
+                "{0} has {1} channels, and {2}{3} another number".format(
+                    recording.name, count, ", ".join(wrong[:5]),
+                    " has" if len(wrong) == 1 else
+                    " have" if len(wrong) <= 5 else " ... have"))
+        for other in others:
+            other.channels = [Channel(**x.to_dict())
+                              for x in recording.channels]
+        self._labels.append("Copy channels of {0} to {1} recordings".format(
+            recording.name, len(others)))
 
     # Identifications
 
@@ -1234,8 +1349,6 @@ class Project(object):
         save_script(self, path)
         logger.info("Saved the session as the script %s", path)
 
-    _on_report_progress = None  # Set by the window, see `make_report`
-
     def save_report(self, path, title=None, nperseg=2048,
                     background="Singular values", recordings=None):
         """Save a report of the project as one HTML or PDF file
@@ -1266,7 +1379,7 @@ class Project(object):
         try:
             save_report(self, path, title=title, nperseg=nperseg,
                         background=background, recordings=recordings,
-                        on_progress=self._on_report_progress)
+                        on_progress=self._on_progress)
         except ValueError as error:
             raise ProjectError(str(error)) from None
         logger.info("Saved the report %s", path)

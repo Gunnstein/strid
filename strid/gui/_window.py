@@ -19,7 +19,7 @@ from ._modes_panel import ModesPanel
 from ._panels import FigurePanel
 from ._program_log import ProgramLog
 from ._project import Project, ProjectError
-from ._readers import FILTERS
+from ._readers import FILTERS, sort_names
 from ._recovery import Recovery
 from ._settings_dialog import SettingsDialog
 from ._stabilization import StabilizationPanel
@@ -60,6 +60,7 @@ class MainWindow(ConfigActions, QMainWindow):
     """
     def __init__(self, config=None, log=None):
         super().__init__()
+        self.setAcceptDrops(True)
         self.config = config or Config()
         self.log = log or ProgramLog()
         self.setWindowTitle("strid")
@@ -84,6 +85,10 @@ class MainWindow(ConfigActions, QMainWindow):
         self._recovery_timer.timeout.connect(self.save_recovery)
         self._apply_settings()
         self.jobs = JobList()
+        # Jobs which were started before all were finished
+        self._batch, self._batch_failed = 0, []
+        self._refresh_timer = QTimer(self, singleShot=True)
+        self._refresh_timer.timeout.connect(self.refresh)
         self.console = Console({
             "project": Project(), "Project": Project, "gui": Commands(self),
             "strid": strid, "np": np})
@@ -324,6 +329,7 @@ class MainWindow(ConfigActions, QMainWindow):
             lambda name: self.run_command(format_call("gui.run", name)))
         self.jobs.finished.connect(self._on_job_finished)
         self.jobs.failed.connect(self._on_job_failed)
+        self.jobs.cancelled.connect(lambda job: self._refresh_soon())
 
     def show_item(self, name):
         """Show a recording or an identification, see Commands.show"""
@@ -382,6 +388,9 @@ class MainWindow(ConfigActions, QMainWindow):
     def _on_command_started(self):
         # A notice is shown until the next command is finished
         self._is_old_notice = True
+        if self._refresh_timer.isActive() and self.project is not None:
+            # Results from the background are not a part of this command
+            self.project.record()
 
     def _on_command_failed(self, text):
         self.set_notice(text)
@@ -438,6 +447,9 @@ class MainWindow(ConfigActions, QMainWindow):
         for name in ("change", "run", "run_all", "save_modes", "suggest",
                      "pick_same"):
             actions[name].setEnabled(has_items)
+        for name in ("copy_steps", "copy_channels"):
+            actions[name].setEnabled(
+                has_data and len(project.recordings) > 1)
         actions["copy_identification"].setEnabled(
             has_items and len(project.recordings) > 1)
         actions["cancel"].setEnabled(bool(self.jobs.running))
@@ -469,9 +481,20 @@ class MainWindow(ConfigActions, QMainWindow):
             lambda on_progress, is_cancelled: item.compute(
                 recording, on_progress, is_cancelled))
         job.identification, job.project = item.name, project
+        unfinished = len(self.jobs.running)
+        if unfinished == 1:
+            self._batch, self._batch_failed = 0, []
+        self._batch += 1
         logger.info("Started identification %s", item.name)
-        self.refresh()
+        self._refresh_soon()
         return job
+
+    def _refresh_soon(self):
+        """Update the window once for many jobs, it takes time to draw"""
+        if not self._refresh_timer.isActive():
+            self._refresh_timer.start(1000 if self.jobs.running else 0)
+        elif not self.jobs.running:
+            self._refresh_timer.start(0)
 
     def _on_job_finished(self, job):
         project = self.project
@@ -481,15 +504,37 @@ class MainWindow(ConfigActions, QMainWindow):
                         "is gone", job.identification)
         else:
             project.set_result(job.identification, job.result)
-            self.stabilization.update_content(project, job.identification)
-            self.show_panel("Stabilization")
-        self.refresh()
+            if self._batch == 1:
+                self.stabilization.update_content(
+                    project, job.identification)
+                self.show_panel("Stabilization")
+        if self._batch == 1:
+            self.refresh()
+        else:
+            self._refresh_soon()
+            self._describe_batch()
+
+    def _describe_batch(self):
+        """A message when many jobs are finished, also of those which failed"""
+        if self.jobs.running or self._batch == 1:
+            return
+        failed = self._batch_failed
+        if failed:
+            self.set_notice("{0} of {1} identifications failed: {2}".format(
+                len(failed), self._batch, ", ".join(x.identification
+                                                    for x in failed)),
+                "\n".join("{0}: {1}".format(x.identification, x.error)
+                          for x in failed))
+        else:
+            self.set_notice("The identifications are finished")
 
     def _on_job_failed(self, job):
         logger.error("%s failed: %s", job.name, job.error)
         self.set_notice("{0} failed: {1}".format(
             job.name, job.error.strip().split("\n")[-1]), job.error)
-        self.refresh()
+        self._batch_failed.append(job)
+        self._describe_batch()
+        self._refresh_soon()
 
     def run_current(self):
         name = self.stabilization.identification
@@ -499,27 +544,50 @@ class MainWindow(ConfigActions, QMainWindow):
     # Dialogs
 
     def import_data(self, path=None):
-        """Choose a file with measurements, and how to read it"""
+        """Choose files with measurements, and how to read them
+
+        Arguments
+        ---------
+        path : Optional[str or list[str]]
+            Many files are read in the same way
+        """
         project = self.project
         if project is None:
             return
         files = self.config.state["files"]
         if path is None:
-            path, _ = QFileDialog.getOpenFileName(
+            path, _ = QFileDialog.getOpenFileNames(
                 self, "Import data", files["data_folder"], FILTERS)
         if not path:
             return
+        path, *others = [path] if isinstance(path, str) else sort_names(path)
         files["data_folder"] = os.path.dirname(os.path.abspath(path))
         try:
             dialog = ImportDialog(
                 path, list(project.recordings),
-                self.config.settings["data"]["embed"], self)
+                self.config.settings["data"]["embed"], self, others)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Import data", str(error))
             return
         if dialog.exec() and dialog.command:
-            self.run_command(dialog.command)
+            if others:
+                self._run_with_progress(dialog.command, "Import data",
+                                        "Reading")
+            else:
+                self.run_command(dialog.command)
             self.show_panel("Data")
+
+    def copy_to_all(self, function):
+        """Use the steps or channels of the shown recording for all others
+
+        Arguments
+        ---------
+        function : str
+            "copy_steps" or "copy_channels"
+        """
+        name = self.data.recording
+        if self.project is not None and name in self.project.recordings:
+            self.run_command(format_call("project." + function, name))
 
     def add_step(self, kind):
         self.show_panel("Data")
@@ -621,7 +689,8 @@ class MainWindow(ConfigActions, QMainWindow):
             options["background"] = background
         command = format_call(
             "project.save_report", Code(format_path(path)), **options)
-        if self._run_with_progress(command) and show:
+        if self._run_with_progress(command, "Save report", "Writing") and (
+                show):
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
     def _ask_recording(self, count):
@@ -646,31 +715,34 @@ class MainWindow(ConfigActions, QMainWindow):
         box.exec()
         return {one: shown, every: ""}.get(box.clickedButton())
 
-    def _run_with_progress(self, command):
-        """Write a report, which can be cancelled. Returns if it was written"""
+    def _run_with_progress(self, command, title, verb):
+        """Run a command which can be cancelled
+
+        Returns True if it was finished.
+        """
         project = self.project
         if project is None:
             self.run_command(command)
             return False
         dialog = QProgressDialog("", "Cancel", 0, 100, self)
-        dialog.setWindowTitle("Save report")
+        dialog.setWindowTitle(title)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumWidth(360)
         dialog.setMinimumDuration(1000)
         dialog.setValue(0)
 
         def show_progress(share, text):
-            dialog.setLabelText("Writing {0}".format(text))
+            dialog.setLabelText("{0} {1}".format(verb, text))
             # The dialog is closed by 100, and shows its state by this call
             dialog.setValue(min(int(100*share), 99))
             if dialog.wasCanceled():
-                raise ProjectError("The report was cancelled")
+                raise ProjectError("{0} was cancelled".format(title))
 
-        project._on_report_progress = show_progress
+        project._on_progress = show_progress
         try:
             self.run_command(command)
         finally:
-            del project._on_report_progress
+            del project._on_progress
             dialog.reset()
             dialog.deleteLater()
         return bool(self.shell.last_execution_succeeded)
@@ -717,6 +789,23 @@ class MainWindow(ConfigActions, QMainWindow):
         self.set_notice("Show the panel with the figure first")
 
     # Files
+
+    def dragEnterEvent(self, event):
+        if any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        """Open a project or a script, or import files with measurements"""
+        paths = [url.toLocalFile() for url in event.mimeData().urls()
+                 if url.isLocalFile()]
+        event.acceptProposedAction()
+        if len(paths) == 1 and paths[0].lower().endswith((".strid", ".py")):
+            function = self.open_file
+            paths = paths[0]
+        else:
+            function = self.import_data
+        # After the drop, otherwise the other program waits for the dialog
+        QTimer.singleShot(0, lambda: function(paths))
 
     def _confirm(self, action):
         """Ask to save the changes, returns False to cancel the action"""

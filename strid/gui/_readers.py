@@ -236,6 +236,14 @@ def _make_table(rows, numbers, width, cells, warnings):
     return table
 
 
+def sort_names(names):
+    """Sort names of files with numbers, e.g. "day 2" before "day 10\""""
+    def find_key(name):
+        parts = re.split(r"(\d+)", str(name).lower())
+        return [int(x) if x.isdecimal() else x for x in parts]
+    return sorted(names, key=find_key)
+
+
 def _drop_last_rows(rows, is_complete, warnings):
     """Leave out text after the data, or a last row which was cut off"""
     count = len(rows)

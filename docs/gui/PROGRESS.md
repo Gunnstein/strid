@@ -205,6 +205,13 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   of life. It now shows how far it is, can be cancelled, and can describe
   some of the recordings (`save_report(path, recordings=[...])`).
 
+- Many files are imported at once (`load_recordings`), also when they are
+  dropped on the window, and the preprocessing and the channels of one
+  recording are copied to the others (`copy_steps`, `copy_channels`).
+- Three identifications run at the same time, and the others wait. All of them
+  were started at once, and the window was redrawn for each, which stopped it
+  for 4.7 s with 100 identifications (now 0.1 s).
+
 ## Next
 
 What is found by using the program.

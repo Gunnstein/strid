@@ -353,14 +353,19 @@ format, which `strid.load_modes` reads.
 ## 7. Many recordings: the same modes over time
 
 A structure is often measured many times, e.g. each day or at different
-temperatures. Import all the recordings to one project, and then:
+temperatures. Import all the recordings to one project: choose several files
+in *File > Import data*, or drop them on the window. They are read in the
+same way, and sorted by the numbers in their names. Change the channels and
+the preprocessing of one of them, and use them for the others by *Data >
+Copy channels to all recordings* and *Copy steps to all recordings*. Then:
 
 1. Make an identification of one of the recordings, and pick its modes.
 2. **Copy to all recordings** (the panel *Tracking*, the menu
    *Identification*, or a right click on the identification) makes an
    identification with the same method, model orders, parameters and
    stability criteria for each of the other recordings.
-3. *Identification > Run all outdated* runs them in the background.
+3. *Identification > Run all outdated* runs them in the background, three at
+   a time.
 4. **Pick the same modes** looks for each picked mode in the other
    identifications. The stable pole with the most similar mode shape is
    picked, if its MAC is above 0.8 and its frequency is within 10 %, and
@@ -383,6 +388,9 @@ it to select the mode in the table.
 The same from the console or a script:
 
 ```python
+project.load_recordings("C:/bridge/*.csv", time_column=0)
+project.add_step("day 1", "detrend")
+project.copy_steps("day 1")           # And project.copy_channels("day 1")
 project.copy_identification("ssi")
 for name in project.identifications:
     project.run(name)                 # or gui.run() in the window

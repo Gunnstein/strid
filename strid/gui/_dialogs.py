@@ -45,9 +45,12 @@ class ImportDialog(FormDialog):
         Names of the recordings in the project
     embed : bool
         The default for keeping the data in the project file
+    others : list[str]
+        More files, which are read in the same way
     """
-    def __init__(self, path, names=(), embed=True, parent=None):
+    def __init__(self, path, names=(), embed=True, parent=None, others=()):
         super().__init__("Import data", parent)
+        self.others = list(others)
         self.path, self._names = path, list(names)
         self.resize(900, 720)
         self.fits_content = False
@@ -57,6 +60,14 @@ class ImportDialog(FormDialog):
         label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse)
         self.form.addWidget(label)
+        if self.others:
+            formats = {_readers.find_format(x) for x in self.others}
+            if formats != {self.format}:
+                raise ValueError("Choose files of the same type")
+            self.form.addWidget(make_hint(
+                "All the {0} chosen files are read in this way. The "
+                "recordings are named by the files.".format(
+                    len(self.others) + 1)))
 
         self.raw = QPlainTextEdit(readOnly=True)
         self.raw.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -138,7 +149,8 @@ class ImportDialog(FormDialog):
         form.addRow("Sampling rate [Hz]", self.fs)
         form.addRow("Scale", self.scale)
         form.addRow("Unit", self.unit)
-        form.addRow("Name", self.name)
+        if not self.others:
+            form.addRow("Name", self.name)
         form.addRow("", self.embed)
 
         self.summary = WrappedLabel()
@@ -267,6 +279,19 @@ class ImportDialog(FormDialog):
     def make_command(self):
         options = self.find_options()
         _readers.read_file(self.path, **options)  # Raises if it is wrong
+        embed = None if self.embed.isChecked() else False
+        if self.others:
+            paths = [os.path.abspath(x) for x in [self.path] + self.others]
+            folder = os.path.dirname(paths[0])
+            if all(os.path.dirname(x) == folder for x in paths):
+                return format_call(
+                    "project.load_recordings",
+                    [os.path.basename(x) for x in paths],
+                    folder=Code(format_path(folder)), embed=embed, **options)
+            return format_call(
+                "project.load_recordings",
+                [x.replace("\\", "/") for x in paths], embed=embed,
+                **options)
         name = self.name.text().strip()
         if not name:
             raise ValueError("Give the recording a name")
@@ -277,7 +302,7 @@ class ImportDialog(FormDialog):
         return format_call(
             "project.load_recording", Code(format_path(self.path)),
             name=None if name == default else name,
-            embed=None if self.embed.isChecked() else False, **options)
+            embed=embed, **options)
 
 
 class IdentificationDialog(FormDialog):

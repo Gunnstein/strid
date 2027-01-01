@@ -2082,6 +2082,71 @@ class TestManyNames(unittest.TestCase):
             self.assertEqual(shown, names)
 
 
+class TestManyRecordings(unittest.TestCase):
+    def test_load_recordings(self):
+        y = simulate(20.)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            names = ["day {0}.npy".format(i) for i in (1, 2, 10)]
+            for i, name in enumerate(names):
+                np.save(os.path.join(folder, name), y + i)
+            project = Project()
+            calls = []
+            project._on_progress = lambda *args: calls.append(args)
+            found = project.load_recordings(names, folder=folder, fs=30.)
+            self.assertEqual([x.name for x in found],
+                             ["day 1", "day 2", "day 10"])
+            self.assertEqual([x[1] for x in calls], names)
+            np.testing.assert_array_equal(
+                project.recordings["day 10"].data, y + 2)
+            # A pattern, sorted by the numbers
+            other = Project()
+            other.load_recordings(os.path.join(folder, "*.npy"), fs=30.)
+            self.assertEqual(list(other.recordings),
+                             ["day 1", "day 2", "day 10"])
+            for name, recording in other.recordings.items():
+                self.assertEqual(recording.checksum,
+                                 project.recordings[name].checksum)
+            with self.assertRaisesRegex(ProjectError, "no files"):
+                other.load_recordings("*.mat", folder=folder)
+            # Nothing is added when one is wrong
+            with open(os.path.join(folder, names[1]), "w") as file:
+                file.write("x")
+            with self.assertRaisesRegex(ProjectError, "1 of the 3 .* day 2"):
+                other.load_recordings(names + [], folder=folder, fs=30.)
+            self.assertEqual(len(other.recordings), 3)
+
+    def test_copy_steps_and_channels(self):
+        y = simulate(20.)[0]
+        project = Project()
+        for name in ("a", "b", "c"):
+            project.add_recording(name, y, 30.)
+        project.add_recording("d", y[:3], 30.)
+        project.add_step("b", "filter", type="lowpass", high=10.)
+        project.add_step("b", "detrend")
+        project.set_step("b", 1, enabled=False)
+        project.add_step("a", "detrend")
+        project.copy_steps("b")
+        for name in "acd":
+            self.assertEqual(
+                [x.to_dict() for x in project.recordings[name].steps],
+                [x.to_dict() for x in project.recordings["b"].steps])
+        project.set_step("b", 0, high=5.)  # The others are not changed
+        self.assertEqual(
+            project.recordings["a"].steps[0].parameters["high"], 10.)
+        project.set_channel("a", 0, name="top", unit="g", enabled=False,
+                            position=(0., 0., 3.))
+        with self.assertRaisesRegex(ProjectError, "d has another number"):
+            project.copy_channels("a")
+        self.assertEqual(project.recordings["b"].names[0], "ch1")
+        project.copy_channels("a", ["b", "c"])
+        for name in "bc":
+            self.assertEqual(
+                [x.to_dict() for x in project.recordings[name].channels],
+                [x.to_dict() for x in project.recordings["a"].channels])
+        project.set_channel("b", 0, name="other")
+        self.assertEqual(project.recordings["a"].names[0], "top")
+
+
 class TestReport(unittest.TestCase):
     def test_report(self):
         y, fs, f_true = simulate(100.)
