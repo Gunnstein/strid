@@ -194,6 +194,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   fast, with thinner lines when they are close, and names which can be read
   on the lines.
 
+- The file of a spatial model can have the names of the channels, e.g. when
+  it is made by a finite element program.
+
 ## Next
 
 What is found by using the program.

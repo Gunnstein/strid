@@ -268,7 +268,9 @@ spatial models):
   format.
 - *Use spatial model from the console* takes a variable of the console.
 - *Channels of the sensors* tells which channel each sensor of the model
-  measures, when the order is not the same.
+  measures, when the order is not the same. Another program which writes
+  the JSON file can add the names as the list `"channels"`, one for each
+  sensor. They are used when a recording has channels with these names.
 
 Without a spatial model, the sensors are shown as arrows at the positions
 and in the directions given in the table of channels. Each point moves

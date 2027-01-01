@@ -1374,7 +1374,9 @@ class Project(object):
             A JSON file written by `strid.spatial.SpatialModel.save`, or a
             pickle of a model.
         channels : Optional[list[str]]
-            See `set_spatial_model`
+            See `set_spatial_model`. By default the names in the file, if it
+            has the list "channels" and a recording has all of them. Other
+            programs can add it to the description of the model.
         allow_pickle : bool
             A pickle can run any code when it is opened. It is only read
             if this is True, which you should only use for files you have
@@ -1388,6 +1390,8 @@ class Project(object):
                 model = strid.spatial.SpatialModel.load(path)
             except strid.spatial.StridError as error:
                 raise ProjectError(str(error)) from None
+            if channels is None:
+                channels = self._find_sensor_names(path)
         elif not allow_pickle:
             raise ProjectError(
                 "{0} is not a JSON file. If it is a pickle, it can run any "
@@ -1401,6 +1405,16 @@ class Project(object):
             with open(path, "rb") as file:
                 model = pickle.load(file)
         self.set_spatial_model(model, channels)
+
+    def _find_sensor_names(self, path):
+        """The channels of the sensors in the file of a spatial model"""
+        with open(path, encoding="utf-8") as file:
+            names = json.load(file).get("channels")
+        if isinstance(names, list) and names and any(
+                all(name in recording.names for name in names)
+                for recording in self.recordings.values()):
+            return names
+        return None
 
     def remove_spatial_model(self):
         self.spatial_model, self.sensor_channels = None, None

@@ -886,6 +886,25 @@ class TestShapes(unittest.TestCase):
         project.remove_spatial_model()
         self.assertIsNone(project.spatial_model)
 
+    def test_names_of_sensors_in_file(self):
+        """Another program can write the channels in the file"""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "model.json")
+        project = Project()
+        project.add_recording("a", np.ones((6, 100)), 10., channels=[
+            "a1", "a2", "a3", "a4", "a5", "load"])
+        order = ["a5", "a4", "a3", "a2", "a1"]
+        for names, expected in (
+                (order, order), (["b"] + order[1:], None), ("a1", None)):
+            content = dict(make_spatial_model().to_dict(), channels=names)
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(content, file)
+            project.load_spatial_model(path)
+            self.assertEqual(project.sensor_channels, expected)
+        project.load_spatial_model(path, channels=order)
+        self.assertEqual(project.sensor_channels, order)
+
     def test_load_spatial_model(self):
         import pickle
         project, model = self.project, make_spatial_model()
