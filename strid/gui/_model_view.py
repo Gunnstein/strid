@@ -21,6 +21,8 @@ class ModelView(QWidget):
     * Drag with the left button to turn the model.
     * Drag with the right button to move it.
     * Scroll to zoom, double click to see everything.
+    * With the keyboard: the arrows turn the model, and move it with Shift.
+      Plus and minus zoom, Home shows everything and Space plays.
 
     Signals
     -------
@@ -56,11 +58,13 @@ class ModelView(QWidget):
         self._timer = QTimer(self, interval=INTERVAL)
         self._timer.timeout.connect(self._advance)
         self.setMinimumSize(200, 200)
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip(
             "Drag with the left button to turn the model, and with the "
             "right button to move it. Scroll to zoom, double click to see "
-            "everything.")
+            "everything.\nWith the keyboard: the arrows turn the model, and "
+            "move it with Shift. Plus and minus zoom, Home shows everything "
+            "and Space plays.")
 
     # Content
 
@@ -336,6 +340,31 @@ class ModelView(QWidget):
 
     def mouseDoubleClickEvent(self, event):
         self.zoom, self.pan = 1., np.zeros(2)
+        self.update()
+
+    def keyPressEvent(self, event):
+        """Turn, move and zoom as the mouse does, see the class"""
+        keys = Qt.Key
+        steps = {keys.Key_Left: (-1, 0), keys.Key_Right: (1, 0),
+                 keys.Key_Up: (0, -1), keys.Key_Down: (0, 1)}
+        key = event.key()
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if key in steps and shift:
+            self.pan = self.pan + 20.*np.array(steps[key])
+        elif key in steps:  # As a drag of ten points
+            self.azimuth -= 5.*steps[key][0]
+            self.elevation = float(np.clip(
+                self.elevation + 5.*steps[key][1], -90., 90.))
+        elif key in (keys.Key_Plus, keys.Key_Equal, keys.Key_Minus):
+            factor = 1/1.2 if key == keys.Key_Minus else 1.2
+            self.pan, self.zoom = self.pan*factor, self.zoom*factor
+        elif key == keys.Key_Home:
+            self.zoom, self.pan = 1., np.zeros(2)
+        elif key == keys.Key_Space and self.scene is not None and (
+                self.scene.deformation is not None):
+            self.pause() if self.is_playing else self.play()
+        else:
+            return super().keyPressEvent(event)
         self.update()
 
     def wheelEvent(self, event):

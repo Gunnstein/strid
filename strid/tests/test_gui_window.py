@@ -1098,6 +1098,32 @@ class TestEverydayUse(WindowTestCase):
         QTest.mouseDClick(view, Qt.MouseButton.LeftButton, pos=middle)
         self.assertEqual(view.zoom, 1.)
         np.testing.assert_allclose(view.pan, 0.)
+        # The same with the keyboard
+        keys, shift = Qt.Key, Qt.KeyboardModifier.ShiftModifier
+        azimuth, elevation = view.azimuth, view.elevation
+        QTest.keyClick(view, keys.Key_Right)
+        QTest.keyClick(view, keys.Key_Up)
+        self.assertEqual(view.azimuth, azimuth - 5.)
+        self.assertEqual(view.elevation, elevation - 5.)
+        for _ in range(40):
+            QTest.keyClick(view, keys.Key_Down)
+        self.assertEqual(view.elevation, 90.)
+        QTest.keyClick(view, keys.Key_Left, shift)
+        QTest.keyClick(view, keys.Key_Down, shift)
+        np.testing.assert_allclose(view.pan, [-20., 20.])
+        self.assertEqual(view.azimuth, azimuth - 5.)
+        QTest.keyClick(view, keys.Key_Plus)
+        self.assertAlmostEqual(view.zoom, 1.2)
+        np.testing.assert_allclose(view.pan, [-24., 24.])
+        QTest.keyClick(view, keys.Key_Minus)
+        self.assertAlmostEqual(view.zoom, 1.)
+        QTest.keyClick(view, keys.Key_Home)
+        np.testing.assert_allclose(view.pan, 0.)
+        self.assertFalse(view.is_playing)
+        QTest.keyClick(view, keys.Key_Space)
+        self.assertTrue(view.is_playing)
+        QTest.keyClick(view, keys.Key_Space)
+        self.assertFalse(view.is_playing)
 
     def test_rename_and_remove_in_table(self):
         window = self.window
