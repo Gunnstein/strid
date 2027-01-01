@@ -31,6 +31,28 @@ system identification. Listed on 1 January 2027.
      criterion on the relative uncertainty, which removes most noise poles.
    - It makes an identification slower and uses more memory, so it should
      be a choice which is off by default.
+   - Proposed design in core, not built:
+     - `CovarianceDrivenStochasticSID.find_covariance(block_rows,
+       num_blocks=50)`: the covariance of the correlation (block Toeplitz)
+       matrix from the blocks of the recording, in a factored form. Found
+       once and used for all model orders.
+     - `CovarianceDrivenStochasticSID.perform_with_uncertainty(order,
+       block_rows, covariance)`: as `perform`, and also the covariance of
+       the elements of `A` and `C`.
+     - `Mode.find_modes_from_ss(A, C, fs, covariance=None)`: the method
+       which exists, with one new optional argument which gives modes with
+       standard deviations.
+     - `UncertainMode(Mode)`: a mode with `std_f`, `std_xi` and `std_v`,
+       the last for the mode shape scaled to a largest element of 1. The
+       other choice is attributes on `Mode` which are None when they are
+       not found; the subclass leaves `Mode` as it is.
+     - Private functions in `_subspaceid.py` for the sensitivity of the
+       singular value decomposition, of `A` and `C`, and of the frequency,
+       damping and mode shape. Each is tested against finite differences.
+     - `strid.stabdiag.find_stability_levels`: an optional tolerance on the
+       relative standard deviation of the frequency, off by default.
+     - `perform`, the other identification classes and
+       `StabilizationDiagram` are not changed.
    - A cheaper alternative: identify each of about ten parts of the
      recording and report the scatter of the picked modes between them. No
      new mathematics in core, but cruder and slower, and not what is usually
