@@ -1432,7 +1432,7 @@ class Project(object):
             Length of the segments of the spectra
         background : str
             Behind the stabilization diagrams: "Singular values",
-            "PSD (trace)" or "None"
+            "PSD (trace)", "Picked modes and PSD" or "None"
         recordings : Optional[list[str]]
             Names of the recordings which are described, with their
             identifications. The others are listed in a table, and the modes

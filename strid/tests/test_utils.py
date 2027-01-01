@@ -243,6 +243,107 @@ class TestFindFRFMatrix(unittest.TestCase):
             find_frf_matrix(u, y, estimator="H3")
 
 
+class TestCorrelationMatrix(unittest.TestCase):
+    def setUp(self):
+        rng = np.random.RandomState(1)
+        self.x = rng.normal(size=(2, 4000))
+        self.y = rng.normal(size=(3, 4000)) + 5.
+
+    def test_shape(self):
+        R = find_correlation_matrix(self.x, self.y, 32)
+        self.assertEqual(R.shape, (2, 3, 32))
+        self.assertTrue(np.isrealobj(R))
+
+    def test_equal_to_sum_of_products_in_one_segment(self):
+        x, y = self.x[:, :64], self.y[:, :64]
+        R = find_correlation_matrix(x, y, 32)
+        x0 = x - x.mean(axis=1, keepdims=True)
+        y0 = y - y.mean(axis=1, keepdims=True)
+        for k in (0, 1, 7, 31):
+            expected = x0[:, :64-k] @ y0[:, k:].T / (64 - k)
+            np.testing.assert_allclose(R[:, :, k], expected, atol=1e-12)
+
+    def test_unbiased_at_long_lags(self):
+        x = np.random.RandomState(4).normal(size=200150)
+        R = find_correlation_matrix(x[150:], x[:-150], 200)[0, 0]
+        # y is x delayed by 150 samples, and the variance of x is 1
+        np.testing.assert_allclose(R[150], 1., atol=.03)
+        np.testing.assert_allclose(np.delete(R, 150), 0., atol=.03)
+
+    def test_segment_not_longer_than_the_signals(self):
+        R = find_correlation_matrix(self.x[:, :40], self.y[:, :40], 64)
+        self.assertEqual(R.shape, (2, 3, 40))
+
+    def test_wrong_maxlag(self):
+        with self.assertRaises(ValueError):
+            find_correlation_matrix(self.x, self.y, 0)
+
+
+class TestModalCorrelationMatrix(unittest.TestCase):
+    def setUp(self):
+        self.fs = 20.
+        rng = np.random.RandomState(2)
+        self.modes = [
+            Mode(2*np.pi*f*(-xi + 1j*np.sqrt(1 - xi**2)),
+                 rng.normal(size=3) + .1j*rng.normal(size=3))
+            for f, xi in ((1., .02), (2.5, .01), (2.6, .03))]
+        g = rng.normal(size=(3, 2)) + 1j*rng.normal(size=(3, 2))
+        k = np.arange(256)
+        self.R = sum(
+            2*np.real(g[r][:, None, None]*m.eigenvector[None, :, None]
+                      * np.exp(m.eigenvalue/self.fs*k)[None, None, :])
+            for r, m in enumerate(self.modes))
+        self.parts = [
+            2*np.real(g[r][:, None, None]*m.eigenvector[None, :, None]
+                      * np.exp(m.eigenvalue/self.fs*k)[None, None, :])
+            for r, m in enumerate(self.modes)]
+
+    def test_exact_with_all_modes(self):
+        found = find_modal_correlation_matrix(self.modes, self.R, self.fs)
+        self.assertEqual(found.shape, self.R.shape)
+        np.testing.assert_allclose(found, self.R, atol=1e-9)
+
+    def test_noise_at_lag_zero_is_left_out(self):
+        R = self.R.copy()
+        R[:, :, 0] += 100.
+        found = find_modal_correlation_matrix(self.modes, R, self.fs)
+        np.testing.assert_allclose(found, self.R, atol=1e-8)
+
+    def test_one_mode_explains_its_part(self):
+        found = find_modal_correlation_matrix(
+            self.modes[:1], self.R, self.fs)
+        error = np.linalg.norm(found - self.parts[0])
+        self.assertLess(error, .05*np.linalg.norm(self.parts[0]))
+        self.assertGreater(np.linalg.norm(found - self.R),
+                           .5*np.linalg.norm(self.R))
+
+    def test_no_modes(self):
+        found = find_modal_correlation_matrix([], self.R, self.fs)
+        self.assertEqual(found.shape, self.R.shape)
+        self.assertFalse(found.any())
+
+    def test_simulated_shear_frame(self):
+        sf = ShearFrame(4, 1e3, 1e6)
+        w = np.array([sf.get_natural_frequency(r) for r in range(1, 5)])
+        sf.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
+        modes = [
+            Mode(wr*(-sf.get_rayleigh_damping_ratio(r)
+                     + 1j*np.sqrt(1 - sf.get_rayleigh_damping_ratio(r)**2)),
+                 sf.get_mode_shape(r))
+            for r, wr in zip(range(1, 5), w)]
+        fs = 25.
+        t = np.arange(0., 2000., 1/fs)
+        y = sf.simulate(t, np.random.RandomState(3).normal(
+            size=(4, t.size)))[0]
+        R = find_correlation_matrix(y, y, 256)
+        found = find_modal_correlation_matrix(modes, R, fs)
+        rest = np.linalg.norm((found - R)[:, :, 1:])
+        self.assertLess(rest, .2*np.linalg.norm(R[:, :, 1:]))
+        # Without the first mode, much is left
+        found = find_modal_correlation_matrix(modes[1:], R, fs)
+        self.assertGreater(np.linalg.norm((found - R)[:, :, 1:]), 2*rest)
+
+
 class TestMacMatrix(unittest.TestCase):
     def setUp(self):
         rng = np.random.default_rng(0)

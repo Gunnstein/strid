@@ -2175,6 +2175,99 @@ class TestExample(unittest.TestCase):
             other.recordings["Example frame"].data, recording.data)
 
 
+class TestModalPSD(unittest.TestCase):
+    """The spectrum of the picked modes over that of the measurement"""
+    def setUp(self):
+        self.project = project = Project()
+        project.add_example()
+        project.add_identification("ssi", "Example frame",
+                                   orders=range(20, 31, 2), block_rows=20)
+        project.run("ssi")
+        self.item = project.identifications["ssi"]
+        self.recording = project.recordings["Example frame"]
+        self.y, self.fs = self.recording.y, self.recording.fs_processed
+
+    def find(self, frequencies):
+        from strid.gui._spectra import find_modal_psd
+        for f in frequencies:
+            self.project.pick("ssi", 30, f)
+        return find_modal_psd(
+            self.y, self.fs, [x.mode for x in self.item.picked], 2048)
+
+    def test_all_modes_follow_the_measurement(self):
+        f, measured, modal, share = self.find(
+            [1.43, 4.18, 6.59, 8.47, 9.66])
+        self.assertEqual(f.shape, measured.shape)
+        self.assertEqual(f.shape, modal.shape)
+        np.testing.assert_allclose(f[-1], self.fs/2)
+        self.assertGreater(share, .8)
+        for mode in (x.mode for x in self.item.picked):
+            k = np.argmin(abs(f - mode.f))
+            np.testing.assert_allclose(modal[k], measured[k], rtol=.5)
+
+    def test_a_mode_which_is_not_picked_is_not_followed(self):
+        f, measured, modal, share = self.find([1.43, 4.18, 6.59])
+        self.assertLess(share, .75)
+        k = np.argmin(abs(f - 8.47))
+        self.assertLess(modal[k], .1*measured[k])
+        k = np.argmin(abs(f - 4.18))
+        np.testing.assert_allclose(modal[k], measured[k], rtol=.5)
+        more = self.find([8.47, 9.66])[3]
+        self.assertGreater(more, share + .1)
+
+    def test_no_modes(self):
+        f, measured, modal, share = self.find([])
+        self.assertFalse(modal.any())
+        self.assertEqual(share, 0.)
+        self.assertGreater(measured.max(), 0.)
+
+    def test_same_level_as_the_psd_of_welch(self):
+        from strid.gui._spectra import find_psd
+        f, measured, _, _ = self.find([])
+        f2, psd = find_psd(self.y, self.fs, 2048)
+        np.testing.assert_allclose(f, f2)
+        welch = np.abs(np.trace(psd))
+        # The mean over the band, the estimates have different windows
+        np.testing.assert_allclose(
+            measured[5:].mean(), welch[5:].mean(), rtol=.05)
+
+    def test_figure_and_report(self):
+        from matplotlib.figure import Figure
+        for f in (1.43, 4.18):
+            self.project.pick("ssi", 30, f)
+        figure = Figure()
+        _figures.draw_stabilization(
+            figure, self.item, self.recording, "Picked modes and PSD")
+        labels = [text.get_text() for legend in figure.legends
+                  for text in legend.get_texts()] + [
+            text.get_text() for axes in figure.axes
+            if axes.get_legend() is not None
+            for text in axes.get_legend().get_texts()]
+        self.assertTrue(any(
+            x.startswith("PSD of the picked modes, ") for x in labels),
+            labels)
+        self.assertIn("PSD (trace)", labels)
+        # Without picked modes there is only the measurement
+        self.project.unpick_all("ssi")
+        figure = Figure()
+        _figures.draw_stabilization(
+            figure, self.item, self.recording, "Picked modes and PSD")
+        lines = [line for axes in figure.axes for line in axes.lines
+                 if line.get_label().startswith("PSD of the picked")]
+        self.assertEqual(lines, [])
+        # Modes of other channels than those of the recording are left out
+        self.project.pick("ssi", 30, 1.43)
+        self.project.set_channel("Example frame", 0, enabled=False)
+        recording = self.project.recordings["Example frame"]
+        figure = Figure()
+        _figures.draw_stabilization(
+            figure, self.item, recording, "Picked modes and PSD")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "report.html")
+            self.project.save_report(path, background="Picked modes and PSD")
+            self.assertGreater(os.path.getsize(path), 10000)
+
+
 class TestGuide(unittest.TestCase):
     def test_markdown(self):
         from strid.gui._guide import convert_markdown

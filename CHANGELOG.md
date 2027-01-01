@@ -26,6 +26,9 @@
     modes found again in the others, and the modes followed from
     recording to recording.
   - Frequency and damping ratio of a mode from a free decay.
+  - A check of the picked modes: the PSD which they can give is drawn over
+    the measured PSD in the stabilization diagram, and is updated when a
+    mode is picked.
   - The guide is installed with the program, *Help > Guide* opens it in the
     browser.
   - *Help > Example data* adds simulated measurements of a shear frame, with
@@ -50,6 +53,10 @@
   suggest the physical modes.
 - `strid.find_similar_modes`: the same mode in the other model orders, to see
   how much its frequency and damping ratio vary.
+- `strid.find_correlation_matrix` and
+  `strid.find_modal_correlation_matrix`: the correlations between channels,
+  and the part of them which a set of modes can give. The spectra of the
+  two show which peaks of a measurement the modes explain.
 - `strid.find_free_decay`: frequency and damping ratio of a mode from the
   envelope of a free decay.
 - `strid.merge_modes`: one mode shape from several recordings, where some of

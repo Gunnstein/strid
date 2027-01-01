@@ -502,7 +502,8 @@ def draw_stabilization(figure, identification, recording=None,
     recording : Optional[Recording]
         The recording of the identification, for the background
     background : str
-        "Singular values" of the PSD matrix, "PSD (trace)" or "None"
+        "Singular values" of the PSD matrix, "PSD (trace)", "Picked modes
+        and PSD" for the PSD with that of the picked modes, or "None"
     nperseg : int
         Length of the segments of the spectra in the background
     only_stable : bool
@@ -538,7 +539,28 @@ def draw_stabilization(figure, identification, recording=None,
     if recording is not None and background != "None" and len(
             recording.find_indices("output")):
         y, fs_now = recording.y, recording.fs_processed
-        if background.startswith("PSD"):
+        colors = ["#888888", MUTED, MUTED]
+        if background.startswith("Picked"):
+            # What the picked modes explain of the measurement
+            picked = [x.mode for x in identification.picked
+                      if len(x.mode.eigenvector) == len(y)]
+            f, measured, modal, share = _spectra.find_modal_psd(
+                y, fs_now, picked, nperseg)
+            low = np.abs(measured[1:]).max()*1e-12
+            curves = [np.maximum(measured, low)]
+            label = "PSD (trace)"
+            extra = None
+            if picked:
+                # The sum of the modes can be negative between them, where
+                # it is drawn along the bottom of the figure
+                curves.append(np.maximum(modal, max(
+                    .5*curves[0][1:].min(), 1e-5*curves[0][1:].max())))
+                colors[1] = INK
+                extra, = axes_back.plot([], [], color=INK, lw=1.2)
+                extra.set_label(
+                    "PSD of the picked modes, {0:.0f} % of the "
+                    "correlations".format(100*share))
+        elif background.startswith("PSD"):
             f, psd = _spectra.find_psd(y, fs_now, nperseg)
             curves = [np.abs(np.trace(psd))]
             label = "PSD (trace)"
@@ -548,11 +570,14 @@ def draw_stabilization(figure, identification, recording=None,
             label = "Singular values of the PSD"
         for number, curve in enumerate(curves):
             line, = axes_back.semilogy(
-                f[1:], curve[1:], color="#888888" if number == 0 else MUTED,
-                lw=1. if number == 0 else .7)
+                f[1:], curve[1:], color=colors[number],
+                lw=1. if number == 0 else 1.2 if colors[number] == INK
+                else .7)
             if number == 0:
                 line.set_label(label)
                 handles.append(line)
+                if background.startswith("Picked") and extra is not None:
+                    handles.append(extra)
         limit_decades(axes_back, [curve[1:] for curve in curves], 6)
     flat = [(mode, order, level) for order in sorted(modes)
             for mode, level in zip(modes[order], levels[order])

@@ -335,7 +335,10 @@ class StabilizationPanel(FigurePanel):
         self.background = self.add_choice(
             BACKGROUNDS, "The spectrum behind the poles: the singular values "
             "of the PSD matrix of the outputs, or the sum of the PSD of all "
-            "outputs.", lambda _: self.redraw())
+            "outputs.\nPicked modes and PSD: the PSD which the picked modes "
+            "can give is drawn over the measured one. A peak which it does "
+            "not follow is a mode which is not picked, and a peak with "
+            "another width has another damping.", lambda _: self.redraw())
         self.add_figure_buttons()
         self.status = make_hint("")
         self.table = ModeTable()

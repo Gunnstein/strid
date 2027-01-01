@@ -378,7 +378,7 @@ def make_report(project, title=None, nperseg=2048,
         Length of the segments of the spectra
     background : str
         What is drawn behind the stabilization diagrams: "Singular values",
-        "PSD (trace)" or "None"
+        "PSD (trace)", "Picked modes and PSD" or "None"
     recordings : Optional[list[str]]
         Names of the recordings which are described, with their
         identifications. The others are only listed. By default all.

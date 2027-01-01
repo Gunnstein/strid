@@ -154,7 +154,16 @@ def main():
 
     # Pick the modes with the mouse
     canvas = window.stabilization.canvas
-    for mode in exact:
+    for number, mode in enumerate(exact):
+        if number == 3:
+            # The check of the picked modes, with three of the five
+            background = window.stabilization.background
+            background.setCurrentText("Picked modes and PSD")
+            process(5)
+            canvas.draw()
+            save(window.stabilization.canvas, "modal-psd")
+            background.setCurrentText("Singular values")
+            process(5)
         canvas.draw()
         x, y_ = window.stabilization.plot.axes.transData.transform(
             (mode.f, 36))

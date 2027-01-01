@@ -35,8 +35,9 @@ system identification. Listed on 1 January 2027.
      recording and report the scatter of the picked modes between them. No
      new mathematics in core, but cruder and slower, and not what is usually
      meant by uncertainty bounds.
-3. **Check of the model against the measurement.** The spectrum of the
-   identified model drawn over the measured spectrum.
+3. **Check of the model against the measurement.** Done on 1 January
+   2027: "Picked modes and PSD" behind the stabilization diagram draws the
+   PSD which the picked modes can give over the measured PSD.
 
 ## Smaller
 

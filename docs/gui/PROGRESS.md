@@ -256,6 +256,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - Keyboard in the panels: Enter, F2 and Delete in the project tree; the
   arrows, plus, minus, Home and Space in the 3D view; the arrows and Enter
   in the stabilization diagram, where the tip shows the pole of the keyboard.
+- Check of the picked modes: the background "Picked modes and PSD" of the
+  stabilization diagram draws the PSD which the picked modes can give over
+  the measured PSD, and is updated at each pick. Core:
+  `strid.find_correlation_matrix` and `strid.find_modal_correlation_matrix`.
+- `docs/gui/TODO.md` lists features which strid does not have. FDD was
+  started in core and is kept in a git stash, not in the branch.
 
 ## Next
 

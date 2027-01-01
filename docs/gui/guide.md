@@ -241,6 +241,26 @@ poles of the model order below:
   scripts.
 - The curve behind the poles is the singular values of the PSD matrix, the
   trace of the PSD, or nothing.
+- **Picked modes and PSD** as the curve behind the poles is a check of the
+  modes you have picked. The black curve is the PSD which the picked modes
+  can give, over the measured PSD in grey, and it is updated each time a
+  mode is picked or removed.
+
+  ![The PSD of three picked modes over the measured PSD](images/modal-psd.png)
+
+  - A peak of the measurement which the black curve does not follow is a
+    mode which is not picked, as the two peaks to the right in the figure.
+  - A black peak which is narrower or wider than the measured one has
+    another damping ratio than the measurement.
+  - The legend tells how much of the correlations of the channels the
+    picked modes explain. A mode which does not raise the number is
+    probably not a mode of the structure.
+
+  Only how much each mode is excited is fitted to the measurement; the
+  frequencies, damping ratios and mode shapes are those of the picked
+  modes. The check is therefore a kind one: it shows if the modes can
+  explain the measurement. The calculation is
+  `strid.find_modal_correlation_matrix`.
 - Hold the mouse over a pole to see its frequency, damping and model
   order. **Click on a pole to pick it**, and click on a picked pole to
   remove it.

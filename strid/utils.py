@@ -10,6 +10,7 @@ __all__ = ["find_rayleigh_damping_coeffs", "get_frequency_vector",
            "modal_scale_factor", "modal_phase_collinearity",
            "mean_phase", "mean_phase_deviation", "find_psd_matrix",
            "find_positive_psd_matrix", "find_frf_matrix",
+           "find_correlation_matrix", "find_modal_correlation_matrix",
            "accelerance2receptance", "receptance2accelerance", "Mode",
            "find_mac_matrix", "normalize_mode_shape", "find_free_decay",
            "find_spikes", "remove_spikes"]
@@ -683,6 +684,106 @@ def find_positive_psd_matrix(x, y, nfft=2**9, window="rectangular"):
         )
     Rxy *= win
     return np.fft.rfft(Rxy)
+
+
+def find_correlation_matrix(x, y, maxlag):
+    """Estimate the correlations between x and y for lags from zero and up
+
+    The signals are split into segments without overlap, and the
+    correlations are the mean over the segments. The estimate is
+    unbiased: the sum of the products for a lag is divided by the number
+    of products.
+
+    Arguments
+    ---------
+    x, y : 2darray
+       Measurement matrix where each row corresponds to the entire time
+       series of a measurement channel.
+    maxlag : int
+        Number of lags. The segments are twice as long, or as long as the
+        signals if they are shorter than that.
+
+    Returns
+    -------
+    3darray
+        Correlation matrix where `R[i, j, k]` is the estimate of
+        E[x_i(t) y_j(t+k)] for the lag of `k` samples. The mean value of
+        each channel is removed first.
+
+    See Also
+    --------
+    find_positive_psd_matrix :
+        Fourier transform of the correlations for the positive lags.
+    find_modal_correlation_matrix :
+        The correlations which a set of modes can give.
+    """
+    x, y = np.atleast_2d(x), np.atleast_2d(y)
+    x = x - x.mean(axis=1, keepdims=True)
+    y = y - y.mean(axis=1, keepdims=True)
+    num_samples = min(x.shape[1], y.shape[1])
+    maxlag = int(maxlag)
+    if maxlag < 1 or num_samples < 1:
+        raise ValueError("`maxlag` and the number of samples must be 1 or "
+                         "larger")
+    size = min(2*maxlag, num_samples)
+    maxlag = min(maxlag, size)
+    G = np.zeros((x.shape[0], y.shape[0], size + 1), dtype=complex)
+    count = num_samples // size
+    for number in range(count):
+        part = slice(number*size, (number + 1)*size)
+        X = np.fft.rfft(x[:, part], 2*size)
+        Y = np.fft.rfft(y[:, part], 2*size)
+        G += X.conj()[:, None, :] * Y[None, :, :]
+    R = np.fft.irfft(G, 2*size)[:, :, :maxlag]
+    return R / (count*(size - np.arange(maxlag)))
+
+
+def find_modal_correlation_matrix(modes, R, fs):
+    """Find the correlations which a set of modes can give
+
+    The correlations of the response of a structure to white noise are a
+    sum of decaying oscillations, one for each mode,
+
+        R[i, j, k] = sum_r 2 Re(g_ri v_rj exp(lambda_r k / fs))
+
+    where `lambda_r` is the eigenvalue and `v_r` the mode shape of mode
+    `r`. The participation factors `g_r`, which tell how much each mode
+    is excited, are found by least squares from the correlations `R` for
+    the lags from 1 and up. Lag zero is left out since it also has the
+    measurement noise.
+
+    The result shows how much of the measurement the modes explain,
+    e.g. by a comparison of the spectra of `R` and of the result.
+
+    Arguments
+    ---------
+    modes : list[strid.Mode]
+        The modes, with one element in the mode shape for each channel
+        on the second axis of `R`.
+    R : 3darray
+        Correlation matrix where `R[i, j, k]` is the correlation between
+        reference `i` and response `j` at the lag of `k` samples, as
+        returned by `find_correlation_matrix`.
+    fs : float
+        Sampling rate (Hz)
+
+    Returns
+    -------
+    3darray
+        The correlations of the modes, with the shape of `R`.
+    """
+    R = np.asarray(R, dtype=float)
+    if len(modes) == 0 or R.shape[2] < 2:
+        return np.zeros_like(R)
+    lags = np.arange(R.shape[2])
+    B = np.array([np.outer(mode.eigenvector, np.exp(mode.eigenvalue/fs*lags))
+                  for mode in modes])
+    # Real unknowns: the real and the imaginary part of each factor
+    D = np.concatenate([2*B.real, -2*B.imag]).reshape(2*len(modes), -1).T
+    fitted = np.tile(lags > 0, R.shape[1])
+    targets = R.reshape(R.shape[0], -1).T
+    factors = np.linalg.lstsq(D[fitted], targets[fitted], rcond=None)[0]
+    return (D @ factors).T.reshape(R.shape)
 
 
 def find_frf_matrix(u, y, estimator="H1", **kwargs):

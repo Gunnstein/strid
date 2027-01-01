@@ -561,6 +561,43 @@ class TestKeyboard(WindowTestCase):
         self.process()
         self.assertIs(QApplication.focusWidget(), window.tree)
 
+    def test_psd_of_the_picked_modes_follows_the_picks(self):
+        """The check of the picked modes is drawn again after each pick"""
+        window, panel = self.window, self.window.stabilization
+        self.run_command("project = Project()")
+        self.run_command("project.add_recording('a', y, fs)")
+        self.run_command("project.add_identification('ssi', 'a', "
+                         "orders=range(4, 13, 2), block_rows=10)")
+        self.run_command("project.run('ssi')")
+        window.show_panel("Stabilization")
+        panel.background.setCurrentText("Picked modes and PSD")
+        self.process()
+
+        def find_shares():
+            self.process()
+            panel.canvas.draw()
+            legend = panel.plot.axes.get_legend()
+            return [int(text.get_text().split(", ")[1].split(" %")[0])
+                    for text in legend.get_texts()
+                    if text.get_text().startswith("PSD of the picked")]
+        self.assertEqual(find_shares(), [])
+        item = self.project.identifications["ssi"]
+        stable = [mode.f for mode, level in zip(*(
+            x[item.orders[-1]] for x in item.find_poles())) if level == 3]
+        self.run_command("project.pick('ssi', {0}, {1!r})".format(
+            item.orders[-1], float(stable[0])))
+        first = find_shares()
+        self.assertEqual(len(first), 1)
+        self.run_command("project.pick('ssi', {0}, {1!r})".format(
+            item.orders[-1], float(stable[1])))
+        second = find_shares()
+        self.assertGreater(second[0], first[0])
+        self.assertEqual(window.notice.text(), "")
+        self.run_command("project.undo()")
+        self.assertEqual(find_shares(), first)
+        panel.background.setCurrentText("Singular values")
+        self.assertEqual(find_shares(), [])
+
     def test_tab_through_a_dialog(self):
         """Tab goes through the fields from the top, and then the buttons"""
         from PySide6.QtWidgets import (

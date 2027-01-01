@@ -27,7 +27,8 @@ DEFAULTS = {
 # What is remembered by itself, in state.toml
 STATE = {"files": {"recent": [], "folder": "", "data_folder": ""},
          "window": {"geometry": "", "layout": ""}}
-BACKGROUNDS = ("Singular values", "PSD (trace)", "None")
+BACKGROUNDS = ("Singular values", "PSD (trace)", "Picked modes and PSD",
+               "None")
 METHOD_NAMES = ("ssi-cov", "ssi-data", "csi", "plscf-frf", "plscf-psd")
 _CHOICES = {("log", "level"): LEVELS,
             ("spectra", "background"): BACKGROUNDS,
