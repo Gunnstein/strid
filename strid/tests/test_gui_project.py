@@ -2262,6 +2262,16 @@ class TestFileFormat(unittest.TestCase):
         strid.gui.add_file_format("frame", [".frame"], find_variables)
         self.assertEqual(strid.gui.read_file(self.path).fs, 50.)
 
+    def test_format_of_an_extension_which_is_not_installed(self):
+        self.readers.FORMATS.pop(".h5", None)
+        path = self.path + ".h5"
+        os.replace(self.path, path)
+        with self.assertRaisesRegex(strid.gui.ReadError, "strid-files"):
+            strid.gui.read_file(path)
+        strid.gui.add_file_format("frame", [".h5"], lambda path: {
+            "y": self.y, "fs": 10.})
+        self.assertEqual(strid.gui.read_file(path).fs, 10.)
+
     def test_error_of_the_reader(self):
         def fail(path):
             raise strid.gui.ReadError("This file is from another logger")

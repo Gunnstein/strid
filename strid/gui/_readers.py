@@ -23,6 +23,9 @@ FORMATS = {
 
 # Formats from other packages: the function which reads the arrays, by name
 _EXTRA = {}
+# Files which are never text, and the extension of strid which reads them
+_EXTENSIONS = {suffix: "strid-files" for suffix in (
+    ".tdms", ".h5", ".hdf5", ".hdf", ".he5")}
 
 
 def add_file_format(name, suffixes, find_variables):
@@ -119,6 +122,11 @@ def find_format(path, format=None):
                 format, ", ".join(sorted(set(FORMATS.values())))))
         return format
     suffix = os.path.splitext(path)[1].lower()
+    if suffix in _EXTENSIONS and suffix not in FORMATS:
+        raise ReadError(
+            "Files of the type {0} are read by the extension {1}, which is "
+            "not installed. See Extensions in the guide.".format(
+                suffix, _EXTENSIONS[suffix]))
     return FORMATS.get(suffix, "text")
 
 

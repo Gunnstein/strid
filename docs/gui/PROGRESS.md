@@ -275,6 +275,12 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   which gave a wrong rate without a warning for the second group of an HDF5
   file. A rate of another group is used only if all the rates are equal.
   A TDMS channel with date and time is read as the time.
+- A TDMS or HDF5 file without the extension strid-files, e.g. a project
+  which has the path to one: the message names the extension. Before, the
+  file was read as text, "There are no rows with numbers in the file".
+- The import dialog with a large file (24 channels, 2 million samples):
+  6 s for each change of an option, of which 5 s are the checks of the data
+  (spikes) and not the reading. Not changed.
 
 ## Next
 
