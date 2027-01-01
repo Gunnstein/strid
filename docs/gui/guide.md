@@ -237,7 +237,8 @@ are a help, not an answer: look at them in the diagram.
 
 The table **Picked modes** shows the name, natural frequency f, damping
 ratio ξ, modal phase collinearity MPC, mean phase MP and mean phase
-deviation MPD of each picked mode. **ξ range** is the lowest and highest
+deviation MPD of each picked mode. The mean phase is given for the shape
+with a real largest component, between -90° and 90°. **ξ range** is the lowest and highest
 damping ratio of the same mode among the stable poles of all model orders;
 hold the mouse over it to see how many orders have the mode, and the range
 of the frequency. A wide range shows that the damping is uncertain. A narrow

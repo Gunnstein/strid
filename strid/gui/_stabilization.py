@@ -14,6 +14,7 @@ from ._files import save_file
 from ._forms import FormDialog, NumberBox, make_hint
 from ._panels import (
     FigurePanel, Table, make_button, set_items)
+from ._identify import find_mean_phase
 from ._tables import TABLE_FILTERS, format_range, write_table
 
 _HEADERS = ("Name", "f [Hz]", "ξ [%]", "ξ range [%]", "MPC [%]", "MP [°]",
@@ -50,8 +51,8 @@ def find_mode_rows(identification):
         mode = picked.mode
         with np.errstate(divide="ignore", invalid="ignore"):
             rows.append((picked.name, mode.f, mode.xi*100, mode.mpc*100,
-                         np.degrees(mode.mp), np.degrees(mode.mpd),
-                         picked.order))
+                         np.degrees(find_mean_phase(mode.v)),
+                         np.degrees(mode.mpd), picked.order))
         poles = identification.find_variation(mode)
         f, xi = [x.f for x in poles], [x.xi*100 for x in poles]
         rows[-1] += (len(poles),) + (

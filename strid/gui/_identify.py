@@ -105,6 +105,33 @@ METHODS = OrderedDict((method.name, method) for method in [
 ])
 
 
+def find_mean_phase(shape):
+    """Mean phase of a mode shape when its largest component is real
+
+    The scale of an identified mode shape is an arbitrary complex number,
+    and so is its mean phase. Here the shape is turned such that the
+    largest component is real, as it is shown with the default scaling, and
+    the angle is given between -pi/2 and pi/2: zero for a real mode shape.
+
+    Arguments
+    ---------
+    shape : 1darray
+
+    Returns
+    -------
+    float
+        The mean phase (rad), nan for a shape of zeros
+    """
+    shape = np.asarray(shape, complex)
+    largest = shape[np.argmax(np.abs(shape))] if shape.size else 0.
+    if not np.isfinite(largest) or largest == 0:
+        return np.nan
+    angle = strid.mean_phase(shape*np.conj(largest)/abs(largest))
+    angle = (angle + np.pi/2) % np.pi - np.pi/2
+    # The two ends of the range are the same line
+    return -angle if np.isclose(angle, -np.pi/2) else angle
+
+
 def make_estimator(method, y, fs, u=None, references=None, **parameters):
     """The estimator of strid for a method, and a function for one order
 

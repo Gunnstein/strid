@@ -2080,6 +2080,27 @@ class TestTables(unittest.TestCase):
             self.assertFalse(os.path.exists(path))
 
 
+class TestMeanPhase(unittest.TestCase):
+    def test_mean_phase(self):
+        from strid.gui._identify import find_mean_phase
+        rng = np.random.default_rng(3)
+        real = np.array([.3, -.8, 1., .5])
+        self.assertAlmostEqual(find_mean_phase(real), 0.)
+        self.assertAlmostEqual(find_mean_phase(-real), 0.)
+        # The scale of the shape does not count
+        shape = real + .1j*rng.normal(size=4)
+        value = find_mean_phase(shape)
+        self.assertLess(abs(value), .2)
+        for factor in (1j, -2., np.exp(2.5j), .01*np.exp(-1j)):
+            self.assertAlmostEqual(find_mean_phase(factor*shape), value)
+        # Out of phase with the largest component
+        other = find_mean_phase([1., .5j, .6j, -.7j])
+        self.assertAlmostEqual(other, np.pi/2)
+        self.assertTrue(np.isnan(find_mean_phase(np.zeros(3))))
+        self.assertTrue(np.isnan(find_mean_phase([])))
+        self.assertAlmostEqual(find_mean_phase([2j]), 0.)
+
+
 class TestExample(unittest.TestCase):
     def test_example(self):
         from strid.gui._example import make_example

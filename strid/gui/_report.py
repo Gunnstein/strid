@@ -12,7 +12,7 @@ import numpy as np
 import strid
 from . import _figures
 from ._compare import HEADERS
-from ._identify import METHODS
+from ._identify import METHODS, find_mean_phase
 from ._scene import Scene
 from ._tables import format_range
 
@@ -217,8 +217,8 @@ def _describe_modes(project, name):
             rows.append((picked.name, mode.f, 100*mode.xi,
                          format_range(min(xi), max(xi)) if xi else "",
                          100*mode.mpc,
-                         np.degrees(mode.mp), np.degrees(mode.mpd),
-                         picked.order or None))
+                         np.degrees(find_mean_phase(mode.v)),
+                         np.degrees(mode.mpd), picked.order or None))
     headers = ["Mode", "f [Hz]", "ξ [%]", "ξ range [%]", "MPC [%]", "MP [°]",
                "MPD [°]", "Order"]
     formats = ["{0}", "{0:.4f}", "{0:.3f}", "{0}", "{0:.1f}", "{0:z.1f}",
@@ -233,7 +233,8 @@ def _describe_modes(project, name):
         '<p class="note">f: natural frequency. ξ: damping ratio, '
         + ("with the lowest and highest value of the same mode in the other "
            "model orders. " if 3 in used else "") + "MPC: modal "
-        "phase collinearity, 100 % for a real mode shape. MP: mean phase. "
+        "phase collinearity, 100 % for a real mode shape. MP: mean phase when the "
+        "largest component is real. "
         "MPD: mean phase deviation, 0° for a real mode shape.</p>")
     try:
         shapes = [project.find_shape(name, picked.name) for picked in modes]

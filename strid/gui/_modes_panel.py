@@ -18,6 +18,7 @@ from ._model_view import ModelView, VIEWS
 from ._panels import (
     FigurePanel, FlowLayout, Table, make_button, set_items)
 from ._scene import Scene
+from ._identify import find_mean_phase
 from ._tables import TABLE_FILTERS, write_table
 
 NORMALIZATIONS = (("Largest component is 1", "max"),
@@ -458,7 +459,8 @@ class ModesPanel(FigurePanel):
                 "<b>{0}</b>: {1:.4f} Hz, ξ {2:.3f} %, MPC {3:.1f} %, "
                 "MP {4:z.1f}°, MPD {5:.1f}°".format(
                     picked.name, mode.f, 100*mode.xi, 100*mode.mpc,
-                    np.degrees(mode.mp), np.degrees(mode.mpd)))
+                    np.degrees(find_mean_phase(mode.v)),
+                    np.degrees(mode.mpd)))
         warning = self._describe_merge(picked)
         if warning:
             self.summary.setText(
