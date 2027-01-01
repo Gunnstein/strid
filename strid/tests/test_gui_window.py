@@ -725,6 +725,13 @@ class TestFiles(WindowTestCase):
         self.assertIn("Added recording Example frame",
                       window.log_panel.toPlainText())
         self.assertTrue(window.data.isVisible())
+        window.actions_by_name["example_load"].trigger()
+        self.process()
+        self.assertEqual(self.project.recordings["Example frame 2"]
+                         .data.shape[0], 10)
+        self.assertEqual(window.notice.text(), "")
+        window.actions_by_name["undo"].trigger()
+        self.process()
         # The identified modes are shown when there are some, until
         # something else is chosen
         self.assertEqual(window.modes.identification, "Exact modes")

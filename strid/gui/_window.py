@@ -695,9 +695,10 @@ class MainWindow(ConfigActions, QMainWindow):
                 show):
             QDesktopServices.openUrl(QUrl.fromLocalFile(path))
 
-    def add_example(self):
+    def add_example(self, load=False):
         """Add simulated measurements, and show them"""
-        self.run_command("project.add_example()")
+        self.run_command("project.add_example({0})".format(
+            "load=True" if load else ""))
         self.show_panel("Data")
 
     def show_guide(self):

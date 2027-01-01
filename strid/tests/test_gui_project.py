@@ -2104,7 +2104,8 @@ class TestMeanPhase(unittest.TestCase):
 class TestExample(unittest.TestCase):
     def test_example(self):
         from strid.gui._example import make_example
-        y, modes = make_example(duration=60.)
+        y, u, modes = make_example(duration=60.)
+        self.assertEqual(u.shape, y.shape)
         self.assertEqual(y.shape, (5, 1800))
         f = np.array([mode.f for mode in modes])
         xi = np.array([mode.xi for mode in modes])
@@ -2139,6 +2140,18 @@ class TestExample(unittest.TestCase):
         self.assertEqual(len(comparison.pairs), 5)
         self.assertGreater(
             min(comparison.mac[i, j] for i, j in comparison.pairs), .98)
+        # With the load, for the methods which use it
+        third = project.add_example(duration=120., load=True)
+        self.assertEqual([c.kind for c in third.channels],
+                         ["output"]*5 + ["input"]*5)
+        self.assertEqual(third.channels[5].name, "load 1")
+        project.add_identification(
+            "csi", third.name, method="csi", orders=range(10, 31, 4),
+            block_rows=20)
+        project.run("csi")
+        found = sorted(mode.f for _, mode, _ in project.suggest_modes(
+            "csi"))
+        np.testing.assert_allclose(found, f, rtol=.01)
         # And a script gives the same data
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "p.strid")

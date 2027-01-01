@@ -30,6 +30,8 @@ def make_example(storeys=5, duration=600., fs=30., seed=1):
     -------
     y : 2darray
         Acceleration of each floor, from the lowest
+    u : 2darray
+        The load on each floor, without noise
     modes : list[strid.Mode]
         The exact modes of the frame
     """
@@ -40,11 +42,12 @@ def make_example(storeys=5, duration=600., fs=30., seed=1):
     frame.set_rayleigh_damping_matrix(w[[0, -1]], [.02, .02])
     xi = np.array([frame.get_rayleigh_damping_ratio(i) for i in numbers])
     t = np.arange(0., duration, 1/fs)
-    acc, _, _ = frame.simulate(t, rng.normal(size=(storeys, t.size)))
+    u = rng.normal(size=(storeys, t.size))
+    acc, _, _ = frame.simulate(t, u)
     y = acc + .1*acc.std()*rng.normal(size=acc.shape)
     modes = [strid.Mode(-xi[i]*w[i] + 1j*w[i]*np.sqrt(1 - xi[i]**2),
                         frame.get_mode_shape(i + 1)) for i in range(storeys)]
-    return y, modes
+    return y, u, modes
 
 
 def make_example_model(storeys=5):

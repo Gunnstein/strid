@@ -217,7 +217,7 @@ class Project(object):
                     name, *recording.data.shape, recording.fs)
         return recording
 
-    def add_example(self, name="Example frame", duration=600.):
+    def add_example(self, name="Example frame", duration=600., load=False):
         """Add simulated measurements of a shear frame, to try the program
 
         The recording has the accelerations of the five floors of a frame
@@ -235,6 +235,9 @@ class Project(object):
             several examples can be used to follow the modes over time.
         duration : float
             Length of the recording (s)
+        load : bool
+            Add the load on each floor as input channels too, to try the
+            methods which use a measured load
 
         Returns
         -------
@@ -245,11 +248,15 @@ class Project(object):
         while free in self.recordings:
             number += 1
             free = "{0} {1}".format(name, number)
-        y, modes = make_example(duration=duration, seed=number)
+        y, u, modes = make_example(duration=duration, seed=number)
         labels = len(self._labels)
         names = ["floor {0}".format(i + 1) for i in range(len(y))]
-        recording = self.add_recording(
-            free, y, 30., [Channel(x, "m/s²") for x in names])
+        channels = [Channel(x, "m/s²") for x in names]
+        if load:
+            y = np.vstack([y, u])
+            channels += [Channel("load {0}".format(i + 1), "N", "input")
+                         for i in range(len(u))]
+        recording = self.add_recording(free, y, 30., channels)
         if self.spatial_model is None:
             self.set_spatial_model(make_example_model(), names)
         if "Exact modes" not in self.references and (

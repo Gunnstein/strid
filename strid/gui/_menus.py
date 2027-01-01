@@ -196,6 +196,10 @@ def make_menus(window):
     add(menu, "example", "&Example data",
         "Add simulated measurements of a shear frame, to try the program",
         window.add_example)
+    add(menu, "example_load", "Example data with the &load",
+        "The same, with the load on each floor as inputs, to try the "
+        "methods which use a measured load",
+        lambda: window.add_example(load=True))
     add(menu, "about", "&About strid", "The version of the program",
         lambda: QMessageBox.about(window, "About strid", _ABOUT.format(
             version=strid.__version__)))

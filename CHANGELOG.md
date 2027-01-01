@@ -29,7 +29,8 @@
   - The guide is installed with the program, *Help > Guide* opens it in the
     browser.
   - *Help > Example data* adds simulated measurements of a shear frame, with
-    a spatial model and the exact modes, to try the program with.
+    a spatial model and the exact modes, to try the program with, also with
+    the load as inputs.
   - Project file in an open, versioned format without pickle, undo and
     redo, recovery, report as HTML or PDF, and the session as a plain
     Python script which gives the same numbers.
