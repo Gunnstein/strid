@@ -223,6 +223,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - The tests run on macOS too, also with its own windows. `gui.wait()` never
   returned there when several identifications ran, which is corrected.
 
+- The oldest versions which work are known: numpy 1.23.2 and scipy 1.9.2, the
+  first for Python 3.11, and matplotlib 3.6.2 for the user interface. The
+  full check runs with them.
+
 ## Next
 
 What is found by using the program.

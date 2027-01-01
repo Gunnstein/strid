@@ -34,7 +34,8 @@ gui = [
     "pyside6-essentials>=6.6",
     "qtconsole>=5.5",
     "ipykernel>=6.4",
-    "openpyxl",
+    "matplotlib>=3.6.2",
+    "openpyxl>=3.0.4",
 ]
 
 [project.scripts]

@@ -2044,7 +2044,8 @@ class TestTables(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "table.XLSX")
             write_table(path, self.headers, self.rows)
-            book = openpyxl.load_workbook(path)
+            with open(path, "rb") as file:
+                book = openpyxl.load_workbook(file)
             sheet = book.active
             self.assertEqual(
                 list(sheet.values),
