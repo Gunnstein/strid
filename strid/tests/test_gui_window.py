@@ -447,9 +447,12 @@ class TestKeyboard(WindowTestCase):
             for _ in range(15):
                 self.process()
                 QTest.qWait(20)
-            chain = []
+            chain, seen = [], []
             for _ in range(60):
                 widget = dialog.focusWidget()
+                if seen and widget is seen[0]:
+                    break
+                seen.append(widget)
                 box = widget.parentWidget()
                 text = getattr(widget, "currentText", getattr(
                     widget, "text", lambda: ""))()
@@ -458,14 +461,12 @@ class TestKeyboard(WindowTestCase):
                     widget.mapTo(dialog, QPoint(0, 0)).y(),
                     box.title() if hasattr(box, "title") else "",
                     getattr(widget, "isReadOnly", lambda: False)()))
-                if len(chain) > 1 and chain[-1] == chain[0]:
-                    break
                 QTest.keyClick(widget, Qt.Key.Key_Tab)
                 self.process()
-            del widget, box
+            del widget, box, seen
             dialog.close()
             self.process()
-            return chain[:-1]
+            return chain
         dialog = IdentificationDialog(self.project, "a")
         chain = walk(dialog)
         self.assertEqual(
