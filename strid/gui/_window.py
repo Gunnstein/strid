@@ -20,7 +20,7 @@ from ._modes_panel import ModesPanel
 from ._panels import FigurePanel
 from ._program_log import ProgramLog
 from ._project import Project, ProjectError
-from ._readers import FILTERS, sort_names
+from ._readers import find_filters, sort_names
 from ._recovery import Recovery
 from ._settings_dialog import SettingsDialog
 from ._stabilization import StabilizationPanel
@@ -574,7 +574,7 @@ class MainWindow(ConfigActions, QMainWindow):
         files = self.config.state["files"]
         if path is None:
             path, _ = QFileDialog.getOpenFileNames(
-                self, "Import data", files["data_folder"], FILTERS)
+                self, "Import data", files["data_folder"], find_filters())
         if not path:
             return
         path, *others = [path] if isinstance(path, str) else sort_names(path)

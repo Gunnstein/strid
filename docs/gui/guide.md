@@ -92,6 +92,7 @@ and noise, to try
 | NumPy (`.npy`, `.npz`) | An array with channels by samples, or samples by channels |
 | MATLAB (`.mat`) | A matrix of the file, also inside a structure, or one array for each channel |
 | Excel (`.xlsx`) | A sheet with one column for each channel |
+| TDMS (`.tdms`) and HDF5 (`.h5`, `.hdf5`) | With the extension [strid-files](https://github.com/gunnstein/strid/tree/master/extensions/files), which is installed by itself |
 
 ![The import dialog](images/import.png)
 
@@ -627,6 +628,35 @@ adds a Qt widget as a tab beside the others. Let the entries run code by
 `window.run_command`, as the menus of the program do: the command is then
 shown in the console, and it can be undone. An extension which fails is
 written to the log, and the program starts without it.
+
+An extension can also add a file format to *File > Import data* and
+`read_file`, when the measurements of the file are arrays with names:
+
+```python
+# my_package/gui.py
+import numpy as np
+from strid.gui import ReadError, add_file_format
+
+
+def find_variables(path):
+    """The arrays of the file, by name"""
+    try:
+        y = np.loadtxt(path, skiprows=4)
+    except ValueError as error:
+        raise ReadError("Not a file from our logger") from error
+    return {"north [m/s2]": y[:, 0], "south [m/s2]": y[:, 1], "fs": 200.}
+
+
+def setup(window):
+    add_file_format("logger", [".lg1"], find_variables)
+```
+
+The arrays are chosen in the import dialog as the variables of a MATLAB
+file. A value named `fs` is the sampling rate, an array named `t` or
+`time` is the time, and the unit is read from a name such as
+`north [m/s2]`. The extension
+[strid-files](https://github.com/gunnstein/strid/tree/master/extensions/files) reads TDMS and HDF5 files
+in this way.
 
 ## Settings and log
 

@@ -2444,6 +2444,65 @@ class TestDialogs(WindowTestCase):
                         chosen, dialog.minimumSizeHint().height()))
                 dialog.reject()
 
+    def test_import_of_a_format_from_an_extension(self):
+        """An extension adds a file format, and the import reads it"""
+        from strid.gui import _readers
+        from strid.gui._dialogs import ImportDialog
+        from strid.gui._extensions import load_extensions
+        formats, extra = dict(_readers.FORMATS), dict(_readers._EXTRA)
+
+        def restore():
+            _readers.FORMATS.clear()
+            _readers.FORMATS.update(formats)
+            _readers._EXTRA.clear()
+            _readers._EXTRA.update(extra)
+        self.addCleanup(restore)
+        path = os.path.join(self.folder.name, "deck.lg1")
+        np.savetxt(path, self.y[:2, :600].T)
+
+        def find_variables(path):
+            y = np.loadtxt(path)
+            return {"span.north [g]": y[:, 0], "span.south [g]": y[:, 1],
+                    "fs": 40.}
+
+        def setup(window):
+            strid.gui.add_file_format("logger", [".lg1"], find_variables)
+        point = mock.Mock()
+        point.name = "logger"
+        point.load.return_value = setup
+        self.assertEqual(load_extensions(self.window, [point]), ["logger"])
+        self.run_command("project = Project()")
+        shown, filters = [], []
+
+        def accept(dialog):
+            shown.append(dialog)
+            dialog.accept()
+            return dialog.result()
+
+        def choose(parent, title, folder, filter):
+            filters.append(filter)
+            return [path], ""
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(ImportDialog, "exec", accept).start()
+        mock.patch.object(QFileDialog, "getOpenFileNames", choose).start()
+        self.window.import_data()
+        self.process()
+        self.assertIn("*.lg1", filters[0])
+        dialog = shown[0]
+        self.assertEqual(dialog.format, "logger")
+        texts = [dialog.variable.itemText(i)
+                 for i in range(dialog.variable.count())]
+        self.assertEqual(len(texts), 3)
+        self.assertRegex(texts[1], "span.north .g. +600")
+        self.assertTrue(dialog.variable.isVisibleTo(dialog))
+        self.assertFalse(dialog.delimiter.isVisibleTo(dialog))
+        recording = self.project.recordings["deck"]
+        np.testing.assert_allclose(recording.data, self.y[:2, :600])
+        self.assertEqual(recording.fs, 40.)
+        self.assertEqual([(channel.name, channel.unit)
+                          for channel in recording.channels],
+                         [("north", "g"), ("south", "g")])
+
     def test_import_of_arrays_and_sheets(self):
         """The dialog for files with several arrays, and with sheets"""
         import scipy.io

@@ -16,13 +16,13 @@ from ._compare import Comparison, Decay, Reference, Tracking
 from ._identify import Identification, METHODS, PickedMode, Result
 from ._preprocess import Step, STEPS
 from ._project import Project, ProjectError
-from ._readers import ReadError, read_file
+from ._readers import ReadError, add_file_format, read_file
 from ._recording import Channel, Recording, check_data
 
 __all__ = ["Channel", "Comparison", "Identification", "METHODS",
            "PickedMode", "Project", "ProjectError", "ReadError", "Recording",
-           "Reference", "Result", "Step", "STEPS", "Tracking", "check_data",
-           "main", "read_file"]
+           "Reference", "Result", "Step", "STEPS", "Tracking",
+           "add_file_format", "check_data", "main", "read_file"]
 
 _USAGE = """usage: strid-gui [-h] [--version] [file]
 

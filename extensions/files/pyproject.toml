@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strid-files"
+version = "0.1.0"
+description = "TDMS and HDF5 files in the user interface of strid"
+readme = "README.md"
+license = "ISC"
+authors = [
+    {name = "Gunnstein T. Frøseth", email = "gunnstein@mailbox.org"},
+]
+requires-python = ">=3.11"
+dependencies = [
+    "strid",
+    "numpy",
+    "npTDMS>=1.1",
+    "h5py>=3.0",
+]
+
+# Called with the main window when strid-gui starts
+[project.entry-points."strid.gui.extensions"]
+files = "strid_files:setup"
+
+[tool.setuptools]
+packages = ["strid_files"]

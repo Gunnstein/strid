@@ -2175,6 +2175,85 @@ class TestExample(unittest.TestCase):
             other.recordings["Example frame"].data, recording.data)
 
 
+class TestFileFormat(unittest.TestCase):
+    """A file format which another package adds"""
+    def setUp(self):
+        from strid.gui import _readers
+        self.readers = _readers
+        formats, extra = dict(_readers.FORMATS), dict(_readers._EXTRA)
+
+        def restore():
+            _readers.FORMATS.clear()
+            _readers.FORMATS.update(formats)
+            _readers._EXTRA.clear()
+            _readers._EXTRA.update(extra)
+        self.addCleanup(restore)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "a.Frame")
+        self.y = np.random.RandomState(1).normal(size=(2, 100))
+        np.save(self.path + ".npy", self.y)
+        os.replace(self.path + ".npy", self.path)
+
+        def find_variables(path):
+            y = np.load(path)
+            return {"deck.north [g]": y[0], "deck.south [g]": y[1],
+                    "deck.time": np.arange(100)/20., "note": "text",
+                    "cube": np.zeros((2, 2, 2))}
+        strid.gui.add_file_format("frame", ["FRAME", ".frm"], find_variables)
+
+    def test_read(self):
+        data = strid.gui.read_file(self.path)
+        np.testing.assert_allclose(data.data, self.y)
+        self.assertEqual(data.names, ["north", "south"])
+        self.assertEqual(data.units, ["g", "g"])
+        np.testing.assert_allclose(data.fs, 20.)
+        self.assertEqual(data.options["format"], "frame")
+        data = strid.gui.read_file(self.path, variable="deck.south [g]",
+                                   fs=5.)
+        np.testing.assert_allclose(data.data, self.y[1:])
+        self.assertEqual(data.fs, 5.)
+
+    def test_format_by_name_and_in_the_dialog(self):
+        readers = self.readers
+        other = self.path + ".bin"
+        os.replace(self.path, other)
+        data = strid.gui.read_file(other, format="frame")
+        self.assertEqual(data.names, ["north", "south"])
+        self.assertTrue(readers.has_variables("frame"))
+        self.assertFalse(readers.has_variables("npy"))
+        self.assertEqual(readers.list_variables(other, "frame")[
+            "deck.north [g]"], (100,))
+        self.assertIn("*.frame", readers.find_filters())
+        self.assertIn("*.frm", readers.find_filters())
+        self.assertIn("*.csv", readers.find_filters())
+
+    def test_project(self):
+        project = Project()
+        project.load_recording(self.path, embed=False)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p.strid")
+            project.save(path)
+            again = Project.open(path)
+        np.testing.assert_allclose(
+            again.recordings["a"].data, self.y)
+
+    def test_error_of_the_reader(self):
+        def fail(path):
+            raise strid.gui.ReadError("This file is from another logger")
+        strid.gui.add_file_format("frame", [".frame"], fail)
+        with self.assertRaisesRegex(strid.gui.ReadError, "another logger"):
+            strid.gui.read_file(self.path)
+        self.assertNotIn(".frm", self.readers.FORMATS)  # Added again
+
+    def test_wrong_format(self):
+        for name in ("text", "mat"):
+            with self.assertRaisesRegex(ValueError, "part of strid"):
+                strid.gui.add_file_format(name, [".x"], dict)
+        with self.assertRaisesRegex(ValueError, "extensions"):
+            strid.gui.add_file_format("frame", [], dict)
+
+
 class TestModalPSD(unittest.TestCase):
     """The spectrum of the picked modes over that of the measurement"""
     def setUp(self):

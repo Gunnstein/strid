@@ -101,7 +101,8 @@ class ImportDialog(FormDialog):
         self.sheet = QComboBox()
         self.sheet.setToolTip("The sheet with the measurements")
         is_text = self.format == "text"
-        is_array = self.format in ("npy", "npz", "mat")
+        has_variables = _readers.has_variables(self.format)
+        is_array = self.format == "npy" or has_variables
         if is_text:
             form.addRow("Delimiter", self.delimiter)
             form.addRow("Decimal mark", self.decimal)
@@ -111,7 +112,7 @@ class ImportDialog(FormDialog):
         if not is_array:
             form.addRow("Names", self.header)
             form.addRow("Rows to skip", self.skip_rows)
-        if self.format in ("npz", "mat"):
+        if has_variables:
             form.addRow("Variable", self.variable)
             self.variable.addItem("Detect", None)
             for name, shape in _readers.list_variables(path).items():
@@ -210,7 +211,7 @@ class ImportDialog(FormDialog):
             options["header"] = self.header.currentData()
             options["skip_rows"] = parse_number(
                 self.skip_rows.text() or "0", int, name="Rows to skip")
-        if self.format in ("npz", "mat"):
+        if _readers.has_variables(self.format):
             options["variable"] = self.variable.currentData()
         options["orientation"] = self.orientation.currentData()
         column = parse_number(self.time_column.text(), int, True,

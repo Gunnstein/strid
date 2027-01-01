@@ -37,8 +37,11 @@
   - Project file in an open, versioned format without pickle, undo and
     redo, recovery, report as HTML or PDF, and the session as a plain
     Python script which gives the same numbers.
-  - Extensions: other packages can add menu entries and panels by the
-    entry point group `strid.gui.extensions`.
+  - Extensions: other packages can add menu entries, panels and file
+    formats (`strid.gui.add_file_format`) by the entry point group
+    `strid.gui.extensions`. The extension `strid-files` in
+    `extensions/files` reads TDMS and HDF5 files, and is installed by
+    itself.
   - A Python console where the variable `project` is what the window
     shows. `strid.gui.Project` can also be used in scripts without the
     window, and does not need the optional packages.

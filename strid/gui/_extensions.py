@@ -17,7 +17,8 @@ with the main window when the program starts:
 
 The window has `add_action` and `add_panel` for this, `run_command` to run
 code in the console, `project` and `shell.user_ns`, the variables of the
-console.
+console. The function can also add a file format to the import, by
+`strid.gui.add_file_format`.
 """
 import logging
 from importlib.metadata import entry_points

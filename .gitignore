@@ -43,3 +43,11 @@
 !.github/
 !.github/workflows/
 !.github/workflows/*.yml
+!extensions/
+!extensions/files/
+!extensions/files/pyproject.toml
+!extensions/files/README.md
+!extensions/files/strid_files/
+!extensions/files/strid_files/*.py
+!extensions/files/tests/
+!extensions/files/tests/*.py

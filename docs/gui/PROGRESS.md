@@ -262,6 +262,13 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   `strid.find_correlation_matrix` and `strid.find_modal_correlation_matrix`.
 - `docs/gui/TODO.md` lists features which strid does not have. FDD was
   started in core and is kept in a git stash, not in the branch.
+- File formats from extensions: `strid.gui.add_file_format(name, suffixes,
+  find_variables)`, for files where the measurements are arrays with names.
+  The import dialog and `read_file` then read them as MATLAB files.
+- TDMS and HDF5 files: the extension `strid-files` in `extensions/files`,
+  a package of its own with npTDMS and h5py, so that `strid[gui]` has no
+  new dependencies. It has its own tests, which CI runs after those of
+  strid. It is not on PyPI, and is installed from the repository.
 
 ## Next
 

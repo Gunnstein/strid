@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Read measurements from text, numpy, MATLAB and Excel files
 
+Other packages add formats by `add_file_format`.
+
 This module does not depend on Qt.
 """
 import collections
@@ -11,14 +13,65 @@ import os
 import re
 import numpy as np
 
-__all__ = ["ReadError", "detect_options", "preview_file", "read_file"]
+__all__ = ["ReadError", "add_file_format", "detect_options", "find_filters",
+           "preview_file", "read_file"]
 
 FORMATS = {
     ".csv": "text", ".txt": "text", ".dat": "text", ".tsv": "text",
     ".asc": "text", ".npy": "npy", ".npz": "npz", ".mat": "mat",
     ".xlsx": "excel", ".xlsm": "excel"}
-FILTERS = ("Measurements (*.csv *.txt *.dat *.tsv *.asc *.npy *.npz *.mat "
-           "*.xlsx *.xlsm);;All files (*)")
+
+# Formats from other packages: the function which reads the arrays, by name
+_EXTRA = {}
+
+
+def add_file_format(name, suffixes, find_variables):
+    """Add a file format which `read_file` and the import dialog can read
+
+    For formats where the measurements are arrays with names, as in a
+    MATLAB file. The arrays are chosen and put together as for the numpy
+    and MATLAB files: all arrays with one channel each and the same
+    length, or the largest array with all the channels. An array named
+    "t" or "time" is the time, and a value named "fs" the sampling rate.
+    A name such as "acc [m/s2]" gives the unit of the channel.
+
+    Arguments
+    ---------
+    name : str
+        Name of the format, for the option `format` of `read_file`
+    suffixes : list[str]
+        Extensions of the files, e.g. [".h5", ".hdf5"]
+    find_variables : function
+        Called with the path of a file, and returns a dictionary with the
+        arrays of the file by name. A name with dots, e.g. "group.acc1",
+        is shown in full when the array is chosen, and the part after the
+        last dot is the name of the channel. Raise `ReadError` with a
+        message for the user if the file can not be read.
+    """
+    if name in ("text", "npy", "npz", "mat", "excel"):
+        raise ValueError("The format {0!r} is a part of strid".format(name))
+    suffixes = [suffix.lower() if suffix.startswith(".")
+                else "." + suffix.lower() for suffix in suffixes]
+    if not suffixes:
+        raise ValueError("Give the extensions of the files")
+    for suffix, other in list(FORMATS.items()):
+        if other == name:  # Added again, with other extensions
+            del FORMATS[suffix]
+    _EXTRA[name] = find_variables
+    for suffix in suffixes:
+        FORMATS[suffix] = name
+
+
+def find_filters():
+    """The filters of a file dialog, with all the formats which are read"""
+    return "Measurements ({0});;All files (*)".format(
+        " ".join("*" + suffix for suffix in FORMATS))
+
+
+def has_variables(format):
+    """True if the measurements of the format are arrays with names"""
+    return format in ("npz", "mat") or format in _EXTRA
+
 
 # The options of `read_file`, with their default values
 DEFAULTS = dict(
@@ -470,6 +523,9 @@ def _find_variables(path, format):
 
     The fields of a MATLAB structure have names such as "data.acc".
     """
+    if format in _EXTRA:
+        return {str(name): np.asarray(value)
+                for name, value in _EXTRA[format](path).items()}
     if format == "npy":
         return {"": np.load(path, allow_pickle=False)}
     if format == "npz":
@@ -607,7 +663,7 @@ def list_sheets(path):
 def list_variables(path, format=None):
     """Names and shapes of the arrays in a numpy or MATLAB file"""
     format = find_format(path, format)
-    if format not in ("npy", "npz", "mat"):
+    if format != "npy" and not has_variables(format):
         return {}
     return {name: value.shape for name, value in _find_variables(
         path, format).items()}
@@ -675,7 +731,8 @@ def read_file(path, **options):
     ---------
     path : str
     format : Optional[str]
-        "text", "npy", "npz", "mat" or "excel", instead of the extension
+        "text", "npy", "npz", "mat" or "excel", instead of the extension.
+        Other packages can add formats, see `add_file_format`.
     delimiter : Optional[str]
         Between the values of a text file, e.g. ",", ";", "\\t" or " " for
         any number of spaces. It is detected by default.
@@ -880,8 +937,10 @@ def preview_file(path, rows=30, **options):
                     for row in sheet.iter_rows(max_row=rows, values_only=True)]
         finally:
             book.close()
-    return ["{0}: array with shape {1}".format(name or "array", shape)
-            for name, shape in list_variables(path, format).items()]
+    return ["{0}: {1}".format(
+        name or "array", "array with shape {0}".format(shape)
+        if np.prod(shape) != 1 else "one value")
+        for name, shape in list_variables(path, format).items()]
 
 
 def detect_options(path, **options):
