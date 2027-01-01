@@ -5,6 +5,8 @@ This module does not depend on Qt.
 """
 from collections import OrderedDict
 import hashlib
+import re
+import weakref
 import numpy as np
 import strid
 from ._preprocess import Step, process
@@ -13,6 +15,7 @@ __all__ = ["Channel", "Recording", "check_data"]
 
 KINDS = ("output", "input")
 _SELECTED = OrderedDict()  # See Recording.select
+_CHECKED = {}  # See _check_once
 
 
 class Channel(object):
@@ -161,6 +164,24 @@ def check_data(data, names=None, time=None, spikes=None):
     return warnings
 
 
+def _check_once(data, names, rows):
+    """The warnings of `check_data`, which takes time for long recordings
+
+    The data of a recording is never changed, so it is only checked again
+    when other rows are searched for spikes. Undo makes new recordings with
+    the same data, and a new name of a channel only changes the texts.
+    """
+    for key in [key for key, x in _CHECKED.items() if x[0]() is None]:
+        del _CHECKED[key]
+    key = id(data), tuple(rows)
+    if key not in _CHECKED:
+        marks = ["\x00{0}\x00".format(i) for i in range(len(names))]
+        _CHECKED[key] = weakref.ref(data), check_data(
+            data, marks, spikes=rows)
+    return [re.sub("\x00(\\d+)\x00", lambda x: names[int(x[1])], text)
+            for text in _CHECKED[key][1]]
+
+
 class Recording(object):
     """Measured data from one test, with channels and preprocessing steps
 
@@ -214,7 +235,6 @@ class Recording(object):
         self.embed = True  # Keep the data in the project file
         self.warnings = []  # From when the file was read, e.g. the sampling
         self._checksum = None
-        self._checked = None  # What was checked, and the warnings
 
     def __repr__(self):
         return "Recording({0!r}, {1} channels, {2} samples, {3:g} Hz)".format(
@@ -350,11 +370,7 @@ class Recording(object):
                 removed = step.parameters["channels"]
                 rows = [] if removed is None else [
                     i for i in rows if i not in removed]
-        state = id(self.data), self.names, rows
-        if self._checked is None or self._checked[0] != state:
-            self._checked = state, check_data(
-                self.data, self.names, spikes=rows)
-        return self.warnings + self._checked[1]
+        return self.warnings + _check_once(self.data, self.names, rows)
 
     # The project file
 

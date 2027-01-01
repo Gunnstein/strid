@@ -212,6 +212,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   were started at once, and the window was redrawn for each, which stopped it
   for 4.7 s with 100 identifications (now 0.1 s).
 
+- A project with 1 GB of data: undo takes 0.7 s instead of 5.5 s, since data
+  which is not changed is not checked again, saving takes half the time and
+  less memory, and the copy for the recovery is written by a thread.
+
 ## Next
 
 What is found by using the program.

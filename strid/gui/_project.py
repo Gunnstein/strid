@@ -47,14 +47,14 @@ class ProjectError(ValueError):
     """Something is wrong in the project, or in a project file"""
 
 
-def _find_compression(data):
+def _find_compression(array):
     """Compression for a zip file, none if it does not help
 
     Most measurements have noise in the last digits, and are 4 % smaller
     after a compression which takes most of the time to save the file.
     """
-    middle = len(data)//2
-    sample = data[middle:middle+200000]
+    middle = array.size//2
+    sample = array.reshape(-1)[middle:middle+25000].tobytes()
     is_smaller = len(zlib.compress(sample, 1)) < .85*len(sample)
     return zipfile.ZIP_DEFLATED if is_smaller else zipfile.ZIP_STORED
 
@@ -1753,6 +1753,12 @@ class Project(object):
 
     def _write(self, path):
         text, arrays = self._dump()
+        self._write_state(path, text, arrays)
+        return text, arrays
+
+    @staticmethod
+    def _write_state(path, text, arrays):
+        """Write what `_dump` returned, which can be done in a thread"""
         content = json.loads(text, object_pairs_hook=OrderedDict)
         content["strid_version"] = strid.__version__
         content["saved"] = time.strftime("%Y-%m-%dT%H:%M:%S")
@@ -1770,16 +1776,16 @@ class Project(object):
             with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as fp:
                 fp.writestr("project.json", json.dumps(content, indent=1))
                 for name, array in arrays.items():
-                    buffer = io.BytesIO()
-                    np.save(buffer, array, allow_pickle=False)
-                    data = buffer.getvalue()
-                    fp.writestr("arrays/{0}.npy".format(name), data,
-                                _find_compression(data))
+                    info = zipfile.ZipInfo(
+                        "arrays/{0}.npy".format(name), time.localtime()[:6])
+                    info.compress_type = _find_compression(array)
+                    with fp.open(info, "w", force_zip64=True) as part:
+                        np.lib.format.write_array(
+                            part, array, allow_pickle=False)
             os.replace(temporary, path)
         finally:
             if os.path.exists(temporary):
                 os.remove(temporary)
-        return text, arrays
 
     def save(self, path=None):
         """Save the project to a file

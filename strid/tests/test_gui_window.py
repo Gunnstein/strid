@@ -1822,6 +1822,21 @@ class TestOutput(WindowTestCase):
         self.assertTrue(os.path.exists(second.path))
         self.assertEqual(list(Project.open(second.path).recordings),
                          ["frame"])
+        # In the background, and the part of a file which was not finished
+        self.run_command('project.add_step("frame", "detrend")')
+        self.assertTrue(second.save(self.project, wait=False))
+        second._thread.join()
+        self.assertEqual(
+            len(Project.open(second.path).recordings["frame"].steps), 2)
+        for name, is_lost in ((first.path, True), (second.path, False)):
+            part = name + ".123.tmp"
+            with open(part, "w") as file:
+                file.write("x")
+            self.assertEqual(Recovery(folder).find_lost(), [])
+            self.assertEqual(os.path.exists(part), not is_lost)
+        # A copy which is being written when the project is saved
+        self.run_command('project.add_step("frame", "detrend")')
+        self.assertTrue(second.save(self.project, wait=False))
         # Saved projects leave no file
         self.run_command("project.save()")
         self.assertFalse(second.save(self.project))

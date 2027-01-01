@@ -82,7 +82,8 @@ class MainWindow(ConfigActions, QMainWindow):
             None if self.config.directory is None else os.path.join(
                 self.config.directory, "recovery"))
         self._recovery_timer = QTimer(self)
-        self._recovery_timer.timeout.connect(self.save_recovery)
+        self._recovery_timer.timeout.connect(
+            lambda: self.save_recovery(wait=False))
         self._apply_settings()
         self.jobs = JobList()
         # Jobs which were started before all were finished
@@ -138,11 +139,11 @@ class MainWindow(ConfigActions, QMainWindow):
             for panel in (self.data, self.stabilization):
                 panel.redraw()
 
-    def save_recovery(self):
+    def save_recovery(self, wait=True):
         """Save a copy of a project with changes, for `check_recovery`"""
         if self.config.settings["recovery"]["enabled"] and (
                 not self.jobs.running):
-            self.recovery.save(self.project)
+            self.recovery.save(self.project, wait)
 
     def check_recovery(self):
         """Offer the projects which were not saved when the program stopped"""

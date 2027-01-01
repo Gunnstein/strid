@@ -8,6 +8,7 @@ window which stopped, is offered when the program starts the next time.
 import json
 import logging
 import os
+import threading
 import time
 import uuid
 from PySide6.QtCore import QLockFile
@@ -25,7 +26,7 @@ class Recovery(object):
     """
     def __init__(self, directory=None):
         self.directory = directory
-        self.path = self._lock = self._saved = None
+        self.path = self._lock = self._saved = self._thread = None
         if directory is None:
             return
         try:
@@ -40,30 +41,60 @@ class Recovery(object):
         self._lock.setStaleLockTime(0)
         self._lock.tryLock(0)
 
-    def save(self, project):
-        """Save a copy of the project if it has changes, True if it did"""
+    def save(self, project, wait=True):
+        """Save a copy of the project if it has changes
+
+        Arguments
+        ---------
+        project : Project
+        wait : bool
+            Otherwise the file is written by a thread, since it takes
+            seconds with a lot of data
+
+        Returns
+        -------
+        bool
+            True if a copy is saved, or is being saved by the thread
+        """
         if self.path is None or project is None:
             return False
+        if self._thread is not None and self._thread.is_alive():
+            if not wait:
+                return False
+            self._thread.join()
         if not project.is_changed:
             self.clear()
             return False
-        text = project._dump()[0]
+        # The arrays are never changed, and are written as they are now
+        text, arrays = project._dump()
         if text == self._saved:
             return False
-        try:
-            project.save_copy(self.path)
-            with open(self.path + ".json", "w", encoding="utf-8") as fp:
-                json.dump({"path": project.path,
-                           "time": time.strftime("%Y-%m-%d %H:%M")}, fp)
-        except (OSError, ValueError) as error:
-            logger.warning("The recovery file was not saved: %s", error)
-            return False
         self._saved = text
-        logger.debug("Saved the recovery file %s", self.path)
+        info = {"path": project.path, "time": time.strftime("%Y-%m-%d %H:%M")}
+        args = project._write_state, text, arrays, info
+        if wait:
+            self._write(*args)
+            return self._saved is not None
+        self._thread = threading.Thread(target=self._write, args=args)
+        self._thread.start()
         return True
+
+    def _write(self, write, text, arrays, info):
+        try:
+            write(self.path, text, arrays)
+            with open(self.path + ".json", "w", encoding="utf-8") as fp:
+                json.dump(info, fp)
+        except Exception as error:
+            self._saved = None  # Try again the next time
+            logger.warning("The recovery file was not saved: %s", error)
+        else:
+            logger.debug("Saved the recovery file %s", self.path)
 
     def clear(self):
         """Remove the copy, the project is saved"""
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
         self._saved = None
         if self.path is not None:
             _remove(self.path)
@@ -88,13 +119,20 @@ class Recovery(object):
             return found
         for name in sorted(os.listdir(self.directory)):
             path = os.path.join(self.directory, name)
-            if not name.endswith(".strid") or path == self.path:
+            # A program which stopped while it wrote leaves "x.strid.1.tmp"
+            is_part = name.endswith(".tmp") and ".strid." in name
+            if is_part:
+                path = path[:path.rindex(".strid.")] + ".strid"
+            if not (is_part or name.endswith(".strid")) or path == self.path:
                 continue
             lock = QLockFile(path + ".lock")
             lock.setStaleLockTime(0)
             if not lock.tryLock(0):
                 continue  # Another window uses it
             lock.unlock()
+            if is_part:
+                _remove(os.path.join(self.directory, name))
+                continue
             info = {"path": None, "time": ""}
             try:
                 with open(path + ".json", encoding="utf-8") as fp:

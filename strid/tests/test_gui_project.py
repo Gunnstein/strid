@@ -2083,6 +2083,29 @@ class TestManyNames(unittest.TestCase):
 
 
 class TestManyRecordings(unittest.TestCase):
+    def test_data_is_checked_once(self):
+        y = simulate(20.)[0]
+        y[1], y[2, 50] = 0., 1e3*y[2].max()
+        project = Project()
+        project.add_recording("a", y, 30.)
+        expected = check_data(y, project.recordings["a"].names)
+        self.assertEqual(len(expected), 2)
+        self.assertEqual(project.recordings["a"].check(), expected)
+        project.record()
+        with mock.patch("strid.gui._recording.check_data",
+                        return_value=[]) as check:
+            project.set_channel("a", 1, name=r"to\1p")
+            self.assertEqual(
+                project.recordings["a"].check(),
+                [x.replace("ch2", r"to\1p") for x in expected])
+            project.undo()
+            self.assertEqual(project.recordings["a"].check(), expected)
+            check.assert_not_called()
+            # Spikes are not searched for in an input
+            project.set_channel("a", 2, kind="input")
+            project.recordings["a"].check()
+            check.assert_called_once()
+
     def test_load_recordings(self):
         y = simulate(20.)[0]
         with tempfile.TemporaryDirectory() as folder:
