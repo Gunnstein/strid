@@ -117,6 +117,8 @@ and identified by any of the methods above. The modes are picked with the
 mouse in the stabilization diagram, shown on a spatial model and compared
 with modes from another source, e.g. a finite element model. The project is
 saved in an open file format, and a report is written as HTML or PDF.
+*Help > Example data* adds simulated measurements to try it with, and
+*Help > Guide* opens the guide.
 
 [![The stabilization diagram of the user interface](https://raw.githubusercontent.com/gunnstein/strid/master/docs/gui/images/stabilization.png)](https://github.com/gunnstein/strid/blob/master/docs/gui/guide.md)
 

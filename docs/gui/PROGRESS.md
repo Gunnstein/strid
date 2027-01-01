@@ -245,8 +245,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   of a shear frame and its spatial model, and the empty window tells about it.
 
 - A picture with the icon is shown while the window is made. `import strid`
-  itself comes before it, and is most of the wait on a computer where files
-  are slow to open (scipy.signal and matplotlib.pyplot).
+  itself comes before it, and is most of the wait (scipy.signal and
+  matplotlib.pyplot): 3 of 5.5 s on a laptop with power, 12 of 20 s on
+  battery.
 
 ## Next
 
