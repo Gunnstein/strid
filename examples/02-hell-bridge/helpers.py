@@ -142,23 +142,23 @@ def pick_stable_modes(stabdiag, modes, max_gap=.05, min_share=1/3,
                       max_damping=.05):
     """Pick modes from a stabilization diagram without user interaction
 
-    The stable poles are sorted by frequency and split into groups where the
-    distance between two poles is larger than `max_gap` (Hz). Groups with
-    more poles than `min_share` times the number of model orders are assumed
-    to be physical modes. The pole with the mode shape which is most similar
-    to the others, i.e. with the highest mean MAC, is picked from each group.
+    Sort the stable modes by frequency and start a new group whenever
+    the gap between adjacent frequencies exceeds `max_gap` (Hz). Keep
+    a group if the number of modes in it exceeds `min_share` times the
+    number of model orders. Pick the mode with the highest mean MAC
+    in each group.
 
     Arguments
     ---------
     stabdiag : strid.StabilizationDiagram
-        Defines which poles are stable.
+        Defines which modes are stable.
     modes : dict
         Dictionary where the key is the model order and the value is a list
         of strid.Mode instances.
     max_gap, min_share : float, optional
         See above.
     max_damping : float, optional
-        Poles with a higher damping ratio are ignored, a steel bridge is
+        Modes with a higher damping ratio are ignored because a steel bridge is
         lightly damped.
 
     Returns
@@ -167,10 +167,11 @@ def pick_stable_modes(stabdiag, modes, max_gap=.05, min_share=1/3,
         The picked modes, sorted by frequency.
     """
     stable = stabdiag.find_stable_modes(stabdiag.filter_modes(modes))
-    poles = sorted((m for ms in stable.values() for m in ms
-                    if m.xi < max_damping), key=lambda m: m.f)
-    splits = np.flatnonzero(np.diff([m.f for m in poles]) > max_gap) + 1
-    groups = [poles[i:j] for i, j in zip([0, *splits], [*splits, len(poles)])]
+    ordered = sorted((m for ms in stable.values() for m in ms
+                      if m.xi < max_damping), key=lambda m: m.f)
+    splits = np.flatnonzero(np.diff([m.f for m in ordered]) > max_gap) + 1
+    groups = [ordered[i:j] for i, j in
+              zip([0, *splits], [*splits, len(ordered)])]
 
     def mean_mac(mode, group):
         return np.mean([strid.modal_assurance_criterion(mode.v, m.v)
