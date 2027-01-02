@@ -2456,6 +2456,10 @@ class TestExtensionDialog(WindowTestCase):
             dialog = self.window.open_extensions()
             self.addCleanup(dialog.close)
             self.assertIn("--no-extensions", dialog.text.text())
+            # Also with a row selected, as when macOS opens the window
+            dialog.tree.setCurrentItem(dialog.tree.topLevelItem(0))
+            self.assertIsNotNone(dialog.row)
+            self.assertIn("--no-extensions", dialog.text.text())
 
 
 @unittest.skipIf(QApplication is None, "The packages of strid[gui] are "

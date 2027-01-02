@@ -17,6 +17,8 @@ _WRONG = QBrush(QColor("#c0392b"))
 _START = ("Select an extension to install it or to read about it. Others are "
           "found by From a folder, e.g. in the unpacked zip file of a "
           "repository.")
+_OFF = ("The program was started without extensions, by --no-extensions. "
+        "Start it again without this to use them.")
 _QUESTION = """Install {name} {version} from {folder}?
 
 {requires}An extension is a program, and can do everything you can do on \
@@ -81,9 +83,7 @@ class ExtensionDialog(QDialog):
             self.sources = ext.find_sources(folder)
         self.update_list()
         if is_off():
-            self.text.setText("The program was started without extensions, by "
-                              "--no-extensions. Start it again without this "
-                              "to use them.")
+            self.text.setText(_OFF)
 
     @property
     def row(self):
@@ -133,7 +133,8 @@ class ExtensionDialog(QDialog):
         else:
             text = "{0}\nVersion {1} is in {2}".format(
                 row.description, row.source.version or "?", row.source.folder)
-        self.text.setText(text)
+        # Also when a row is selected, which macOS does when the window opens
+        self.text.setText(text + ("\n" + _OFF if is_off() else ""))
 
     def choose_folder(self, name=None):
         """Browse to a folder, and install what is in it
