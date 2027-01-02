@@ -2272,6 +2272,13 @@ class TestFileFormat(unittest.TestCase):
             "y": self.y, "fs": 10.})
         self.assertEqual(strid.gui.read_file(path).fs, 10.)
 
+    def test_unit_of_a_matrix(self):
+        strid.gui.add_file_format("frame", [".frame"], lambda path: {
+            "deck.acc [m/s2]": self.y, "fs": 10.})
+        data = strid.gui.read_file(self.path)
+        self.assertEqual(data.names, ["acc1", "acc2"])
+        self.assertEqual(data.units, ["m/s2", "m/s2"])
+
     def test_error_of_the_reader(self):
         def fail(path):
             raise strid.gui.ReadError("This file is from another logger")

@@ -153,6 +153,25 @@ class TestHDF5(FilesTestCase):
         np.testing.assert_allclose(data.data, self.y[:, :100])
         np.testing.assert_allclose(data.fs, 2.)
 
+    def test_rate_as_text_and_unit_of_a_matrix(self):
+        for text, fs in (("100 Hz", 100.), (b"0.5 kHz", 500.), ("20", 20.),
+                         ("10 ms", 100.), ("0.02 s", 50.), ("1e2Hz", 100.)):
+            path = self.find_path("text.h5")
+            with h5py.File(path, "w") as fp:
+                dataset = fp.create_dataset("deck/acc", data=self.y.T)
+                dataset.attrs["units"] = "m/s^2"
+                fp.attrs["sampling_rate"] = text
+            data = read_file(path)
+            np.testing.assert_allclose(data.fs, fs)
+            self.assertEqual(data.names, ["acc1", "acc2", "acc3"])
+            self.assertEqual(data.units, ["m/s^2"]*3)
+        for text in ("fast", "-5 Hz", "0", "100 rpm", ""):
+            with h5py.File(path, "w") as fp:
+                fp.create_dataset("acc", data=self.y.T)
+                fp.attrs["sampling_rate"] = text
+            with self.assertRaisesRegex(ReadError, "sampling rate"):
+                read_file(path)
+
     def test_no_rate(self):
         path = self.find_path("a.h5")
         with h5py.File(path, "w") as fp:

@@ -26,7 +26,7 @@ found in the file.
 | File | Channels | Sampling rate | Unit |
 | --- | --- | --- | --- |
 | TDMS | Each channel with numbers, named `group.channel` | The property `wf_increment`, if the channels of the group have the same one | The property `unit_string` |
-| HDF5 | One dataset with all the channels, or one dataset for each channel, named `group.dataset` | An attribute or a single value named `fs`, `sampling_rate`, `sample_rate` or `dt` | The attribute `unit` or `units` of a dataset with one channel |
+| HDF5 | One dataset with all the channels, or one dataset for each channel, named `group.dataset` | An attribute or a single value named `fs`, `sampling_rate`, `sample_rate` or `dt`, as a number or as text such as `100 Hz` or `10 ms` | The attribute `unit` or `units` of a dataset |
 
 With one dataset or TDMS channel for each channel of the measurement, all
 those of the same length are read, and one named `t` or `time` is the time.

@@ -847,9 +847,11 @@ def read_file(path, **options):
             if len(chosen) > 1 or chosen[0]:
                 names, kinds = [], []
                 for name, x in zip(chosen, arrays):
-                    name = _last_part(name)
-                    names += [name] if len(x) == 1 and name not in (
-                        "u", "y") else ["{0}{1}".format(name, i+1)
+                    # The unit of a matrix is the unit of each channel
+                    name, unit = _split_unit(_last_part(name))
+                    unit = " [{0}]".format(unit) if unit else ""
+                    names += [name + unit] if len(x) == 1 and name not in (
+                        "u", "y") else ["{0}{1}{2}".format(name, i+1, unit)
                                         for i in range(len(x))]
                     kinds += ["input" if name == "u" else "output"]*len(x)
             if fs is None:

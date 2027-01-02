@@ -5,6 +5,7 @@ The formats are added when this package is imported, and by `setup` when
 strid-gui starts. After that, `strid.gui.read_file`,
 `Project.load_recording` and File > Import data read the files.
 """
+import re
 import numpy as np
 from strid.gui import ReadError, add_file_format
 
@@ -15,6 +16,11 @@ __version__ = "0.1.0"
 _RATES = ("fs", "Fs", "sampling_rate", "sample_rate", "samplerate")
 _STEPS = ("dt", "Ts", "wf_increment")
 _UNITS = ("unit", "units", "unit_string", "NI_UnitDescription")
+# A number as text, with a unit which tells if it is a rate or a time step
+_RATE = re.compile(
+    r"\s*([0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)\s*(k?Hz|ms|s)?\s*$",
+    re.IGNORECASE)
+_SCALES = {"khz": 1e3, "ms": 1e-3}
 
 
 def _clean(text):
@@ -37,8 +43,21 @@ def _find_rate(properties):
     for names, is_step in ((_RATES, False), (_STEPS, True)):
         for name in names:
             try:
-                value = float(np.ravel(properties.get(name))[0])
-            except (TypeError, ValueError, IndexError):
+                value = np.ravel(properties.get(name))[0]
+            except IndexError:
+                continue
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "replace")
+            if isinstance(value, str):  # Such as "100 Hz" or "10 ms"
+                found = _RATE.match(value)
+                if not found:
+                    continue
+                unit = (found.group(2) or "").lower()
+                value = float(found.group(1))*_SCALES.get(unit, 1.)
+                is_step = unit.endswith("s") if unit else is_step
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
                 continue
             if np.isfinite(value) and value > 0:
                 return 1./value if is_step else value
@@ -103,8 +122,8 @@ def find_tdms_variables(path):
 def find_hdf5_variables(path):
     """The arrays with numbers of an HDF5 file, by the names "group.name"
 
-    An array with one axis gets its unit in the name, if it has an
-    attribute named "unit" or "units". The value "group.fs" is the sampling
+    An array gets its unit in the name, if it has an attribute named "unit"
+    or "units". The value "group.fs" is the sampling
     rate of a group, if the group or an array in it has an attribute named
     e.g. "fs", "sampling_rate" or "dt", or if it has a single value with
     such a name. The value "fs" is the same for the file.
@@ -141,10 +160,8 @@ def find_hdf5_variables(path):
             rate = _find_rate({name.split("/")[-1]: values})
             if rate is not None:
                 rates[group] = rate
-        elif item.ndim == 1:
-            out[_add_unit(key, _find_text(item.attrs, _UNITS))] = values
         else:
-            out[key] = values
+            out[_add_unit(key, _find_text(item.attrs, _UNITS))] = values
     with h5py.File(path, "r") as file:
         rate = _find_rate(file.attrs)
         if rate is not None:

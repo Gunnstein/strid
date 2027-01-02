@@ -286,6 +286,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   the file is imported.
 - The tests of strid pass also when an extension is installed: one test
   expected that there were none.
+- strid-files: a sampling rate as text ("100 Hz", "10 ms") is read, and
+  the unit of an HDF5 dataset with many channels is the unit of each
+  channel (the name of an array such as "acc [g]" gives "acc1 [g]", ...).
 
 ## Next
 
