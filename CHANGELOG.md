@@ -9,7 +9,8 @@
   [guide](docs/gui/guide.md).
   - Import of text and CSV files, NumPy, MATLAB and Excel files, with a
     preview and warnings about the quality of the data. The time can be in
-    seconds or date and time.
+    seconds or date and time. A window with a bar tells how the import
+    goes.
   - Preprocessing as an ordered list of steps which can be changed,
     switched off and moved. The raw data is never changed.
   - All identification methods: covariance driven, data driven and combined

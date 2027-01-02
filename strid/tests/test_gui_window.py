@@ -1844,6 +1844,67 @@ class TestOutput(WindowTestCase):
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
 
+    def test_progress_of_an_import(self):
+        """A window tells what is read and checked, and it can be stopped"""
+        from PySide6.QtWidgets import QProgressDialog
+        from strid.gui import _window
+        from strid.gui._dialogs import ImportDialog
+        window = self.window
+        self.run_command("project = Project()")
+        path = os.path.join(self.folder.name, "long.npy")
+        np.save(path, self.y[:3])
+        shown, stop = [], []
+
+        def accept(dialog):
+            dialog.fs.setText("30")
+            dialog.accept()
+            return dialog.result()
+
+        def set_value(dialog, value):
+            set_old(dialog, value)
+            shown.append((value, dialog.labelText(), dialog.isVisible()))
+            if stop and dialog.labelText().startswith(stop[0]):
+                dialog.cancel()
+        set_old = QProgressDialog.setValue
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(ImportDialog, "exec", accept).start()
+        mock.patch.object(QProgressDialog, "setValue", set_value).start()
+        mock.patch.object(_window, "LARGE_FILE", 0).start()
+        window.import_data(path)
+        self.process()
+        self.assertEqual([x[:2] for x in shown[1:]], [
+            (0, "Reading long.npy"),
+            (50, "Checking long for missing values, clipping and spikes")])
+        self.assertTrue(shown[-1][2])  # At once for a large file
+        self.assertEqual(
+            window.statusBar().currentMessage(),
+            "Imported long: 3 channels, {0} samples at 30 Hz".format(
+                self.y.shape[1]))
+        self.assertIsNone(QApplication.overrideCursor())
+        self.assertEqual(window.notice.text(), "")
+        # Not at once for a small file
+        del shown[:]
+        mock.patch.object(_window, "LARGE_FILE", 1e12).start()
+        window.import_data(path)
+        self.process()
+        self.assertEqual([x[2] for x in shown], [False]*3)
+        self.assertEqual(list(self.project.recordings), ["long", "long-2"])
+        # Cancel while it checks: the recording is there
+        stop.append("Checking")
+        window.import_data(path)
+        self.process()
+        self.assertEqual(len(self.project.recordings), 3)
+        self.assertEqual(window.notice.text(), "")
+        # Cancel before it reads: nothing is added
+        stop[0] = "Reading"
+        window.statusBar().clearMessage()
+        window.import_data(path)
+        self.process()
+        self.assertEqual(len(self.project.recordings), 3)
+        self.assertIn("cancelled", window.notice.text())
+        self.assertEqual(window.statusBar().currentMessage(), "")
+        self.assertIsNone(QApplication.overrideCursor())
+
     def test_import_many_files(self):
         """Choose many files, and use the settings of one for the others"""
         from PySide6.QtCore import QMimeData, QUrl

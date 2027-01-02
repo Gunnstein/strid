@@ -39,6 +39,8 @@ import strid
 logger = logging.getLogger(__name__)
 PROJECT_FILTER = "strid project (*.strid)"
 MANY_RECORDINGS = 5  # The report asks which to describe if there are more
+# The progress of an import is shown at once for files above this size
+LARGE_FILE = 5e6
 
 
 def move_focus(panel):
@@ -590,17 +592,48 @@ class MainWindow(ConfigActions, QMainWindow):
             QMessageBox.warning(self, "Import data", str(error))
             return
         if dialog.exec() and dialog.command:
-            if others:
-                self._run_with_progress(dialog.command, "Import data",
-                                        "Reading")
-            else:
-                # A long recording takes some seconds to read and check
-                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-                try:
-                    self.run_command(dialog.command)
-                finally:
-                    QApplication.restoreOverrideCursor()
-            self.show_panel("Data")
+            self._import([path] + others, dialog.command)
+
+    def _import(self, paths, command):
+        """Run the command of the import dialog, and tell how it goes
+
+        A window shows which file is read and which recording is checked,
+        with a bar and a button to cancel. It is shown at once for large
+        files, and after a second for others. The status bar tells what
+        was imported.
+        """
+        project = self.project
+        before = set(project.recordings)
+        try:
+            size = sum(os.path.getsize(path) for path in paths)
+        except OSError:
+            size = 0
+
+        def check(show):
+            # The checks which the panel Data shows, they are kept
+            new = [x for name, x in self.project.recordings.items()
+                   if name not in before]
+            for i, recording in enumerate(new):
+                show(i/len(new), "Checking {0} for missing values, "
+                     "clipping and spikes".format(recording.name))
+                recording.check()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            finished = self._run_with_progress(
+                command, "Import data", "Reading", then=check,
+                delay=0 if size > LARGE_FILE else 1000)
+        finally:
+            QApplication.restoreOverrideCursor()
+        new = [x for name, x in self.project.recordings.items()
+               if name not in before]
+        if new and finished:
+            first = new[0]
+            self.statusBar().showMessage(
+                "Imported {0}: {1} channels, {2} samples at {3:.6g} Hz"
+                .format(first.name, *first.data.shape, first.fs)
+                if len(new) == 1 else "Imported {0} recordings, {1} to {2}"
+                .format(len(new), first.name, new[-1].name), 15000)
+        self.show_panel("Data")
 
     def copy_to_all(self, function):
         """Use the steps or channels of the shown recording for all others
@@ -775,10 +808,28 @@ class MainWindow(ConfigActions, QMainWindow):
         box.exec()
         return {one: shown, every: ""}.get(box.clickedButton())
 
-    def _run_with_progress(self, command, title, verb):
+    def _run_with_progress(self, command, title, verb, then=None,
+                           delay=1000):
         """Run a command which can be cancelled
 
-        Returns True if it was finished.
+        Arguments
+        ---------
+        command : str
+        title : str
+            Title of the window with the progress
+        verb : str
+            Before what the command tells that it works on, e.g. "Reading"
+        then : Optional[function]
+            Work after the command, which is the second half of the bar. It
+            is called with a function `show(share, text)`, and is stopped
+            by Cancel.
+        delay : int
+            The window is shown if the work lasts longer than this (ms)
+
+        Returns
+        -------
+        bool
+            True if the command was finished
         """
         project = self.project
         if project is None:
@@ -788,24 +839,33 @@ class MainWindow(ConfigActions, QMainWindow):
         dialog.setWindowTitle(title)
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumWidth(360)
-        dialog.setMinimumDuration(1000)
+        dialog.setMinimumDuration(delay)
         dialog.setValue(0)
+        parts = 1 if then is None else 2
 
-        def show_progress(share, text):
-            dialog.setLabelText("{0} {1}".format(verb, text))
+        def show(share, text):
+            dialog.setLabelText(text)
             # The dialog is closed by 100, and shows its state by this call
             dialog.setValue(min(int(100*share), 99))
             if dialog.wasCanceled():
                 raise ProjectError("{0} was cancelled".format(title))
 
-        project._on_progress = show_progress
+        project._on_progress = lambda share, text: show(
+            share/parts, "{0} {1}".format(verb, text))
+        finished = False
         try:
             self.run_command(command)
+            finished = bool(self.shell.last_execution_succeeded)
+            if finished and then is not None:
+                try:
+                    then(lambda share, text: show(.5 + .5*share, text))
+                except ProjectError:  # Cancelled, the command is done
+                    pass
         finally:
             del project._on_progress
             dialog.reset()
             dialog.deleteLater()
-        return bool(self.shell.last_execution_succeeded)
+        return finished
 
     def save_script(self, path=None):
         if path is None:

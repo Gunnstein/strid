@@ -289,6 +289,8 @@ class Project(object):
         -------
         Recording
         """
+        if self._on_progress is not None:
+            self._on_progress(0., os.path.basename(path))
         return self._add_content(
             path, read_file(path, **options), name, embed, options)
 

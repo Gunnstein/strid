@@ -234,6 +234,8 @@ class ImportDialog(FormDialog):
         shows that the program is busy.
         """
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self.summary.setText("Reading and checking the file ...")
+        self.summary.repaint()
         try:
             return self._update_preview()
         finally:

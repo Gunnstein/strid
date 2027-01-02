@@ -305,6 +305,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - The build of strid gave a warning from setuptools: the folder with the
   pictures of the guide was not among the packages. It is now
   `strid.gui.guide.images`, in the same place when it is installed.
+- Import with progress: a window with a bar tells which file is read and
+  which recording is checked, and can be cancelled. It is shown at once
+  for files above 5 MB and after a second for others. The status bar
+  tells what was imported, and the import dialog writes "Reading and
+  checking the file ..." while its preview is made.
 
 ## Next
 
