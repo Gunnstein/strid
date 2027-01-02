@@ -81,6 +81,9 @@ def make_menus(window):
     add(menu, "settings", "Se&ttings...",
         "Default values and other choices which are kept between the "
         "sessions", window.open_settings, icon="settings")
+    add(menu, "extensions", "&Extensions...",
+        "The installed extensions, and the installation of others from a "
+        "folder", window.open_extensions)
     add(menu, "log", "Show &log file", "What was run in this and earlier "
         "sessions, with parameters, time and errors", window.show_log,
         icon="log")

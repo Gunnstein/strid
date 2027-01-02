@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 """Start of the program"""
 import os
+import subprocess
 import sys
+
+_RESTART = 75  # Exit code which asks the first process for a restart
+_RESTARTED = "STRID_GUI_RESTARTED"
 
 
 def make_splash():
@@ -42,6 +46,7 @@ def make_splash():
 def run(argv=None):
     """Open the main window, see strid.gui.main"""
     argv = sys.argv[1:] if argv is None else list(argv)
+    directory = os.getcwd()  # May be changed in the console
     os.environ.setdefault("QT_API", "pyside6")
     from PySide6.QtWidgets import QApplication
     from ._icon import set_application_icon
@@ -84,4 +89,16 @@ def run(argv=None):
         QTimer.singleShot(200, window.check_recovery)
     code = app.exec()
     log.close()
+    if not window.restart_requested:
+        return code
+    if _RESTARTED in os.environ:
+        return _RESTART
+    # A new process has the packages which were installed. The first process
+    # waits, to stay connected to the terminal, and starts any later
+    # restarts as well.
+    code = _RESTART
+    while code == _RESTART:
+        code = subprocess.call([sys.executable, "-m", "strid.gui"],
+                               cwd=directory,
+                               env={**os.environ, _RESTARTED: "1"})
     return code

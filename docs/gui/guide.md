@@ -599,6 +599,32 @@ project = Project.open("bridge.strid")   # Later
 
 ## Extensions
 
+An extension is a package of its own which adds to the program, such as
+[strid-files](https://github.com/gunnstein/strid/tree/master/extensions/files)
+for TDMS and HDF5 files. *File > Extensions* shows those which are
+installed, and installs others from a folder.
+
+![The window with the extensions](images/extensions.png)
+
+- Select an extension and press *Install*, or press *From a folder* and
+  choose the folder with the extension. It can also be a folder with many
+  of them, such as the unpacked zip file of the repository of strid.
+- The program shows what is installed and from where, and asks before it
+  starts. An extension is a program which can do everything you can do on
+  the computer, so only install one from somebody you trust.
+- It is installed by pip, or by uv, in the console, where the output is
+  shown. The other packages are kept as they are, and packages which are
+  missing are downloaded.
+- The extension is used after *Restart strid*.
+- An extension which fails when the program starts is marked in the list,
+  with the reason. `strid-gui --no-extensions` starts the program without
+  the extensions, if one of them stops it.
+
+The extensions can also be installed by pip in a terminal, see the
+description of each.
+
+### Write an extension
+
 Another package can add its own menu entries and panels. It names a
 function in the entry point group `strid.gui.extensions`, and the function
 is called with the main window when the program starts:

@@ -41,7 +41,8 @@
     formats (`strid.gui.add_file_format`) by the entry point group
     `strid.gui.extensions`. The extension `strid-files` in
     `extensions/files` reads TDMS and HDF5 files, and is installed by
-    itself.
+    itself. File > Extensions shows the extensions and installs others
+    from a folder, and `strid-gui --no-extensions` starts without them.
   - A Python console where the variable `project` is what the window
     shows. `strid.gui.Project` can also be used in scripts without the
     window, and does not need the optional packages.

@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -2304,6 +2305,157 @@ from strid.gui import main
 code = main(sys.argv[2:])
 print("CODE", code, flush=True)
 """
+
+
+class TestExtensionDialog(WindowTestCase):
+    """File > Extensions, where an extension is installed from a folder"""
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtWidgets import QMessageBox
+        from strid.gui import _extension_list as ext
+        from .test_gui_extensions import ExtensionTestCase
+        self.ext = ext
+        # A folder for files, and an empty folder with packages
+        ExtensionTestCase.setUp(self)
+        self.asked, self.answers = [], [QMessageBox.StandardButton.Yes]
+
+        def question(parent, title, text, buttons, default):
+            self.asked.append((text, default))
+            return self.answers[-1]
+        self.addCleanup(mock.patch.stopall)
+        mock.patch.object(QMessageBox, "question", question).start()
+        mock.patch.object(ext, "find_standard_folder", lambda: None).start()
+        mock.patch.object(ext, "find_obstacle", lambda: "").start()
+        self.window.new_extensions.clear()
+        self.window.actions_by_name["extensions"].trigger()
+        self.process()
+        from strid.gui._extension_dialog import ExtensionDialog
+        self.dialog = self.window.findChildren(ExtensionDialog)[-1]
+        self.addCleanup(self.dialog.close)
+
+    def choose(self, folder):
+        mock.patch.object(QFileDialog, "getExistingDirectory",
+                          lambda *args: str(folder)).start()
+
+    def wait_for(self, is_ready):
+        stop = time.time() + 30
+        while not is_ready() and time.time() < stop:
+            self.app.processEvents()
+            time.sleep(.01)
+        self.assertTrue(is_ready())
+
+    def find_titles(self):
+        tree = self.dialog.tree
+        return [tree.topLevelItem(i).text(0)
+                for i in range(tree.topLevelItemCount())]
+
+    def select(self, name):
+        self.dialog.tree.setCurrentItem(self.dialog.tree.topLevelItem(
+            self.find_titles().index(name)))
+
+    def test_install(self):
+        """One extension in a folder is installed by the console"""
+        from PySide6.QtWidgets import QMessageBox
+        from .test_gui_extensions import write_source
+        dialog, ext, commands = self.dialog, self.ext, []
+
+        def make_command(source, path):
+            with open(path) as file:
+                commands.append(file.read())
+            return ("from strid.tests.test_gui_extensions import "
+                    "add_package; add_package({0!r})".format(str(self.site)))
+        mock.patch.object(ext, "make_command", make_command).start()
+        self.assertFalse(dialog.restart_button.isVisible())
+        self.choose(write_source(self.folder/"a"))
+        dialog.folder_button.click()
+        text, default = self.asked[0]
+        self.assertIn("strid-cranes 1.2", text)
+        self.assertIn("numpy, strid-rails", text)
+        self.assertIn("Only install it if you trust", text)
+        self.assertEqual(default, QMessageBox.StandardButton.Cancel)
+        self.wait_for(lambda: self.window.new_extensions)
+        self.assertEqual(dialog.row.state, ext.NEW)
+        self.assertIn("numpy==", commands[0])
+        self.assertIn("after a restart", dialog.text.text())
+        self.assertTrue(dialog.restart_button.isVisible())
+        self.assertEqual(dialog.install_button.text(), "Install again...")
+        # The restart closes the window, unless the user keeps it
+        with mock.patch.object(self.window, "close") as close:
+            dialog.restart_button.click()
+        close.assert_called_once_with()
+        self.assertFalse(self.window.restart_requested)
+
+    def test_not_installed(self):
+        """The command does not tell that it failed"""
+        from PySide6.QtWidgets import QMessageBox
+        from .test_gui_extensions import write_source
+        dialog = self.dialog
+        mock.patch.object(
+            self.ext, "make_command", lambda *args: "print('No')").start()
+        self.choose(write_source(self.folder/"a"))
+        self.answers.append(QMessageBox.StandardButton.Cancel)
+        dialog.folder_button.click()
+        self.assertTrue(self.asked)
+        self.assertIsNone(dialog._running)
+        self.answers.pop()
+        dialog.install_button.click()
+        self.wait_for(lambda: "was not installed" in dialog.text.text())
+        self.assertFalse(self.window.new_extensions)
+        self.assertTrue(dialog.install_button.isEnabled())
+
+    def test_broken(self):
+        """It is installed, but can not be imported"""
+        from .test_gui_extensions import add_package, write_source
+        dialog, stamps = self.dialog, [None, ("1.2", 1)]
+        mock.patch.object(
+            self.ext, "make_command", lambda *args: "print('Yes')").start()
+        mock.patch.object(
+            self.ext, "find_stamp", lambda name: stamps.pop(0)).start()
+        add_package(self.site, code="import not_a_module\n")
+        self.choose(write_source(self.folder/"a"))
+        dialog.folder_button.click()
+        self.wait_for(lambda: "can not be used" in dialog.text.text())
+        self.assertIn("uninstall", dialog.text.text())
+
+    def test_browse(self):
+        """Install asks for the folder when it is not known"""
+        from .test_gui_extensions import PROJECT, write_source
+        dialog, ext, folder = self.dialog, self.ext, self.folder
+        mock.patch.object(ext, "find_installed", dict).start()
+        mock.patch.object(ext, "find_obstacle", lambda: "Not here").start()
+        dialog.update_list()
+        self.assertEqual(self.find_titles(), sorted(ext.KNOWN))
+        self.assertFalse(dialog.install_button.isEnabled())
+        self.select("files")
+        self.choose("")
+        dialog.install_button.click()
+        (folder/"empty").mkdir()
+        self.choose(folder/"empty")
+        dialog.install_button.click()
+        self.assertIn("no extension of strid", dialog.text.text())
+        # Another extension than the one which is selected
+        self.select("files")
+        self.choose(write_source(folder/"r"/"cranes"))
+        dialog.install_button.click()
+        self.assertIn("files is not in", dialog.text.text())
+        self.assertEqual(dialog.row.name, "strid-files")
+        self.assertIn("cranes", self.find_titles())
+        # It is installed when it is found
+        write_source(folder/"r"/"files", PROJECT.replace("cranes", "files"))
+        self.choose(folder/"r")
+        dialog.install_button.click()
+        self.assertEqual(dialog.text.text(), "Not here.")
+        self.assertFalse(self.asked)
+        # The user chooses when there are several
+        dialog.folder_button.click()
+        self.assertIn("Version 1.2 is in", dialog.text.text())
+
+    def test_started_without_extensions(self):
+        from strid.gui._extensions import OFF
+        with mock.patch.dict(os.environ, {OFF: "1"}):
+            dialog = self.window.open_extensions()
+            self.addCleanup(dialog.close)
+            self.assertIn("--no-extensions", dialog.text.text())
 
 
 @unittest.skipIf(QApplication is None, "The packages of strid[gui] are "

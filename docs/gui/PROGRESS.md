@@ -289,6 +289,14 @@ Branch `gui`. This file is a short log of what is finished and what is next.
 - strid-files: a sampling rate as text ("100 Hz", "10 ms") is read, and
   the unit of an HDF5 dataset with many channels is the unit of each
   channel (the name of an array such as "acc [g]" gives "acc1 [g]", ...).
+- File > Extensions: the list of the extensions with their state (in use,
+  failed with the reason, after a restart, not installed), and the
+  installation of one from a folder by pip or uv in the console. The
+  versions of the installed packages are kept by a constraints file.
+  "Restart strid" starts the program again in a new process.
+  `strid-gui --no-extensions` (or the variable STRID_NO_EXTENSIONS) starts
+  without them. The code is the one of strapy, with the names changed:
+  `_extension_list.py` without Qt and `_extension_dialog.py`.
 
 ## Next
 

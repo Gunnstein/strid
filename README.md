@@ -127,7 +127,8 @@ saved in an open file format, and a report is written as HTML or PDF.
 
 TDMS and HDF5 files are read with the extension
 [strid-files](https://github.com/gunnstein/strid/tree/master/extensions/files),
-a package of its own which is installed beside strid.
+a package of its own which is installed beside strid, by pip or by
+*File > Extensions* in the program.
 
 [![The stabilization diagram of the user interface](https://raw.githubusercontent.com/gunnstein/strid/master/docs/gui/images/stabilization.png)](https://github.com/gunnstein/strid/blob/master/docs/gui/guide.md)
 

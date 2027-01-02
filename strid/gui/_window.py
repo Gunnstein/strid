@@ -106,6 +106,9 @@ class MainWindow(ConfigActions, QMainWindow):
         self._batch, self._batch_failed = 0, []
         self._refresh_timer = QTimer(self, singleShot=True)
         self._refresh_timer.timeout.connect(self.refresh)
+        # See _extensions.load_extensions and _extension_dialog
+        self.extension_states, self.new_extensions = {}, set()
+        self.restart_requested = False
         self.console = Console({
             "project": Project(), "Project": Project, "gui": Commands(self),
             "strid": strid, "np": np})
@@ -720,6 +723,24 @@ class MainWindow(ConfigActions, QMainWindow):
         self.run_command("project.add_example({0})".format(
             "load=True" if load else ""))
         self.show_panel("Data")
+
+    def open_extensions(self):
+        """Show the extensions, where others are installed from a folder"""
+        from ._extension_dialog import ExtensionDialog
+        dialog = ExtensionDialog(self)
+        dialog.show()
+        return dialog
+
+    def restart(self):
+        """Close the window and start the program again
+
+        `strid.gui.main` starts it again, with the extensions which were
+        installed since it started.
+        """
+        self.restart_requested = True
+        self.close()
+        if not self._closed:  # The user kept the window
+            self.restart_requested = False
 
     def show_guide(self):
         """Open the guide in the browser, from the files of the package"""

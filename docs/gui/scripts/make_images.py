@@ -277,6 +277,19 @@ def main():
     dialog.accept()
     run(dialog.command)
 
+    # The extensions, as before any of them is installed
+    from strid.gui import _extension_list
+    _extension_list.find_installed = dict
+    dialog = window.open_extensions()
+    dialog.resize(760, 300)
+    dialog.tree.setCurrentItem(dialog.tree.topLevelItem(0))
+    # Not the folder of strid on this computer
+    dialog.text.setText(dialog.text.text().split(" is in ")[0]
+                        + " is in the folder extensions of strid")
+    process(20)
+    save(dialog, "extensions")
+    dialog.close()
+
     window._confirm = lambda action: True
     window.close()
     process()
