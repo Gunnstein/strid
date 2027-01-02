@@ -2521,9 +2521,10 @@ class TestExtensionDialog(WindowTestCase):
         self.assertEqual(sorted(letters), ["c", "f", "i", "r"])
         for button in buttons[:3]:
             self.assertTrue(button.toolTip())
-        self.assertEqual(
-            sorted(x.shortcut().toString() for x in buttons),
-            ["Alt+C", "Alt+F", "Alt+I", "Alt+R"])
+        if sys.platform != "darwin":  # macOS has no letters for buttons
+            self.assertEqual(
+                sorted(x.shortcut().toString() for x in buttons),
+                ["Alt+C", "Alt+F", "Alt+I", "Alt+R"])
         with mock.patch.object(dialog, "reject") as reject:
             QTest.keyClick(dialog, Qt.Key.Key_Escape)
             self.process()
