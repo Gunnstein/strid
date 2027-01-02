@@ -1865,25 +1865,33 @@ class TestOutput(WindowTestCase):
         import time
         from PySide6.QtWidgets import QProgressDialog
         from strid.gui._busy import run_busy
+        from PySide6.QtCore import QTimer
         window = self.window
-        seen = []
+        seen, threads = [], []
+
+        def look():  # In the thread of the window
+            seen.append([x.labelText() for x in window.findChildren(
+                QProgressDialog) if x.isVisible()])
 
         def work(duration):
+            threads.append(threading.current_thread())
             time.sleep(duration)
-            seen.append((threading.current_thread()
-                         is threading.main_thread(),
-                         [x.labelText() for x in window.findChildren(
-                             QProgressDialog) if x.isVisible()]))
             return 3
         self.assertEqual(run_busy(window, "T", "Works", lambda: work(0)), 3)
-        self.assertEqual(seen.pop(), (False, []))
-        run_busy(window, "T", "Works", lambda: work(.3), delay=100)
-        self.assertEqual(seen.pop(), (False, ["Works"]))
-        run_busy(window, "T", "At once", lambda: work(0), delay=0)
-        self.assertEqual(seen.pop(), (False, ["At once"]))
+        self.assertIsNot(threads[0], threading.main_thread())
+        # Not shown for short work, shown for long work
+        QTimer.singleShot(150, look)
+        run_busy(window, "T", "Works", lambda: work(.3), delay=5000)
+        QTimer.singleShot(1200, look)
+        run_busy(window, "T", "Works", lambda: work(1.5), delay=100)
+        self.assertEqual(seen, [[], ["Works"]])
+        # At once: before the work starts
+        QTimer.singleShot(100, look)
+        run_busy(window, "T", "At once", lambda: work(.5), delay=0)
+        self.assertEqual(seen[2], ["At once"])
         self.process()
-        self.assertEqual([x for x in window.findChildren(QProgressDialog)
-                          if x.isVisible()], [])
+        look()
+        self.assertEqual(seen[3], [])
         with self.assertRaisesRegex(ZeroDivisionError, "division"):
             run_busy(window, "T", "Works", lambda: 1/0)
 
