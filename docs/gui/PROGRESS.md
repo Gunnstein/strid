@@ -310,6 +310,8 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   for files above 5 MB and after a second for others. The status bar
   tells what was imported, and the import dialog writes "Reading and
   checking the file ..." while its preview is made.
+- The buttons of File > Extensions have letters (Alt+I, Alt+F, Alt+R,
+  Alt+C) and tips, as the rest of the program. Tried with real keys.
 
 ## Next
 

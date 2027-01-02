@@ -2439,7 +2439,7 @@ class TestExtensionDialog(WindowTestCase):
         self.assertIn("numpy==", commands[0])
         self.assertIn("after a restart", dialog.text.text())
         self.assertTrue(dialog.restart_button.isVisible())
-        self.assertEqual(dialog.install_button.text(), "Install again...")
+        self.assertEqual(dialog.install_button.text(), "&Install again...")
         # The restart closes the window, unless the user keeps it
         with mock.patch.object(self.window, "close") as close:
             dialog.restart_button.click()
@@ -2510,6 +2510,24 @@ class TestExtensionDialog(WindowTestCase):
         # The user chooses when there are several
         dialog.folder_button.click()
         self.assertIn("Version 1.2 is in", dialog.text.text())
+
+    def test_keys(self):
+        """The buttons have letters and tips, and Escape closes"""
+        from PySide6.QtWidgets import QPushButton
+        dialog = self.dialog
+        buttons = dialog.findChildren(QPushButton)
+        letters = [x.text()[x.text().index("&") + 1].lower()
+                   for x in buttons]
+        self.assertEqual(sorted(letters), ["c", "f", "i", "r"])
+        for button in buttons[:3]:
+            self.assertTrue(button.toolTip())
+        self.assertEqual(
+            sorted(x.shortcut().toString() for x in buttons),
+            ["Alt+C", "Alt+F", "Alt+I", "Alt+R"])
+        with mock.patch.object(dialog, "reject") as reject:
+            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+            self.process()
+        reject.assert_called_once_with()
 
     def test_started_without_extensions(self):
         from strid.gui._extensions import OFF

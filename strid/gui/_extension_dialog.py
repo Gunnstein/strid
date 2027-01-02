@@ -56,14 +56,23 @@ class ExtensionDialog(QDialog):
             Qt.TextInteractionFlag.TextSelectableByMouse)
         self.text.setMinimumHeight(70)
         self.text.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.install_button = QPushButton("Install...", enabled=False)
+        self.install_button = QPushButton("&Install...", enabled=False)
+        self.install_button.setToolTip(
+            "Install the selected extension from its folder. The program "
+            "asks first, and for the folder if it is not known.")
         self.install_button.setMinimumWidth(130)  # For both of its texts
         self.install_button.clicked.connect(self.install)
-        self.folder_button = QPushButton("From a folder...")
+        self.folder_button = QPushButton("From a &folder...")
+        self.folder_button.setToolTip(
+            "Choose a folder with an extension, or with several of them, "
+            "such as the unpacked zip file of a repository")
         self.folder_button.clicked.connect(lambda: self.choose_folder())
-        self.restart_button = QPushButton("Restart strid")
+        self.restart_button = QPushButton("&Restart strid")
+        self.restart_button.setToolTip(
+            "Close the program and start it again, to use what was "
+            "installed. It asks to save the project first.")
         self.restart_button.clicked.connect(window.restart)
-        close = QPushButton("Close")
+        close = QPushButton("&Close")
         close.clicked.connect(self.close)
         for button in (self.install_button, self.folder_button,
                        self.restart_button, close):
@@ -116,8 +125,8 @@ class ExtensionDialog(QDialog):
         self.install_button.setEnabled(
             row is not None and self._running is None)
         self.install_button.setText(
-            "Install..." if row is None or row.state == ext.MISSING
-            else "Install again...")
+            "&Install..." if row is None or row.state == ext.MISSING
+            else "&Install again...")
         if row is None:
             return
         if row.problem:
