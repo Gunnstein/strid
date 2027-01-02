@@ -1859,10 +1859,68 @@ class TestOutput(WindowTestCase):
             self.assertIn("CovarianceDrivenStochasticSID", fp.read())
         self.assertTrue(os.path.exists(path[:-3] + "_data.npz"))
 
+    def test_busy(self):
+        """Slow work is done in a thread, with a bar, and errors are raised"""
+        import threading
+        import time
+        from PySide6.QtWidgets import QProgressDialog
+        from strid.gui._busy import run_busy
+        window = self.window
+        seen = []
+
+        def work(duration):
+            time.sleep(duration)
+            seen.append((threading.current_thread()
+                         is threading.main_thread(),
+                         [x.labelText() for x in window.findChildren(
+                             QProgressDialog) if x.isVisible()]))
+            return 3
+        self.assertEqual(run_busy(window, "T", "Works", lambda: work(0)), 3)
+        self.assertEqual(seen.pop(), (False, []))
+        run_busy(window, "T", "Works", lambda: work(.3), delay=100)
+        self.assertEqual(seen.pop(), (False, ["Works"]))
+        run_busy(window, "T", "At once", lambda: work(0), delay=0)
+        self.assertEqual(seen.pop(), (False, ["At once"]))
+        self.process()
+        self.assertEqual([x for x in window.findChildren(QProgressDialog)
+                          if x.isVisible()], [])
+        with self.assertRaisesRegex(ZeroDivisionError, "division"):
+            run_busy(window, "T", "Works", lambda: 1/0)
+
+    def test_preview_of_an_import(self):
+        """The file is read once for the preview, and not again by OK"""
+        from strid.gui import _readers
+        from strid.gui._dialogs import ImportDialog
+        path = os.path.join(self.folder.name, "table.csv")
+        t = np.arange(200)/50.
+        np.savetxt(path, np.column_stack([t, self.y[:2, :200].T]),
+                   delimiter=",", header="t,a,b", comments="")
+        with mock.patch.object(_readers, "read_file",
+                               wraps=_readers.read_file) as read:
+            dialog = ImportDialog(path, [], True, self.window)
+            self.addCleanup(dialog.deleteLater)
+            # Without the rate, with a rate to look for the time, and then
+            # with the time
+            self.assertEqual(read.call_count, 3)
+            self.assertEqual(dialog.time_column.text(), "1")
+            self.assertIn("2 channels, 200 samples at 50 Hz",
+                          dialog.summary.text())
+            dialog.accept()
+            self.assertEqual(read.call_count, 3)
+            self.assertIn("time_column=0", dialog.command)
+            # An option which is changed is read, and only once
+            dialog.scale.setText("2")
+            dialog.update_preview()
+            self.assertEqual(read.call_count, 4)
+            dialog.accept()
+            self.assertEqual(read.call_count, 4)
+            self.assertIn("scale=2", dialog.command)
+        self.assertIsNone(QApplication.overrideCursor())
+
     def test_progress_of_an_import(self):
         """A window tells what is read and checked, and it can be stopped"""
         from PySide6.QtWidgets import QProgressDialog
-        from strid.gui import _window
+        from strid.gui import _readers
         from strid.gui._dialogs import ImportDialog
         window = self.window
         self.run_command("project = Project()")
@@ -1884,7 +1942,7 @@ class TestOutput(WindowTestCase):
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(ImportDialog, "exec", accept).start()
         mock.patch.object(QProgressDialog, "setValue", set_value).start()
-        mock.patch.object(_window, "LARGE_FILE", 0).start()
+        mock.patch.object(_readers, "LARGE_FILE", 0).start()
         window.import_data(path)
         self.process()
         self.assertEqual([x[:2] for x in shown[1:]], [
@@ -1899,7 +1957,7 @@ class TestOutput(WindowTestCase):
         self.assertEqual(window.notice.text(), "")
         # Not at once for a small file
         del shown[:]
-        mock.patch.object(_window, "LARGE_FILE", 1e12).start()
+        mock.patch.object(_readers, "LARGE_FILE", 1e12).start()
         window.import_data(path)
         self.process()
         self.assertEqual([x[2] for x in shown], [False]*3)

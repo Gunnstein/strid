@@ -20,6 +20,7 @@ from ._modes_panel import ModesPanel
 from ._panels import FigurePanel
 from ._program_log import ProgramLog
 from ._project import Project, ProjectError
+from . import _readers
 from ._readers import find_filters, sort_names
 from ._recovery import Recovery
 from ._settings_dialog import SettingsDialog
@@ -39,8 +40,6 @@ import strid
 logger = logging.getLogger(__name__)
 PROJECT_FILTER = "strid project (*.strid)"
 MANY_RECORDINGS = 5  # The report asks which to describe if there are more
-# The progress of an import is shown at once for files above this size
-LARGE_FILE = 5e6
 
 
 def move_focus(panel):
@@ -621,7 +620,7 @@ class MainWindow(ConfigActions, QMainWindow):
         try:
             finished = self._run_with_progress(
                 command, "Import data", "Reading", then=check,
-                delay=0 if size > LARGE_FILE else 1000)
+                delay=0 if size > _readers.LARGE_FILE else 1000)
         finally:
             QApplication.restoreOverrideCursor()
         new = [x for name, x in self.project.recordings.items()
@@ -841,12 +840,19 @@ class MainWindow(ConfigActions, QMainWindow):
         dialog.setMinimumWidth(360)
         dialog.setMinimumDuration(delay)
         dialog.setValue(0)
+        if delay == 0:
+            dialog.show()
         parts = 1 if then is None else 2
 
         def show(share, text):
             dialog.setLabelText(text)
             # The dialog is closed by 100, and shows its state by this call
             dialog.setValue(min(int(100*share), 99))
+            if dialog.isVisible():
+                # It is drawn before the work starts, which the window
+                # waits for
+                dialog.repaint()
+                QApplication.processEvents()
             if dialog.wasCanceled():
                 raise ProjectError("{0} was cancelled".format(title))
 

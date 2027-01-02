@@ -327,6 +327,14 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   LAPACK. The guide has them in "Long recordings", with what to do.
 - Open of a project: a wait cursor and "Opening ..." in the status bar
   while the files with measurements are read, and then what was opened.
+- The progress of an import was not seen: the window came at once only
+  above 5 MB, and the long wait was before the import dialog, where the
+  file was read three times for the preview and once more by OK. Now a
+  window with a moving bar is shown while the file is read and checked
+  for the preview (`strid.gui._busy.run_busy`, in a thread), at once
+  above 1 MB. The preview reads the file at most three times and OK does
+  not read it again, and the window of the import itself is drawn before
+  the file is read.
 
 ## Next
 

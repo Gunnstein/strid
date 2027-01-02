@@ -21,6 +21,8 @@ FORMATS = {
     ".asc": "text", ".npy": "npy", ".npz": "npz", ".mat": "mat",
     ".xlsx": "excel", ".xlsm": "excel"}
 
+# The window tells at once that it reads a file above this size (bytes)
+LARGE_FILE = 1e6
 # Formats from other packages: the function which reads the arrays, by name
 _EXTRA = {}
 # Files which are never text, and the extension of strid which reads them

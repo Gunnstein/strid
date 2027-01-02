@@ -96,9 +96,12 @@ and noise, to try
 
 ![The import dialog](images/import.png)
 
-While a file is imported, a window tells which file is read and which
-recording is checked, with a bar and a button to cancel. It is shown at
-once for large files. Afterwards, the line at the bottom of the program
+A window with a moving bar tells that a file is read and checked, both
+before the import dialog opens and when an option in it is changed. When
+the file is imported, a window tells which file is read and which
+recording is checked, with a bar and a button to cancel. The windows are
+shown at once for files above 1 MB, and for smaller files which take more
+than half a second. Afterwards, the line at the bottom of the program
 tells what was imported.
 
 The dialog shows the start of the file and a preview of what is read. The

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QPlainTextEdit,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 from . import _readers
+from ._busy import run_busy
 from ._code import Code, format_call, format_path
 from ._colors import get_color
 from ._forms import (
@@ -51,6 +52,7 @@ class ImportDialog(FormDialog):
     def __init__(self, path, names=(), embed=True, parent=None, others=()):
         super().__init__("Import data", parent)
         self.others = list(others)
+        self._is_busy, self._is_old, self._read = False, False, None
         self.path, self._names = path, list(names)
         self.resize(900, 720)
         self.fits_content = False
@@ -186,18 +188,15 @@ class ImportDialog(FormDialog):
             number += 1
         return candidate
 
-    def _suggest_time_column(self, data):
-        """Use the first channel as the time, if it looks like it"""
-        if self._suggested or len(data) < 2 or data.shape[1] < 3:
+    @staticmethod
+    def _is_time(data):
+        """True if the first channel looks like the time"""
+        if len(data) < 2 or data.shape[1] < 3:
             return False
-        self._suggested = True  # Only once, the user may remove it
         try:
-            if not _readers.find_sampling(data[0])[1]:
-                return False
+            return bool(_readers.find_sampling(data[0])[1])
         except ValueError:
             return False
-        self.time_column.setText("1")
-        return True
 
     def find_options(self):
         """The options for `read_file` which differ from the defaults"""
@@ -230,16 +229,37 @@ class ImportDialog(FormDialog):
     def update_preview(self):
         """Read the file with the chosen options, and show what is read
 
-        The checks of a long recording take some seconds, and the pointer
-        shows that the program is busy.
+        A long recording takes some seconds to read and check. The pointer
+        and a window with a moving bar show that the program is busy.
         """
+        if self._is_busy:  # An option was changed meanwhile
+            self._is_old = True
+            return None
+        self._is_busy = True
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self.summary.setText("Reading and checking the file ...")
         self.summary.repaint()
         try:
-            return self._update_preview()
+            content = self._update_preview()
         finally:
             QApplication.restoreOverrideCursor()
+            self._is_busy = False
+        if self._is_old:
+            self._is_old = False
+            return self.update_preview()
+        return content
+
+    def _run(self, function):
+        """Call a function which reads the file, with a bar if it is slow"""
+        try:
+            is_large = os.path.getsize(self.path) > _readers.LARGE_FILE
+        except OSError:
+            is_large = False
+        return run_busy(
+            self if self.isVisible() else self.parentWidget(), "Import data",
+            "Reading and checking {0} ...".format(
+                os.path.basename(self.path)), function,
+            delay=0 if is_large else 400)
 
     def _update_preview(self):
         self.show_message("")
@@ -248,23 +268,39 @@ class ImportDialog(FormDialog):
         self.table.setColumnCount(0)
         try:
             options = self.find_options()
-            needs_fs = False
-            try:
-                content = _readers.read_file(self.path, **options)
-            except ValueError:
-                if "fs" in options or "time_column" in options:
-                    raise
-                # Show the data also before the sampling rate is known
-                content = _readers.read_file(self.path, fs=1., **options)
-                needs_fs = True
+            suggest = not self._suggested
+
+            def read():
+                # In a thread: all which is slow, and nothing of the window
+                needs_fs, is_time = False, False
+                try:
+                    content = _readers.read_file(self.path, **options)
+                except ValueError:
+                    if "fs" in options or "time_column" in options:
+                        raise
+                    # Show the data also before the sampling rate is known
+                    content = _readers.read_file(self.path, fs=1., **options)
+                    needs_fs = True
+                    is_time = suggest and self._is_time(content.data)
+                if is_time:  # It is read again with the time
+                    return content, needs_fs, is_time, []
+                return content, needs_fs, is_time, check_data(
+                    content.data, content.names, spikes=[
+                        i for i, kind in enumerate(content.kinds)
+                        if kind != "input"])
+            content, needs_fs, is_time, found = self._run(read)
         except ValueError as error:
             self.summary.setText("")
             self.warnings.setText("")
             self.show_message(str(error))
             return None
-        if needs_fs and self._suggest_time_column(content.data):
-            return self._update_preview()
         data = content.data
+        if needs_fs and suggest and len(data) > 1 and data.shape[1] > 2:
+            self._suggested = True  # Only once, the user may remove it
+        if is_time:
+            self.time_column.setText("1")
+            return self._update_preview()
+        self._read = options
         if needs_fs:
             self.summary.setText("<b>{0} channels, {1} samples</b>".format(
                 *data.shape))
@@ -274,9 +310,7 @@ class ImportDialog(FormDialog):
             self.summary.setText(
                 "<b>{0} channels, {1} samples at {2:.6g} Hz, {3:.5g} s</b>"
                 .format(*data.shape, content.fs, data.shape[1]/content.fs))
-        warnings = content.warnings + check_data(
-            data, content.names, spikes=[
-                i for i, kind in enumerate(content.kinds) if kind != "input"])
+        warnings = content.warnings + found
         self.warnings.setText("\n".join(warnings))
         self.warnings.setVisible(bool(warnings))
         rows = min(data.shape[1], 50)
@@ -293,7 +327,8 @@ class ImportDialog(FormDialog):
 
     def make_command(self):
         options = self.find_options()
-        _readers.read_file(self.path, **options)  # Raises if it is wrong
+        if options != self._read:  # Raises if it is wrong
+            self._run(lambda: _readers.read_file(self.path, **options))
         embed = None if self.embed.isChecked() else False
         if self.others:
             paths = [os.path.abspath(x) for x in [self.path] + self.others]
