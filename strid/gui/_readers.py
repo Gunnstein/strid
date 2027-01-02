@@ -221,14 +221,20 @@ class _Cells(object):
 
     def find_start(self, rows, width=None):
         """Number of the first of two rows with data, None without any"""
-        filled = [i for i, row in enumerate(rows)
-                  if not all(map(_is_empty, row))]
-        good = [self.is_data(rows[i]) and (
-            width is None or len(rows[i]) == width) for i in filled]
-        for k, i in enumerate(filled):
-            if all(good[k:k+2]):
-                return i
-        return None
+        def is_good(row):
+            return self.is_data(row) and (width is None or len(row) == width)
+        # Only the rows down to the start are looked at, there may be many
+        first = None
+        for i, row in enumerate(rows):
+            if all(map(_is_empty, row)):
+                continue
+            if not is_good(row):
+                first = None
+            elif first is None:
+                first = i
+            else:
+                return first
+        return first
 
 
 def _is_empty(cell):
@@ -281,6 +287,8 @@ def _find_names(header, below, width):
 
 def _make_table(rows, numbers, width, cells, warnings):
     """Array from the cells, where text is missing values"""
+    if {type(x) for row in rows for x in row} <= {float, int}:
+        return np.array(rows, dtype=float)  # Fast, for many rows
     table, texts = np.full((len(rows), width), np.nan), []
     for i, row in enumerate(rows):
         for j, cell in enumerate(row):

@@ -312,6 +312,11 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   checking the file ..." while its preview is made.
 - The buttons of File > Extensions have letters (Alt+I, Alt+F, Alt+R,
   Alt+C) and tips, as the rest of the program. Tried with real keys.
+- Speed of large files was measured: a text file of 63 MB (12 channels,
+  500 000 samples) is read in 0.9 s. An Excel file of 10 MB (60 000 rows)
+  takes 5 s, nearly all of it in openpyxl. The search for the first row
+  with data now stops there, and a table of only numbers is made in one
+  step, which saves about half a second.
 
 ## Next
 
