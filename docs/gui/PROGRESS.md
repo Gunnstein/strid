@@ -297,6 +297,14 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   `strid-gui --no-extensions` (or the variable STRID_NO_EXTENSIONS) starts
   without them. The code is the one of strapy, with the names changed:
   `_extension_list.py` without Qt and `_extension_dialog.py`.
+- The installer was tried for real with pip and with uv: strid-files is
+  installed and in use after a restart; an extension which requires a
+  package which does not exist is not installed and nothing is changed;
+  one with an error is installed, marked as failed at the next start, and
+  the window gives the command which removes it.
+- The build of strid gave a warning from setuptools: the folder with the
+  pictures of the guide was not among the packages. It is now
+  `strid.gui.guide.images`, in the same place when it is installed.
 
 ## Next
 

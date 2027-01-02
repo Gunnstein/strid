@@ -46,7 +46,7 @@ repository = "https://github.com/gunnstein/strid"
 
 [tool.setuptools]
 packages = ["strid", "strid.gui", "strid.gui.icons", "strid.gui.guide",
-            "strid.tests"]
+            "strid.gui.guide.images", "strid.tests"]
 
 # The guide is installed with the user interface, for Help > Guide
 [tool.setuptools.package-dir]
@@ -56,7 +56,8 @@ packages = ["strid", "strid.gui", "strid.gui.icons", "strid.gui.guide",
 "strid.gui" = ["*.svg"]
 "strid.gui.icons" = ["*.svg"]
 "strid.gui.guide" = ["guide.md", "modes-format.md", "project-format.md",
-                     "verification.md", "images/*.png"]
+                     "verification.md"]
+"strid.gui.guide.images" = ["*.png"]
 
 [tool.setuptools.dynamic]
 version = {attr = "strid.__version__"}
