@@ -251,10 +251,7 @@ class ImportDialog(FormDialog):
 
     def _run(self, function):
         """Call a function which reads the file, with a bar if it is slow"""
-        try:
-            is_large = os.path.getsize(self.path) > _readers.LARGE_FILE
-        except OSError:
-            is_large = False
+        is_large = _readers.is_slow([self.path])
         return run_busy(
             self if self.isVisible() else self.parentWidget(), "Import data",
             "Reading and checking {0} ...".format(

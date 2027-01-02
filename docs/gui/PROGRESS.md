@@ -335,6 +335,9 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   above 1 MB. The preview reads the file at most three times and OK does
   not read it again, and the window of the import itself is drawn before
   the file is read.
+- An Excel file of 0.8 MB took 1 s before the import dialog, without a
+  bar: it is read ten times slower than other files of its size. The bar
+  is now shown at once for Excel files above 0.1 MB (`_readers.is_slow`).
 
 ## Next
 

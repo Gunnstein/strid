@@ -2175,6 +2175,24 @@ class TestExample(unittest.TestCase):
             other.recordings["Example frame"].data, recording.data)
 
 
+class TestSlowFiles(unittest.TestCase):
+    def test_is_slow(self):
+        """Large files, and Excel files from a tenth of that size"""
+        from strid.gui import _readers
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [os.path.join(folder, name)
+                     for name in ("a.csv", "b.XLSX", "c.npy")]
+            for path, size in zip(paths, (600000, 150000, 600000)):
+                with open(path, "wb") as fp:
+                    fp.write(b"1"*size)
+            self.assertFalse(_readers.is_slow(paths[:1]))
+            self.assertTrue(_readers.is_slow(paths[1:2]))
+            self.assertTrue(_readers.is_slow([paths[0], paths[2]]))
+            self.assertFalse(_readers.is_slow([]))
+            self.assertFalse(_readers.is_slow(
+                [os.path.join(folder, "none.csv")]))
+
+
 class TestFileFormat(unittest.TestCase):
     """A file format which another package adds"""
     def setUp(self):

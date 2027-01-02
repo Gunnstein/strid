@@ -603,10 +603,6 @@ class MainWindow(ConfigActions, QMainWindow):
         """
         project = self.project
         before = set(project.recordings)
-        try:
-            size = sum(os.path.getsize(path) for path in paths)
-        except OSError:
-            size = 0
 
         def check(show):
             # The checks which the panel Data shows, they are kept
@@ -620,7 +616,7 @@ class MainWindow(ConfigActions, QMainWindow):
         try:
             finished = self._run_with_progress(
                 command, "Import data", "Reading", then=check,
-                delay=0 if size > _readers.LARGE_FILE else 1000)
+                delay=0 if _readers.is_slow(paths) else 1000)
         finally:
             QApplication.restoreOverrideCursor()
         new = [x for name, x in self.project.recordings.items()

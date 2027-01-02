@@ -21,7 +21,7 @@ FORMATS = {
     ".asc": "text", ".npy": "npy", ".npz": "npz", ".mat": "mat",
     ".xlsx": "excel", ".xlsm": "excel"}
 
-# The window tells at once that it reads a file above this size (bytes)
+# The window tells at once that it reads files above this size (bytes)
 LARGE_FILE = 1e6
 # Formats from other packages: the function which reads the arrays, by name
 _EXTRA = {}
@@ -115,6 +115,21 @@ class Data(object):
         self.data, self.fs, self.names = data, fs, names
         self.units, self.kinds = units, kinds
         self.warnings, self.options = warnings, options
+
+
+def is_slow(paths):
+    """True if it takes about half a second or more to read the files
+
+    An Excel file takes ten times longer than other files of its size.
+    """
+    size = 0.
+    for path in paths:
+        try:
+            size += os.path.getsize(path)*(
+                10. if path.lower().endswith((".xlsx", ".xlsm")) else 1.)
+        except OSError:
+            pass
+    return size > LARGE_FILE
 
 
 def find_format(path, format=None):
