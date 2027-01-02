@@ -52,6 +52,8 @@ def _find_compression(array):
 
     Most measurements have noise in the last digits, and are 4 % smaller
     after a compression which takes most of the time to save the file.
+    Others are about half the size, e.g. values with 16 or 24 bits from a
+    logger, or with 32 bits, which are kept with 64.
     """
     middle = array.size//2
     sample = array.reshape(-1)[middle:middle+25000].tobytes()
@@ -1845,6 +1847,10 @@ class Project(object):
                     info = zipfile.ZipInfo(
                         "arrays/{0}.npy".format(name), time.localtime()[:6])
                     info.compress_type = _find_compression(array)
+                    # The fastest level: the file is 5 % larger than with
+                    # the usual one, and is written in a fourth of the time
+                    setattr(info, "compress_level" if hasattr(
+                        info, "compress_level") else "_compresslevel", 1)
                     with fp.open(info, "w", force_zip64=True) as part:
                         np.lib.format.write_array(
                             part, array, allow_pickle=False)

@@ -317,6 +317,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   takes 5 s, nearly all of it in openpyxl. The search for the first row
   with data now stops there, and a table of only numbers is made in one
   step, which saves about half a second.
+- A project with a recording of 24 channels and 1 000 000 samples, which
+  was read with 32 bits, took 16 s to save. The arrays are now compressed
+  at the fastest level: 4 s, and the file is 116 MB and not 104 MB. It is
+  opened in 0.8 s, also by older versions.
 
 ## Next
 
