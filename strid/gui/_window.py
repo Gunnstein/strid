@@ -960,8 +960,24 @@ class MainWindow(ConfigActions, QMainWindow):
             self.run_command("%run -i {0}".format(
                 '"{0}"'.format(path.replace("\\", "/"))))
         elif self._confirm("Open"):
-            self.run_command("project = Project.open({0})".format(
-                format_path(path)))
+            # Files with measurements which are not in the project file are
+            # read again, which can take some seconds
+            self.statusBar().showMessage(
+                "Opening {0} ...".format(os.path.basename(path)))
+            self.statusBar().repaint()
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                self.run_command("project = Project.open({0})".format(
+                    format_path(path)))
+            finally:
+                QApplication.restoreOverrideCursor()
+                self.statusBar().clearMessage()
+            project = self.project
+            if self.shell.last_execution_succeeded and project is not None:
+                self.statusBar().showMessage(
+                    "Opened {0}: {1} recordings, {2} identifications".format(
+                        os.path.basename(path), len(project.recordings),
+                        len(project.identifications)), 15000)
 
     def save_project(self, ask=False, wait=False):
         """Save the project, returns False if it was not saved

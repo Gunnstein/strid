@@ -325,6 +325,21 @@ class TestThinPath(WindowTestCase):
         self.assertEqual(self.project._dump()[0], old._dump()[0])
         self.assertEqual(window.stabilization.table.rowCount(), 2)
         self.assertFalse(window.isWindowModified())
+        # The status bar tells what was opened
+        self.assertEqual(
+            window.statusBar().currentMessage(),
+            "Opened a.strid: {0} recordings, {1} identifications".format(
+                len(old.recordings), len(old.identifications)))
+        self.assertIsNone(QApplication.overrideCursor())
+        # Not for a file which can not be opened
+        missing = os.path.join(self.folder.name, "none.strid")
+        window.open_file(missing)
+        self.process()
+        self.assertEqual(window.statusBar().currentMessage(), "")
+        self.assertIn("none.strid", window.notice.text())
+        self.assertIsNone(QApplication.overrideCursor())
+        window.open_file(path)
+        self.process()
 
     def test_9_error_is_shown(self):
         window = self.window

@@ -325,6 +325,8 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   samples): all work in the window takes 1.5 s or less, SSI-cov 4 s,
   pLSCF 35 s and SSI-data 80 s for 300 000 samples, where the time is in
   LAPACK. The guide has them in "Long recordings", with what to do.
+- Open of a project: a wait cursor and "Opening ..." in the status bar
+  while the files with measurements are read, and then what was opened.
 
 ## Next
 
