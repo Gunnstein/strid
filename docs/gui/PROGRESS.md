@@ -321,6 +321,10 @@ Branch `gui`. This file is a short log of what is finished and what is next.
   was read with 32 bits, took 16 s to save. The arrays are now compressed
   at the fastest level: 4 s, and the file is 116 MB and not 104 MB. It is
   opened in 0.8 s, also by older versions.
+- Times with a long recording were measured (24 channels, up to 1 000 000
+  samples): all work in the window takes 1.5 s or less, SSI-cov 4 s,
+  pLSCF 35 s and SSI-data 80 s for 300 000 samples, where the time is in
+  LAPACK. The guide has them in "Long recordings", with what to do.
 
 ## Next
 

@@ -224,6 +224,30 @@ builds, e.g. from conda, set the number yourself. A script is not limited,
 so set it there too if an identification is slow. The last digits of a
 result can differ between two numbers of threads.
 
+### Long recordings
+
+The program works with long recordings. These times are for 24 channels on
+a laptop, and are only a guide:
+
+| Work | Samples | Time |
+|------|---------|------|
+| Import of a numpy file | 1 000 000 | 2 s |
+| A step of the preprocessing, undo | 1 000 000 | 0.5 to 1.5 s |
+| Save of the project | 1 000 000 | 4 s |
+| SSI-cov, orders 2 to 40 | 300 000 | 4 s |
+| pLSCF from spectra, orders 2 to 40 | 300 000 | 35 s |
+| SSI-data, orders 2 to 40 | 300 000 | 80 s |
+
+If an identification is slow:
+
+- **Decimate** the recording (*Data > Add preprocessing step*) when the rate is
+  much higher than twice the highest frequency of interest. SSI-data
+  takes a time which grows with the number of samples.
+- Use **SSI-cov** first. Its time depends little on the length of the
+  recording.
+- Choose **reference channels**, and fewer model orders, e.g. every
+  second one.
+
 ## 4. Stabilization diagram and picking of modes
 
 ![Stabilization diagram with picked modes](images/stabilization.png)
